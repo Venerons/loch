@@ -140,14 +140,14 @@ func (l *Lexer) skipWhitespace() {
 }
 
 func (l *Lexer) readChar() {
+	var width int = 1
 	if l.readPosition >= len(l.input) {
 		l.ch = 0
 	} else {
-		var width int
 		l.ch, width = utf8.DecodeRuneInString(l.input[l.readPosition:])
-		l.position = l.readPosition
-		l.readPosition += width
 	}
+	l.position = l.readPosition
+	l.readPosition += width
 }
 
 func (l *Lexer) peekChar() rune {

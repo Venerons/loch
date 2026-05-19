@@ -54,6 +54,53 @@ const (
 	RBRACE    // "}"
 )
 
+var tokenTypeToString = map[TokenType]string{
+	ILLEGAL:    "ILLEGAL",
+	EOF:        "EOF",
+	IDENTIFIER: "IDENTIFIER",
+	LET:        "LET",
+	TRUE:       "TRUE",
+	FALSE:      "FALSE",
+	AND:        "AND",
+	OR:         "OR",
+	NOT:        "NOT",
+	FUNCTION:   "FUNCTION",
+	RETURN:     "RETURN",
+	IF:         "IF",
+	ELSE:       "ELSE",
+	FOR:        "FOR",
+	NUMBER:     "NUMBER",
+	STRING:     "STRING",
+	ASSIGN:     "ASSIGN",
+	PLUS:       "PLUS",
+	MINUS:      "MINUS",
+	BANG:       "BANG",
+	ASTERISK:   "ASTERISK",
+	SLASH:      "SLASH",
+	EQ:         "EQ",
+	NE:         "NE",
+	GT:         "GT",
+	GTE:        "GTE",
+	LT:         "LT",
+	LTE:        "LTE",
+	COMMA:      "COMMA",
+	SEMICOLON:  "SEMICOLON",
+	COLON:      "COLON",
+	LPAREN:     "LPAREN",
+	RPAREN:     "RPAREN",
+	LBRACKET:   "LBRACKET",
+	RBRACKET:   "RBRACKET",
+	LBRACE:     "LBRACE",
+	RBRACE:     "RBRACE",
+}
+
+func (t TokenType) String() string {
+	if str, ok := tokenTypeToString[t]; ok {
+		return str
+	}
+	return "UNKNOWN"
+}
+
 type Token struct {
 	Type    TokenType
 	Literal string
