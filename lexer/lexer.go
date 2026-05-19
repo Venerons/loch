@@ -1,12 +1,16 @@
 package lexer
 
-import "github.com/Venerons/kira-lang/token"
+import (
+	"unicode/utf8"
+
+	"github.com/Venerons/kira-lang/token"
+)
 
 type Lexer struct {
 	input        string
 	position     int  // current position in input (points to current char)
 	readPosition int  // current reading position in input (after current char)
-	ch           byte // current char under examination
+	ch           rune // current char under examination
 }
 
 func New(input string) *Lexer {
@@ -107,17 +111,17 @@ func (l *Lexer) NextToken() token.Token {
 		tok.Type = token.EOF
 		tok.Literal = ""
 	default:
-		if isWordFirstChar(l.ch) {
+		if isNumberFirstChar(l.ch) {
+			tok.Type = token.NUMBER
+			tok.Literal = l.readNumber()
+			return tok
+		} else if isWordFirstChar(l.ch) {
 			tok.Literal = l.readWord()
 			if tokenType, ok := token.Keywords[tok.Literal]; ok {
 				tok.Type = tokenType
 			} else {
 				tok.Type = token.IDENTIFIER
 			}
-			return tok
-		} else if isNumberFirstChar(l.ch) {
-			tok.Type = token.NUMBER
-			tok.Literal = l.readNumber()
 			return tok
 		} else {
 			tok.Type = token.ILLEGAL
@@ -130,7 +134,7 @@ func (l *Lexer) NextToken() token.Token {
 }
 
 func (l *Lexer) skipWhitespace() {
-	for l.ch == ' ' || l.ch == '\t' || l.ch == '\n' || l.ch == '\r' {
+	for isWhitespace(l.ch) {
 		l.readChar()
 	}
 }
@@ -139,17 +143,19 @@ func (l *Lexer) readChar() {
 	if l.readPosition >= len(l.input) {
 		l.ch = 0
 	} else {
-		l.ch = l.input[l.readPosition]
+		var width int
+		l.ch, width = utf8.DecodeRuneInString(l.input[l.readPosition:])
+		l.position = l.readPosition
+		l.readPosition += width
 	}
-	l.position = l.readPosition
-	l.readPosition += 1
 }
 
-func (l *Lexer) peekChar() byte {
+func (l *Lexer) peekChar() rune {
 	if l.readPosition >= len(l.input) {
 		return 0
 	} else {
-		return l.input[l.readPosition]
+		ch, _ := utf8.DecodeRuneInString(l.input[l.readPosition:])
+		return ch
 	}
 }
 
@@ -180,18 +186,24 @@ func (l *Lexer) readString() string {
 	return l.input[position:l.position]
 }
 
-func isWordFirstChar(ch byte) bool {
-	return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch == '_'
+func isWhitespace(ch rune) bool {
+	return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'
 }
 
-func isWordChar(ch byte) bool {
-	return isWordFirstChar(ch) || (ch >= '0' && ch <= '9')
+func isWordFirstChar(ch rune) bool {
+	//return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch == '_'
+	return !isWhitespace(ch)
 }
 
-func isNumberFirstChar(ch byte) bool {
+func isWordChar(ch rune) bool {
+	//return isWordFirstChar(ch) || (ch >= '0' && ch <= '9')
+	return !isWhitespace(ch)
+}
+
+func isNumberFirstChar(ch rune) bool {
 	return ch >= '0' && ch <= '9'
 }
 
-func isNumberChar(ch byte) bool {
+func isNumberChar(ch rune) bool {
 	return isNumberFirstChar(ch) || ch == '.'
 }

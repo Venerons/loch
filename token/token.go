@@ -1,58 +1,58 @@
 package token
 
+type TokenType byte
+
 const (
-	ILLEGAL = "ILLEGAL"
-	EOF     = "EOF"
+	ILLEGAL TokenType = iota
+	EOF
 
 	// identifiers
-	IDENTIFIER = "IDENTIFIER"
+	IDENTIFIER
 
 	// keywords
-	LET      = "LET"
-	TRUE     = "TRUE"
-	FALSE    = "FALSE"
-	AND      = "AND"
-	OR       = "OR"
-	NOT      = "NOT"
-	FUNCTION = "FUNCTION"
-	RETURN   = "RETURN"
-	IF       = "IF"
-	ELSE     = "ELSE"
-	FOR      = "FOR"
+	LET
+	TRUE
+	FALSE
+	AND
+	OR
+	NOT
+	FUNCTION
+	RETURN
+	IF
+	ELSE
+	FOR
 
 	// literals
-	NUMBER = "NUMBER"
-	STRING = "STRING"
+	NUMBER
+	STRING
 
 	// operators
-	ASSIGN   = "="
-	PLUS     = "+"
-	MINUS    = "-"
-	BANG     = "!"
-	ASTERISK = "*"
-	SLASH    = "/"
+	ASSIGN   // "="
+	PLUS     // "+"
+	MINUS    // "-"
+	BANG     // "!"
+	ASTERISK // "*"
+	SLASH    // "/"
 
 	// comparison operators
-	EQ  = "=="
-	NE  = "!="
-	GT  = ">"
-	GTE = ">="
-	LT  = "<"
-	LTE = "<="
+	EQ  // "=="
+	NE  // "!="
+	GT  // ">"
+	GTE // ">="
+	LT  // "<"
+	LTE // "<="
 
 	// delimiters
-	COMMA     = ","
-	SEMICOLON = ";"
-	COLON     = ":"
-	LPAREN    = "("
-	RPAREN    = ")"
-	LBRACKET  = "["
-	RBRACKET  = "]"
-	LBRACE    = "{"
-	RBRACE    = "}"
+	COMMA     // ","
+	SEMICOLON // ";"
+	COLON     // ":"
+	LPAREN    // "("
+	RPAREN    // ")"
+	LBRACKET  // "["
+	RBRACKET  // "]"
+	LBRACE    // "{"
+	RBRACE    // "}"
 )
-
-type TokenType string
 
 type Token struct {
 	Type    TokenType
