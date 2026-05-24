@@ -19,11 +19,8 @@ func New(input string) *Lexer {
 	return l
 }
 
-func (l *Lexer) NextToken() token.Token {
-	var tok token.Token
-
+func (l *Lexer) NextToken() (tok token.TokenLiteral) {
 	l.skipWhitespace()
-
 	switch l.ch {
 	case '=':
 		if l.peekChar() == '=' {
@@ -48,11 +45,10 @@ func (l *Lexer) NextToken() token.Token {
 			tok.Type = token.NE
 			tok.Literal = string(ch) + string(l.ch)
 		} else {
-			tok.Type = token.BANG
-			tok.Literal = string(l.ch)
+			tok.Type = token.ILLEGAL
 		}
 	case '*':
-		tok.Type = token.ASTERISK
+		tok.Type = token.MULTIPLY
 		tok.Literal = string(l.ch)
 	case '/':
 		tok.Type = token.SLASH
@@ -87,22 +83,22 @@ func (l *Lexer) NextToken() token.Token {
 		tok.Type = token.COLON
 		tok.Literal = string(l.ch)
 	case '(':
-		tok.Type = token.LPAREN
+		tok.Type = token.LEFT_PARENTHESIS
 		tok.Literal = string(l.ch)
 	case ')':
-		tok.Type = token.RPAREN
+		tok.Type = token.RIGHT_PARENTHESIS
 		tok.Literal = string(l.ch)
 	case '[':
-		tok.Type = token.LBRACKET
+		tok.Type = token.LEFT_BRACKET
 		tok.Literal = string(l.ch)
 	case ']':
-		tok.Type = token.RBRACKET
+		tok.Type = token.RIGHT_BRACKET
 		tok.Literal = string(l.ch)
 	case '{':
-		tok.Type = token.LBRACE
+		tok.Type = token.LEFT_BRACE
 		tok.Literal = string(l.ch)
 	case '}':
-		tok.Type = token.RBRACE
+		tok.Type = token.RIGHT_BRACE
 		tok.Literal = string(l.ch)
 	case '"':
 		tok.Type = token.STRING
@@ -117,8 +113,10 @@ func (l *Lexer) NextToken() token.Token {
 			return tok
 		} else if isWordFirstChar(l.ch) {
 			tok.Literal = l.readWord()
-			if tokenType, ok := token.Keywords[tok.Literal]; ok {
-				tok.Type = tokenType
+			if tok.Literal == "true" || tok.Literal == "false" {
+				tok.Type = token.BOOLEAN
+			} else if t, ok := token.IsKeyword(tok.Literal); ok {
+				tok.Type = t
 			} else {
 				tok.Type = token.IDENTIFIER
 			}
@@ -192,12 +190,12 @@ func isWhitespace(ch rune) bool {
 
 func isWordFirstChar(ch rune) bool {
 	//return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch == '_'
-	return !isWhitespace(ch)
+	return !isWhitespace(ch) && ch != ';' && ch != 0
 }
 
 func isWordChar(ch rune) bool {
 	//return isWordFirstChar(ch) || (ch >= '0' && ch <= '9')
-	return !isWhitespace(ch)
+	return !isWhitespace(ch) && ch != ';' && ch != 0
 }
 
 func isNumberFirstChar(ch rune) bool {

@@ -1,121 +1,167 @@
 package token
 
-type TokenType byte
+type Token int
 
 const (
-	ILLEGAL TokenType = iota
+	ILLEGAL Token = iota
 	EOF
+	COMMENT
 
-	// identifiers
+	NUMBER
+	STRING
+	BOOLEAN
+	NULL
+
+	ASSIGN // =
+
+	EQ  // ==
+	NE  // !=
+	GT  // >
+	GTE // >=
+	LT  // <
+	LTE // <=
+
+	AND // and
+	OR  // or
+	NOT // not
+
+	PLUS      // +
+	MINUS     // -
+	MULTIPLY  // *
+	EXPONENT  // **
+	SLASH     // /
+	REMAINDER // %
+
+	COMMA     // ,
+	PERIOD    // .
+	SEMICOLON // ;
+	COLON     // :
+	// BANG		     // !
+	// QUESTION_MARK // ?
+	// ARROW         // =>
+	// ELLIPSIS      // ...
+	// BACKTICK      // `
+
+	LEFT_PARENTHESIS  // (
+	RIGHT_PARENTHESIS // )
+	LEFT_BRACKET      // [
+	RIGHT_BRACKET     // ]
+	LEFT_BRACE        // {
+	RIGHT_BRACE       // }
+
 	IDENTIFIER
 
-	// keywords
 	LET
-	TRUE
-	FALSE
-	AND
-	OR
-	NOT
 	FUNCTION
 	RETURN
 	IF
 	ELSE
+
 	FOR
+	BREAK
+	CONTINUE
+	IN
+	OF
 
-	// literals
-	NUMBER
-	STRING
+	SWITCH
+	CASE
+	DEFAULT
 
-	// operators
-	ASSIGN   // "="
-	PLUS     // "+"
-	MINUS    // "-"
-	BANG     // "!"
-	ASTERISK // "*"
-	SLASH    // "/"
-
-	// comparison operators
-	EQ  // "=="
-	NE  // "!="
-	GT  // ">"
-	GTE // ">="
-	LT  // "<"
-	LTE // "<="
-
-	// delimiters
-	COMMA     // ","
-	SEMICOLON // ";"
-	COLON     // ":"
-	LPAREN    // "("
-	RPAREN    // ")"
-	LBRACKET  // "["
-	RBRACKET  // "]"
-	LBRACE    // "{"
-	RBRACE    // "}"
+	TRY
+	CATCH
+	FINALLY
+	THROW
 )
 
-var tokenTypeToString = map[TokenType]string{
-	ILLEGAL:    "ILLEGAL",
-	EOF:        "EOF",
-	IDENTIFIER: "IDENTIFIER",
-	LET:        "LET",
-	TRUE:       "TRUE",
-	FALSE:      "FALSE",
-	AND:        "AND",
-	OR:         "OR",
-	NOT:        "NOT",
-	FUNCTION:   "FUNCTION",
-	RETURN:     "RETURN",
-	IF:         "IF",
-	ELSE:       "ELSE",
-	FOR:        "FOR",
-	NUMBER:     "NUMBER",
-	STRING:     "STRING",
-	ASSIGN:     "ASSIGN",
-	PLUS:       "PLUS",
-	MINUS:      "MINUS",
-	BANG:       "BANG",
-	ASTERISK:   "ASTERISK",
-	SLASH:      "SLASH",
-	EQ:         "EQ",
-	NE:         "NE",
-	GT:         "GT",
-	GTE:        "GTE",
-	LT:         "LT",
-	LTE:        "LTE",
-	COMMA:      "COMMA",
-	SEMICOLON:  "SEMICOLON",
-	COLON:      "COLON",
-	LPAREN:     "LPAREN",
-	RPAREN:     "RPAREN",
-	LBRACKET:   "LBRACKET",
-	RBRACKET:   "RBRACKET",
-	LBRACE:     "LBRACE",
-	RBRACE:     "RBRACE",
+var tokenToString = map[Token]string{
+	ILLEGAL:           "ILLEGAL",
+	EOF:               "EOF",
+	COMMENT:           "COMMENT",
+	NUMBER:            "NUMBER",
+	STRING:            "STRING",
+	BOOLEAN:           "BOOLEAN",
+	NULL:              "NULL",
+	ASSIGN:            "ASSIGN",
+	EQ:                "EQ",
+	NE:                "NE",
+	GT:                "GT",
+	GTE:               "GTE",
+	LT:                "LT",
+	LTE:               "LTE",
+	AND:               "AND",
+	OR:                "OR",
+	NOT:               "NOT",
+	PLUS:              "PLUS",
+	MINUS:             "MINUS",
+	MULTIPLY:          "MULTIPLY",
+	EXPONENT:          "EXPONENT",
+	SLASH:             "SLASH",
+	REMAINDER:         "REMAINDER",
+	COMMA:             "COMMA",
+	PERIOD:            "PERIOD",
+	SEMICOLON:         "SEMICOLON",
+	COLON:             "COLON",
+	LEFT_PARENTHESIS:  "LEFT_PARENTHESIS",
+	RIGHT_PARENTHESIS: "RIGHT_PARENTHESIS",
+	LEFT_BRACKET:      "LEFT_BRACKET",
+	RIGHT_BRACKET:     "RIGHT_BRACKET",
+	LEFT_BRACE:        "LEFT_BRACE",
+	RIGHT_BRACE:       "RIGHT_BRACE",
+	IDENTIFIER:        "IDENTIFIER",
+	LET:               "LET",
+	FUNCTION:          "FUNCTION",
+	RETURN:            "RETURN",
+	IF:                "IF",
+	ELSE:              "ELSE",
+	FOR:               "FOR",
+	BREAK:             "BREAK",
+	CONTINUE:          "CONTINUE",
+	IN:                "IN",
+	OF:                "OF",
+	SWITCH:            "SWITCH",
+	CASE:              "CASE",
+	DEFAULT:           "DEFAULT",
+	TRY:               "TRY",
+	CATCH:             "CATCH",
+	FINALLY:           "FINALLY",
+	THROW:             "THROW",
 }
 
-func (t TokenType) String() string {
-	if str, ok := tokenTypeToString[t]; ok {
+var keywords = map[string]Token{
+	"let":      LET,
+	"fn":       FUNCTION,
+	"return":   RETURN,
+	"if":       IF,
+	"else":     ELSE,
+	"for":      FOR,
+	"break":    BREAK,
+	"continue": CONTINUE,
+	"in":       IN,
+	"of":       OF,
+	"switch":   SWITCH,
+	"case":     CASE,
+	"default":  DEFAULT,
+	"try":      TRY,
+	"catch":    CATCH,
+	"finally":  FINALLY,
+	"throw":    THROW,
+}
+
+func (t Token) String() string {
+	if str, exists := tokenToString[t]; exists {
 		return str
 	}
 	return "UNKNOWN"
 }
 
-type Token struct {
-	Type    TokenType
+type TokenLiteral struct {
+	Type    Token
 	Literal string
 }
 
-var Keywords = map[string]TokenType{
-	"let":    LET,
-	"true":   TRUE,
-	"false":  FALSE,
-	"and":    AND,
-	"or":     OR,
-	"not":    NOT,
-	"fn":     FUNCTION,
-	"return": RETURN,
-	"if":     IF,
-	"else":   ELSE,
-	"for":    FOR,
+func IsKeyword(literal string) (Token, bool) {
+	if keyword, exists := keywords[literal]; exists {
+		return keyword, true
+	}
+	return ILLEGAL, false
 }
