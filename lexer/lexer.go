@@ -22,6 +22,9 @@ func New(input string) *Lexer {
 func (l *Lexer) NextToken() (tok token.TokenLiteral) {
 	l.skipWhitespace()
 	switch l.ch {
+	case 0:
+		tok.Type = token.EOF
+		tok.Literal = ""
 	case '=':
 		if l.peekChar() == '=' {
 			ch := l.ch
@@ -32,12 +35,6 @@ func (l *Lexer) NextToken() (tok token.TokenLiteral) {
 			tok.Type = token.ASSIGN
 			tok.Literal = string(l.ch)
 		}
-	case '+':
-		tok.Type = token.PLUS
-		tok.Literal = string(l.ch)
-	case '-':
-		tok.Type = token.MINUS
-		tok.Literal = string(l.ch)
 	case '!':
 		if l.peekChar() == '=' {
 			ch := l.ch
@@ -47,12 +44,6 @@ func (l *Lexer) NextToken() (tok token.TokenLiteral) {
 		} else {
 			tok.Type = token.ILLEGAL
 		}
-	case '*':
-		tok.Type = token.MULTIPLY
-		tok.Literal = string(l.ch)
-	case '/':
-		tok.Type = token.SLASH
-		tok.Literal = string(l.ch)
 	case '>':
 		if l.peekChar() == '=' {
 			ch := l.ch
@@ -73,8 +64,33 @@ func (l *Lexer) NextToken() (tok token.TokenLiteral) {
 			tok.Type = token.LT
 			tok.Literal = string(l.ch)
 		}
+	case '+':
+		tok.Type = token.PLUS
+		tok.Literal = string(l.ch)
+	case '-':
+		tok.Type = token.MINUS
+		tok.Literal = string(l.ch)
+	case '*':
+		if l.peekChar() == '*' {
+			ch := l.ch
+			l.readChar()
+			tok.Type = token.EXPONENT
+			tok.Literal = string(ch) + string(l.ch)
+		} else {
+			tok.Type = token.MULTIPLY
+			tok.Literal = string(l.ch)
+		}
+	case '/':
+		tok.Type = token.SLASH
+		tok.Literal = string(l.ch)
+	case '%':
+		tok.Type = token.REMAINDER
+		tok.Literal = string(l.ch)
 	case ',':
 		tok.Type = token.COMMA
+		tok.Literal = string(l.ch)
+	case '.':
+		tok.Type = token.PERIOD
 		tok.Literal = string(l.ch)
 	case ';':
 		tok.Type = token.SEMICOLON
@@ -103,9 +119,6 @@ func (l *Lexer) NextToken() (tok token.TokenLiteral) {
 	case '"':
 		tok.Type = token.STRING
 		tok.Literal = l.readString()
-	case 0:
-		tok.Type = token.EOF
-		tok.Literal = ""
 	default:
 		if isNumberFirstChar(l.ch) {
 			tok.Type = token.NUMBER
@@ -115,6 +128,14 @@ func (l *Lexer) NextToken() (tok token.TokenLiteral) {
 			tok.Literal = l.readWord()
 			if tok.Literal == "true" || tok.Literal == "false" {
 				tok.Type = token.BOOLEAN
+			} else if tok.Literal == "null" {
+				tok.Type = token.NULL
+			} else if tok.Literal == "and" {
+				tok.Type = token.AND
+			} else if tok.Literal == "or" {
+				tok.Type = token.OR
+			} else if tok.Literal == "not" {
+				tok.Type = token.NOT
 			} else if t, ok := token.IsKeyword(tok.Literal); ok {
 				tok.Type = t
 			} else {
