@@ -1,8 +1,8 @@
-# kira-lang
+# loch
 
 ## Container
 
 ```bash
-docker build -t kira-lang -f Containerfile .
-docker run -it --rm kira-lang
+docker build -t loch -f Containerfile .
+docker run -it --rm loch
 ```

@@ -1,3 +1,3 @@
-module github.com/Venerons/kira-lang
+module github.com/venerons/loch
 
 go 1.26

@@ -3,7 +3,7 @@ package lexer
 import (
 	"unicode/utf8"
 
-	"github.com/Venerons/kira-lang/token"
+	"github.com/venerons/loch/token"
 )
 
 type Lexer struct {

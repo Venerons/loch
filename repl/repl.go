@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/Venerons/kira-lang/lexer"
-	"github.com/Venerons/kira-lang/token"
+	"github.com/venerons/loch/lexer"
+	"github.com/venerons/loch/token"
 )
 
 const PROMPT = "> "
