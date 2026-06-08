@@ -1,5 +1,7 @@
 # loch
 
+Loch is an interpreted programming language.
+
 ## Container
 
 ```bash
