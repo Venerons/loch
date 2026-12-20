@@ -1,0 +1,90 @@
+# Loch
+
+Loch is an interpreted, gradually typed scripting language with a Go-like syntax. This repository contains its reference implementation, written in Go.
+
+The project is **educational**: the owner builds it to learn how programming languages are implemented. It is not meant for production use, but it should become as complete as possible. Favor clear, readable code over clever or fast code, and explain non-obvious techniques in comments.
+
+## Source of truth
+
+- [SPEC.md](SPEC.md) is the language specification and the source of truth for every language decision. Read the relevant sections before implementing a feature.
+- If the implementation reveals a gap, an ambiguity or a mistake in the spec, do not silently diverge: update SPEC.md in the same change and point it out to the owner.
+- The design decisions below were discussed at length. Do not reopen them unless the owner asks.
+
+## Language
+
+- Everything in the repository is in **English**: code, comments, identifiers, commit messages, documentation, and the interpreter's error messages.
+- The owner writes in Italian: reply to them in Italian.
+
+## Technology
+
+- Go 1.27, standard library only. Ask before adding any external dependency.
+- Keep the code `gofmt`-formatted and `go vet`-clean.
+
+## Architecture
+
+```
+cmd/loch/          the loch command: run, check, fmt, REPL
+internal/token/    token kinds and source positions
+internal/lexer/    source text -> tokens (including semicolon insertion and string interpolation)
+internal/ast/      syntax tree
+internal/parser/   tokens -> syntax tree
+internal/interp/   tree-walking interpreter and run-time values
+internal/checker/  static checker (stage 4)
+internal/stdlib/   standard library modules (std/os, std/strings, std/json, ...)
+testdata/          Loch test scripts with expected output
+```
+
+Run-time values are a Go struct that carries the value's actual type and its data. Structs are slices of values whose field positions are resolved ahead of time; maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector.
+
+## Implementation stages
+
+Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with passing tests.
+
+1. **Dynamic core**: lexer, parser, tree-walking interpreter without the checker (type annotations are parsed and ignored); `nil`, `bool`, `int`, `float`, `string`, arrays, objects and maps, variables, functions and closures, `if`, `for`, `switch`, `print`, modules as scripts.
+2. **Errors and tools**: `throw`, `try`/`catch`, `defer`, run-time errors with stack traces, built-in functions, REPL.
+3. **Data types**: structs and methods, interfaces, enums, type assertions and switches, uniform function call syntax, imports and exports, conversions.
+4. **Checker**: static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
+5. **Concurrency**: goroutines with cooperative scheduling (global lock), channels, `select`, `std/sync`.
+6. **Advanced features**: iterator functions, metamethods, generics, `loch fmt`.
+7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
+
+**Current status:** stage 1 not started. Update this line as stages are completed.
+
+## Key design decisions
+
+- **Gradual typing.** Annotated or inferred code is checked before execution; unannotated code has the dynamic type `any` and is checked at run time. Values of type `any` flowing into typed variables are checked at run time (shallow check). `--strict` reports every implicit `any`.
+- **nil** exists only in `any` and in optional types `?T`, with narrowing and the `??` operator. Typed variables must be initialized (definite assignment for locals). No implicit zero values.
+- **Conditions must be `bool`**: there is no truthiness.
+- **Numbers**: only `int` (64-bit, wrapping), `float` (64-bit) and `byte`, with implicit widening `byte` -> `int` -> `float`.
+- **Strings**: immutable UTF-8 bytes; `s[i]` is a byte, `for c in s` yields one-character strings; interpolation with `"${expr}"`.
+- **Data**: arrays `[]T`, maps `map[K]V` (insertion-ordered), dynamic objects (`object` = `map[string]any`, with dot access), and declared structs. Structs, arrays and maps are reference types. There are no pointers, no fixed-size arrays and no constants.
+- **Errors**: exceptions with `throw` and `try`/`catch` (multiple typed `catch` clauses), thrown values must implement `error` (`message() string`); block-scoped `defer` replaces `finally`.
+- **Concurrency**: goroutines and channels, scheduled cooperatively: only one goroutine runs Loch code at a time, switching only at blocking operations.
+- **Modules**: one file is one module; `import "std/..."` and `import "./file"`; top-level `export`; top-level statements run on first import.
+- **Syntax**: braces with automatic semicolon insertion, as in Go; one keyword per concept (`fn`, `bool`, `string`).
+
+Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, truthiness, `when`.
+
+## Testing
+
+- `go test ./...` must pass after every change.
+- Unit tests live next to the code they test (`lexer_test.go`, `parser_test.go`, ...).
+- Language behavior is tested with Loch scripts in `testdata/`, run by a Go test that executes each script and compares its output with expectations written as comments in the script itself:
+
+```
+println("hello")            // expect: hello
+println(1 / 0)              // expect runtime error: DivisionError
+var x int = "a"             // expect check error: cannot use
+```
+
+  `// expect: TEXT` matches one line of standard output, in order. `// expect runtime error: TEXT` and `// expect check error: TEXT` match a substring of the error message, and the error must occur on that line.
+- Every new language feature comes with test scripts, including the error cases.
+
+## Error messages
+
+Errors reported by the interpreter have the form `file.loch:line:column: message`, and run-time errors include the error type (for example `TypeError`) and a stack trace.
+
+## Git
+
+- Commit messages in English, in the imperative mood, with a short summary line ("Add lexer for string literals").
+- Make small commits, one feature or fix each. Commit or push only when the owner asks.

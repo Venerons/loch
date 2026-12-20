@@ -1,10 +1,31 @@
-# loch
+# Loch
 
-Loch is an interpreted programming language.
+Loch is an interpreted scripting language with a simple, Go-like syntax and gradual typing: type annotations are optional, and where they are present the program is checked before it runs.
 
-## Container
+```
+type User struct {
+    name string
+    age int
+}
 
-```bash
-docker build -t loch -f Containerfile .
-docker run -it --rm loch
+fn (u User) greet() string {
+    return "hi, I'm ${u.name}"
+}
+
+var users = [User{name: "ada", age: 36}, User{name: "alan", age: 41}]
+for u in users {
+    println(u.greet())
+}
+```
+
+This is an educational project: a language built from scratch to learn how interpreters work. The interpreter is written in Go.
+
+- The language is described in [SPEC.md](SPEC.md).
+- The implementation is in progress; see [CLAUDE.md](CLAUDE.md) for the architecture and the implementation stages.
+
+## Building
+
+```
+go build ./cmd/loch
+./loch run script.loch
 ```

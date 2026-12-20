@@ -1,0 +1,1768 @@
+# Introduction
+
+This is the reference manual for the Loch programming language.
+
+Loch is an interpreted scripting language with a simple, Go-like syntax. It is meant for the same kind of programs as Python, Lua or JavaScript on Node.js: scripts, command-line tools, small servers and other programs where quick development matters more than raw speed.
+
+Loch is *gradually typed*. Every value knows its own type at run time, as in Python or Lua, and type annotations are optional. Where annotations are present, or where types can be inferred, a checker verifies the program before it runs; where they are absent, values are dynamic and checked as the program executes. A strict mode reports every place where a type is missing, for programs that want the guarantees of a statically typed language.
+
+Errors are reported with exceptions (`throw`, `try`/`catch`), and resources are released with `defer`. Concurrency is expressed with goroutines and channels, scheduled cooperatively: only one goroutine runs Loch code at a time, and goroutines switch when one of them waits, for instance for I/O.
+
+The reference runtime is written in Go. The design takes ideas from several languages:
+
+- from **Go**: the syntax, structs and methods, interfaces, goroutines, channels and `select`;
+- from **TypeScript** and **Python**: gradual typing, a strict mode, exceptions, and modules as files;
+- from **Lua** and **JavaScript**: dynamic objects with field access by name, and metamethods;
+- from **Nim**: uniform function call syntax, range expressions and iterator functions with `yield`;
+- from **Swift**, **Kotlin** and **Zig**: optional types `?T` with narrowing, and block-scoped `defer`.
+
+In this document, *check time* denotes the analysis performed before execution, and *run time* denotes execution.
+
+# Notation
+
+The syntax is specified using a variant of Extended Backus-Naur Form (EBNF):
+
+```
+Production  = production_name "=" [ Expression ] "." .
+Expression  = Term { "|" Term } .
+Term        = Factor { Factor } .
+Factor      = production_name | token [ "…" token ] | Group | Option | Repetition .
+Group       = "(" Expression ")" .
+Option      = "[" Expression "]" .
+Repetition  = "{" Expression "}" .
+```
+
+`|` denotes alternation, `()` grouping, `[]` an optional part and `{}` repetition (zero or more times). Lowercase production names identify lexical tokens; non-terminals are in CamelCase. Lexical tokens are enclosed in double quotes `""` or back quotes. The form `a … b` denotes the characters from `a` through `b`. The ellipsis `…` is also used informally in examples.
+
+# Lexical elements
+
+## Source code
+
+Source code is Unicode text encoded in UTF-8, stored in files with the extension `.loch`. Identifiers and keywords are case-sensitive. A byte order mark at the beginning of a file is ignored.
+
+```
+newline        = /* the Unicode code point U+000A */ .
+unicode_char   = /* an arbitrary Unicode code point except newline */ .
+unicode_letter = /* a Unicode code point categorized as a Letter */ .
+unicode_digit  = /* a Unicode code point categorized as "Number, decimal digit" */ .
+
+letter         = unicode_letter | "_" .
+decimal_digit  = "0" … "9" .
+binary_digit   = "0" | "1" .
+octal_digit    = "0" … "7" .
+hex_digit      = "0" … "9" | "A" … "F" | "a" … "f" .
+```
+
+## Comments
+
+There are two forms of comments:
+
+1. *Line comments* start with `//` and stop at the end of the line.
+2. *General comments* start with `/*` and stop with the matching `*/`. General comments nest, so that code containing comments can be commented out.
+
+```
+// inline comment
+
+/* a general comment
+   /* with a nested comment */
+   that continues here */
+```
+
+A comment that immediately precedes a top-level declaration, with no blank line in between, is the *documentation comment* of that declaration.
+
+## Tokens
+
+Tokens form the vocabulary of the Loch language. There are four classes: identifiers, keywords, operators and punctuation, and literals. White space, formed from spaces (U+0020), horizontal tabs (U+0009), carriage returns (U+000D), and newlines (U+000A), is ignored except as it separates tokens that would otherwise combine into a single token. Also, a newline or end of file may trigger the insertion of a semicolon. While breaking the input into tokens, the next token is the longest sequence of characters that form a valid token.
+
+## Semicolons
+
+The formal syntax uses semicolons `;` as terminators in a number of productions. Programs may omit most of these semicolons using the following two rules:
+
+1. When the input is broken into tokens, a semicolon is automatically inserted into the token stream immediately after a line's final token if that token is
+    - an identifier
+    - an integer, floating-point, or string literal
+    - one of the keywords `break`, `continue`, or `return`
+    - one of the operators and punctuation `++`, `--`, `)`, `]`, or `}`
+2. To allow complex statements to occupy a single line, a semicolon may be omitted before a closing `)` or `}`.
+
+As a consequence, an opening brace `{` must be on the same line as the statement it belongs to. Code examples in this document elide semicolons using these rules.
+
+## Identifiers
+
+Identifiers name program entities such as variables and types. An identifier is a sequence of one or more letters and digits. The first character in an identifier must be a letter. By convention, Loch uses `snake_case` for variables and functions and `PascalCase` for types.
+
+```
+identifier = letter { letter | unicode_digit } .
+```
+
+```
+a
+_x9
+user_name
+αβ
+```
+
+Identifiers that begin with two underscores (`__`) are reserved for [metamethods](#metamethods). The identifier `_` is the *blank identifier*: a value assigned to it is discarded.
+
+## Keywords
+
+The following keywords are reserved and may not be used as identifiers.
+
+```
+break        defer        go           return       type
+case         else         if           select       var
+catch        enum         import       struct       yield
+chan         export       in           switch
+continue     fn           interface    throw
+default      for          map          try
+```
+
+## Operators and punctuation
+
+The following character sequences represent operators (including assignment operators) and punctuation:
+
+```
++    &     +=    &=     &&    ==    !=    (    )
+-    |     -=    |=     ||    <     <=    [    ]
+*    ^     *=    ^=     <-    >     >=    {    }
+/    <<    /=    <<=    ++    =     :=    ,    ;
+%    >>    %=    >>=    --    !     ...   .    :
+?    ??    ..    ..<
+```
+
+## Integer literals
+
+An integer literal is a sequence of digits representing an integer value. An optional prefix sets a non-decimal base: `0b` or `0B` for binary, `0o` or `0O` for octal, and `0x` or `0X` for hexadecimal. A decimal literal other than `0` may not begin with `0`. For readability, an underscore `_` may appear after a base prefix or between successive digits.
+
+```
+int_lit        = decimal_lit | binary_lit | octal_lit | hex_lit .
+decimal_lit    = "0" | ( "1" … "9" ) [ [ "_" ] decimal_digits ] .
+binary_lit     = "0" ( "b" | "B" ) [ "_" ] binary_digits .
+octal_lit      = "0" ( "o" | "O" ) [ "_" ] octal_digits .
+hex_lit        = "0" ( "x" | "X" ) [ "_" ] hex_digits .
+
+decimal_digits = decimal_digit { [ "_" ] decimal_digit } .
+binary_digits  = binary_digit { [ "_" ] binary_digit } .
+octal_digits   = octal_digit { [ "_" ] octal_digit } .
+hex_digits     = hex_digit { [ "_" ] hex_digit } .
+```
+
+```
+42
+1_000_000
+0b1010
+0o600
+0xBadFace
+
+_42         // an identifier, not an integer literal
+0600        // invalid: use 0o600 for octal
+42_         // invalid: _ must separate successive digits
+```
+
+## Floating-point literals
+
+A floating-point literal is a decimal representation of a floating-point value. It consists of an integer part, a decimal point, a fractional part, and an exponent part (`e` or `E` followed by an optional sign and decimal digits). One of the integer part or the fractional part may be elided; one of the decimal point or the exponent part may be elided.
+
+A `.` immediately followed by another `.` is never part of a numeric literal: `0..10` is the three tokens `0`, `..`, `10`.
+
+```
+float_lit        = decimal_digits "." [ decimal_digits ] [ decimal_exponent ] |
+                   decimal_digits decimal_exponent |
+                   "." decimal_digits [ decimal_exponent ] .
+decimal_exponent = ( "e" | "E" ) [ "+" | "-" ] decimal_digits .
+```
+
+```
+0.
+72.40
+2.71828
+6.67428e-11
+1E6
+.25
+1_000.5
+```
+
+## String literals
+
+A string literal represents a string value. There are two forms: raw string literals and interpreted string literals.
+
+Raw string literals are character sequences between back quotes, as in `` `foo` ``. Within the quotes, any character may appear except back quote; backslashes have no special meaning and the string may contain newlines. Carriage returns inside raw string literals are discarded.
+
+Interpreted string literals are character sequences between double quotes, as in `"bar"`. Within the quotes, any character may appear except newline and unescaped double quote. Interpreted string literals may contain [interpolations](#string-interpolation) of the form `${expression}`. Backslash escapes represent special characters:
+
+```
+\a   U+0007 alert or bell
+\b   U+0008 backspace
+\f   U+000C form feed
+\n   U+000A newline
+\r   U+000D carriage return
+\t   U+0009 horizontal tab
+\v   U+000B vertical tab
+\\   U+005C backslash
+\"   U+0022 double quote
+\$   U+0024 dollar sign, to write a literal "${"
+\xhh        a single byte with hexadecimal value hh
+\uhhhh      the UTF-8 encoding of the code point U+hhhh
+\Uhhhhhhhh  the UTF-8 encoding of the code point U+hhhhhhhh
+```
+
+Code points given with `\u` and `\U` must be valid Unicode code points (not surrogate halves, not above U+10FFFF). Any other character following a backslash is illegal.
+
+```
+string_lit             = raw_string_lit | interpreted_string_lit .
+raw_string_lit         = "`" { unicode_char | newline } "`" .
+interpreted_string_lit = `"` { unicode_char | escape | interpolation } `"` .
+interpolation          = "${" Expression "}" .
+escape                 = `\` ( "a" | "b" | "f" | "n" | "r" | "t" | "v" | `\` | `"` | "$" ) |
+                         `\` "x" hex_digit hex_digit |
+                         `\` "u" hex_digit hex_digit hex_digit hex_digit |
+                         `\` "U" hex_digit hex_digit hex_digit hex_digit
+                                 hex_digit hex_digit hex_digit hex_digit .
+```
+
+```
+`raw\n string`       // contains a backslash and an n
+"Hello, world!\n"
+"日本語"
+"\u65e5本\U00008a9e"
+"\xff"               // a single byte 0xFF
+```
+
+# The typing model
+
+Every Loch value carries its type at run time. In addition, the program text may contain *type annotations*, and the checker may *infer* types from the code. Before a program runs, the checker computes a *static type* for every variable and expression:
+
+- where an annotation is given, the static type is the annotated type;
+- where no annotation is given but the type can be inferred, as in `var n = 42`, the static type is the inferred type;
+- otherwise, the static type is `any`, the *dynamic type*.
+
+Operations on values whose static type is known are verified at check time: calling a method that does not exist, passing a `string` where an `int` is expected, or using a value that may be `nil`, are errors reported before execution, and the program does not run.
+
+Operations on values of static type `any` are allowed by the checker and verified at run time. If such an operation is not valid for the actual value, a [`TypeError` or `NilError`](#run-time-errors) exception is thrown.
+
+```
+fn add(a int, b int) int { return a + b }   // fully typed: checked before execution
+fn join(a, b) { return a + b }              // a and b are dynamic: checked at run time
+
+add(1, "two")        // check-time error
+join(1, "two")       // TypeError at run time: cannot add int and string
+join("a", "b")       // "ab"
+```
+
+## Boundaries between dynamic and typed code
+
+A value of static type `any` may be used wherever a value of a more specific type is expected: assigned to a typed variable, passed to a typed parameter, returned from a function with a typed result. At that point, the run time checks that the value *conforms* to the expected type, and throws a `TypeError` if it does not. In this way a typed variable always holds a value of its type, even when that value comes from dynamic code.
+
+```
+var x = parse_something()     // x has static type any
+var n int = x                 // checked at run time: x must hold an int
+```
+
+The check is *shallow*: it looks at the run-time type of the value, without inspecting its elements. An array created as `[]any` does not conform to `[]int`, even if it currently contains only integers; use a [conversion](#conversions) such as `[]int(x)` to convert it element by element.
+
+## Strict mode
+
+A program checked in *strict mode* (`loch check --strict`, `loch run --strict`) must not rely on implicit dynamic typing. In strict mode it is an error to:
+
+- declare a function parameter without a type;
+- omit the result type of a function that returns values;
+- declare a variable with neither a type nor an initial value.
+
+The type `any` may still be used explicitly. A program in which no expression has static type `any` cannot encounter `TypeError` or `NilError` exceptions at run time.
+
+# Variables
+
+A variable is a storage location holding a value. A variable is introduced by a [variable declaration](#variable-declarations), a function parameter, or an iteration variable; the elements of arrays, the fields of structs and the entries of maps act like variables too.
+
+The static type of a variable is the type given in its declaration, the type of its initial value if no type is given, or `any` if neither is given. A variable of type `any` may hold any value, including `nil`, and the type of the value it holds may change over time.
+
+```
+var x any = 42       // static type any, currently holding an int
+x = "hello"          // now holding a string
+var y                // static type any, value nil
+var z = 42           // static type int, inferred
+var name string = "ada"
+var age ?int = nil   // optional: may hold nil
+```
+
+## Initialization
+
+A variable of static type `any` that is declared without an initial value holds `nil`.
+
+A variable of any other type must hold a value of its type before it is used; Loch has no implicit "zero values":
+
+- a module-level variable with a type must be declared with an initial value;
+- a local variable may be declared with a type and without an initial value, but then it must be *definitely assigned* before each use: on every execution path leading to a use, the variable must have been assigned. The checker verifies this before execution.
+
+```
+fn sign(x int) string {
+    var s string
+    if x < 0 {
+        s = "negative"
+    } else {
+        s = "non-negative"
+    }
+    return s         // ok: s is assigned on both paths
+}
+```
+
+# Types
+
+A type determines a set of values together with the operations and methods that apply to them. Types are denoted by a type name, possibly with type arguments, or by a type literal that composes a type from other types.
+
+```
+Type     = TypeName [ TypeArgs ] | TypeLit | "(" Type ")" .
+TypeName = identifier | QualifiedIdent .
+TypeArgs = "[" Type { "," Type } [ "," ] "]" .
+TypeLit  = ArrayType | MapType | StructType | FunctionType | InterfaceType |
+           EnumType | ChannelType | OptionalType .
+```
+
+The predeclared types are `any`, `bool`, `int`, `float`, `byte`, `string`, `object`, `error` and the generic `iter`. Other types are introduced with [type declarations](#type-declarations).
+
+Values of type `bool`, `int`, `float`, `byte` and `string`, and of enum types, are *values*: assigning or passing them copies them. Values of array, map, struct, channel, function and iterator types are *references* to an underlying object: assigning or passing them does not copy the object, and every reference observes the changes made through the others. Loch has no pointers.
+
+## Boolean type
+
+`bool` represents the truth values denoted by the predeclared identifiers `true` and `false`.
+
+## Numeric types
+
+Type | Description
+--- | ---
+`int` | A signed 64-bit integer (-9,223,372,036,854,775,808 to 9,223,372,036,854,775,807).
+`float` | An IEEE 754 64-bit floating-point number.
+`byte` | An unsigned 8-bit integer (0 to 255), used mainly for binary data.
+
+Integer literals have type `int` by default, and floating-point literals have type `float`. A literal can also be used directly where another numeric type is expected, provided its value is representable: `var b byte = 200` is valid, `var b byte = 300` is not.
+
+Numeric values are implicitly converted to a wider type when needed: `byte` to `int` or `float`, and `int` to `float`. When the operands of an arithmetic or comparison operator have different numeric types, the narrower one is converted to the wider one first. All other conversions are [explicit](#conversions).
+
+```
+var i = 10           // int
+var f = 2.5          // float
+var r = i * f        // float: i is converted to float
+var b byte = 255
+var c = b + 1        // int: b is converted to int
+var n int = 2.5      // illegal: float does not convert implicitly to int
+var m = int(2.5)     // 2
+```
+
+Integer arithmetic wraps around on overflow, using two's complement for `int` and modulo 256 for `byte`.
+
+## String type
+
+A string is an immutable sequence of bytes, by convention the UTF-8 encoding of a text.
+
+- `s.length` is the number of bytes, of type `int`.
+- `s[i]` is the byte at index `i`, of type `byte`; it cannot be assigned to.
+- `s[lo:hi]` is the substring of the bytes from `lo` to `hi - 1`.
+- Strings are compared byte by byte and concatenated with `+`.
+- `for c in s` iterates over the *characters* (Unicode code points) of the string, each given as a one-character `string`; `for i, c in s` also gives the byte index at which each character starts.
+
+```
+var s = "héllo"
+s.length             // 6: "é" takes two bytes
+s[0]                 // 104, the byte 'h'
+s[1:3]               // "é"
+for c in s { print(c, " ") }   // h é l l o
+```
+
+More operations on strings are provided by the standard module `std/strings`.
+
+## Array types
+
+An array `[]T` is a growable, ordered sequence of elements of type `T`, indexed by integers from `0` to `length - 1`.
+
+```
+ArrayType   = "[" "]" ElementType .
+ElementType = Type .
+```
+
+```
+var my_array = [1, 2, 3, 4, 5]   // []int
+my_array[0]                      // 1
+my_array.length                  // 5
+my_array.push(6)
+my_array.length                  // 6
+
+var bytes []byte = [1, 2, 3]
+var empty []string = []
+var mixed = [1, "two", 3.0]      // []any
+```
+
+Indexing outside the valid range throws an `IndexError`. An array remembers its element type at run time: an array of type `[]int` only accepts `int` elements, even when it is used from dynamic code.
+
+Member | Description
+--- | ---
+`a.length` | The number of elements, of type `int`.
+`a.push(v ...T)` | Appends the values `v` at the end.
+`a.pop() T` | Removes and returns the last element; throws an `IndexError` if the array is empty.
+`a.insert(i int, v T)` | Inserts `v` at index `i`, shifting the following elements.
+`a.remove(i int) T` | Removes and returns the element at index `i`.
+`a.clear()` | Removes all elements.
+
+## Map types and objects
+
+A map `map[K]V` is a collection of entries, each associating a unique key of type `K` with a value of type `V`. Maps remember the order in which keys were first inserted, and iterate in that order.
+
+```
+MapType = "map" "[" KeyType "]" ElementType .
+KeyType = Type .
+```
+
+The key type must be comparable: `bool`, a numeric type, `string`, an enum type, a struct type (compared by identity), or `any` (in which case keys are checked at run time). A floating-point NaN cannot be used as a key.
+
+```
+var ages map[string]int = { "ada": 36, "alan": 41 }
+
+ages["ada"]              // 36, of type ?int
+ages["grace"]            // nil: no such key
+ages["grace"] = 85
+ages.length              // 3
+ages.delete("alan")
+```
+
+Reading `m[k]` yields a value of the [optional type](#optional-types) `?V`, which is `nil` if `k` is not present. Assigning `m[k] = v` inserts or replaces the entry.
+
+Member | Description
+--- | ---
+`m.length` | The number of entries, of type `int`.
+`m.get(k K) ?V` | The value for key `k`, or `nil`. Same as `m[k]`.
+`m.set(k K, v V)` | Stores `v` under `k`. Same as `m[k] = v`.
+`m.has(k K) bool` | Reports whether `k` is present.
+`m.delete(k K)` | Removes `k`, if present.
+`m.keys() []K` | A new array with the keys, in insertion order.
+`m.values() []V` | A new array with the values, in insertion order.
+`m.clear()` | Removes all entries.
+
+### Objects
+
+The predeclared type `object` is an alias for `map[string]any`: a map from names to values of any type. Objects are Loch's *dynamic objects*, the equivalent of JavaScript objects and Lua tables. They are written with map literals whose keys are plain names, and, in addition to indexing, their entries can be accessed with the dot notation:
+
+```
+var user = { name: "ada", age: 36 }    // object
+user.name                               // "ada", same as user["name"]
+user.email = "ada@example.com"          // adds a new entry
+user.phone                              // nil: no such entry
+for key, value in user { println(key, value) }
+```
+
+The dot notation is available on values of static type `object` and, at run time, on values of static type `any` that hold an object. On other maps, entries are accessed only with `m[k]`.
+
+Objects are the natural representation of data whose shape is not known in advance, such as decoded JSON. Data with a known shape is better represented by [structs](#struct-types), which are checked; an object can be converted into a struct with a [conversion](#conversions) such as `User(obj)`, which verifies its entries.
+
+## Struct types
+
+A struct is a value with a fixed set of named, typed *fields*. Struct types are declared once, and their values are created with [struct literals](#struct-literals).
+
+```
+StructType    = "struct" "{" { FieldDecl ";" } "}" .
+FieldDecl     = IdentifierList Type | EmbeddedField .
+EmbeddedField = TypeName [ TypeArgs ] .
+```
+
+```
+type Point struct {
+    x, y float
+}
+
+type User struct {
+    name string
+    age int
+    email ?string
+    extra any
+}
+
+var p = Point{x: 1, y: 2}
+p.x = 10
+p.z = 3              // check-time error: Point has no field z
+```
+
+Every field must have a type, which may be `any`. A struct literal must give a value to every field, except the fields of type `any`, which are `nil` if omitted. Accessing a field that does not exist is an error at check time, or a `TypeError` at run time if the struct is used through a value of type `any`.
+
+Structs are reference types: assigning or passing a struct does not copy it, so a function that receives a struct can modify it. Use [`clone`](#built-in-functions) to obtain a copy. Two struct values are equal only if they are the same object.
+
+A struct type may refer to itself through a field of optional type:
+
+```
+type Node struct {
+    value int
+    next ?Node       // nil at the end of the list
+}
+```
+
+A field declared with only a type name is an *embedded field*. The fields and methods of an embedded field are *promoted*: they can be accessed as if they belonged to the enclosing struct, unless the enclosing struct declares a field or method with the same name. In a struct literal, an embedded field is initialized using its type name as the field name.
+
+```
+type Animal struct { name string }
+fn (a Animal) describe() string { return "I am " + a.name }
+
+type Dog struct {
+    Animal
+    breed string
+}
+
+var d = Dog{Animal: Animal{name: "rex"}, breed: "beagle"}
+d.name               // "rex", promoted from Animal
+d.describe()         // "I am rex"
+```
+
+## Function types
+
+A function type denotes the set of functions with the given parameter and result types.
+
+```
+FunctionType  = "fn" Signature .
+Signature     = Parameters [ Result ] .
+Result        = Type | "(" Type { "," Type } [ "," ] ")" .
+Parameters    = "(" [ ParameterList [ "," ] ] ")" .
+ParameterList = ParameterDecl { "," ParameterDecl } .
+ParameterDecl = [ IdentifierList ] [ "..." ] [ Type ] .
+```
+
+```
+fn()
+fn(int, int) int
+fn(string) (int, bool)
+fn(prefix string, values ...int)
+```
+
+`fn` represents a callable block of code that can take parameters and return values. In a function declaration or function literal every parameter has a name; a type applies to all the names immediately preceding it, as in `a, b int`. A parameter without a type has type `any`. In a function type without names, each entry denotes a type.
+
+A function may return several results, listed in parentheses. If the result is omitted, the function returns nothing, unless its body contains a `return` statement with values, in which case the result type is `any` (one result).
+
+The final parameter may have a type prefixed with `...`: the function is then *variadic* and accepts any number of arguments for that parameter, which inside the function is an array of type `[]T`. A variadic parameter without a type, as in `fn log(args...)`, has type `[]any`.
+
+Function values are [closures](#function-literals). Function values are not comparable.
+
+## Interface types
+
+An interface type specifies a set of methods. A value of any type whose [method set](#methods) includes those methods *implements* the interface and can be assigned to a variable of the interface type. Implementation is implicit: no declaration is needed.
+
+```
+InterfaceType = "interface" "{" { InterfaceElem ";" } "}" .
+InterfaceElem = MethodName Signature | TypeName .
+MethodName    = identifier .
+```
+
+```
+type Shape interface {
+    area() float
+    perimeter() float
+}
+```
+
+An interface may embed other interfaces by naming them; its method set is then the union of the method sets. Calling a method on a value of interface type calls the method of the value's actual type. To recover the actual type, use a [type assertion](#type-assertions) or a [type switch](#type-switches).
+
+The predeclared interface `error` is implemented by every value that represents an error:
+
+```
+type error interface {
+    message() string
+}
+```
+
+## Enum types
+
+An enum type defines a set of named values, called *enumerators*.
+
+```
+EnumType   = "enum" "{" EnumMember { "," EnumMember } [ "," ] "}" .
+EnumMember = identifier [ "=" [ "-" ] int_lit ] .
+```
+
+```
+type Color enum { Red, Green, Blue }
+
+type Status enum {
+    Ok = 200,
+    NotFound = 404,
+    Internal = 500,
+}
+```
+
+Enumerators are referred to through their type, as in `Color.Red`. Each enumerator has an integer value: the first is `0` unless given explicitly, and each following enumerator without an explicit value is one greater than the previous one. Values must be strictly increasing. Enum values are comparable and ordered; they can be converted to and from `int`, and [`tostring`](#built-in-functions) yields the enumerator's name.
+
+```
+var c = Color.Green
+int(c)               // 1
+Color(2)             // Color.Blue
+tostring(c)          // "Green"
+```
+
+## Channel types
+
+A channel lets [goroutines](#concurrency) communicate by sending and receiving values of a given element type.
+
+```
+ChannelType = "chan" ElementType .
+```
+
+Channels are created with [`make`](#built-in-functions), with an optional buffer capacity. The operations on channels are described in [Concurrency](#concurrency).
+
+```
+var ch = make(chan int)          // unbuffered
+var jobs = make(chan Job, 100)   // buffered, capacity 100
+```
+
+## Iterator types
+
+An iterator produces a sequence of values on demand. Iterator types are written with the predeclared generic type `iter`: `iter[T]` produces single values of type `T`, `iter[K, V]` produces pairs. Iterators are created by calling [iterator functions](#iterator-functions) and consumed by `for` statements or by the built-in function `next`. An iterator can be consumed only once.
+
+## Optional types
+
+Apart from `any`, no type includes the value `nil`. The *optional type* `?T` contains all the values of `T` plus `nil`, which represents the absence of a value.
+
+```
+OptionalType = "?" Type .
+```
+
+A value of type `T` can be used where a `?T` is expected, but not the reverse: before a `?T` can be used as a `T`, the program must make sure it is not `nil`, either with a check that [narrows](#narrowing) its type or with the [`??` operator](#the--operator).
+
+```
+fn find(users []User, name string) ?User {
+    for u in users {
+        if u.name == name { return u }
+    }
+    return nil
+}
+
+var u = find(users, "ada")       // ?User
+u.name                           // check-time error: u may be nil
+if u != nil {
+    println(u.name)              // ok: here u is a User
+}
+println((u ?? guest).name)       // ok
+```
+
+### Narrowing
+
+When the checker can prove that a local variable or parameter of type `?T` is not `nil` at some point of the program, the variable has type `T` at that point. This is called *narrowing*. A variable `x` of type `?T` is narrowed:
+
+- in the block of `if x != nil { … }`, and in the `else` block of `if x == nil { … } else { … }`;
+- in the right operand of `x != nil && …` and of `x == nil || …`;
+- in the body of `for x != nil { … }`;
+- after an `if x == nil { … }` whose block always ends with `return`, `throw`, `break` or `continue`.
+
+Narrowing ends when the variable is assigned a value that may be `nil`, and does not extend into function literals. It does not apply to struct fields, array elements or map entries, which other code could change between the check and the use: copy them into a local variable first.
+
+```
+fn greet(name ?string) {
+    if name == nil {
+        println("hello, stranger")
+        return
+    }
+    println("hello, ${name}")    // name is a string here
+}
+
+if next := node.next; next != nil {
+    visit(next)
+}
+```
+
+## The dynamic type any
+
+`any` is the type of values whose type is not known at check time. Any value, including `nil`, can be assigned to a variable of type `any`, and a value of type `any` can be used in any operation: field access, indexing, calls, arithmetic, iteration. These operations are resolved at run time according to the actual value, and throw a `TypeError` if they are not valid for it, or a `NilError` if the value is `nil`.
+
+```
+var data any = json.decode(text)
+println(data.users[0].name)          // checked at run time
+```
+
+The built-in function [`typeof`](#built-in-functions) returns the name of the actual type of a value.
+
+## Generics
+
+Functions and types may have *type parameters*, listed in square brackets after the name. Each type parameter has a *constraint*: an interface, or one of the predeclared constraints `comparable` (types supporting `==`), `ordered` (types supporting `<`: numbers and strings) and `number` (`int`, `float`, `byte`).
+
+```
+TypeParameters = "[" TypeParamDecl { "," TypeParamDecl } [ "," ] "]" .
+TypeParamDecl  = IdentifierList Type .
+```
+
+```
+fn max_of[T ordered](a T, b T) T {
+    if a > b { return a }
+    return b
+}
+
+type Stack[T any] struct {
+    items []T
+}
+
+fn (s Stack[T]) push(v T) { s.items.push(v) }
+
+var s = Stack[string]{items: []}
+var m = max_of(3, 7)             // T is inferred as int
+var f = max_of[float](1, 2.5)
+```
+
+Type arguments may be given explicitly in square brackets or, in function calls, inferred from the arguments.
+
+## Assignability
+
+A value `x` of static type `V` can be assigned to a variable of type `T` (and, in the same way, passed as an argument or returned as a result) if:
+
+1. `V` and `T` are identical;
+2. `T` is `any`;
+3. `x` is `nil` and `T` is an optional type;
+4. `x` is a numeric literal representable in `T`, or `V` [converts implicitly](#numeric-types) to `T`;
+5. `T` is an interface type and `V` implements it;
+6. `T` is `?U` and `x` is assignable to `U`;
+7. `V` is `any`: the assignment is allowed, and the value is [checked at run time](#boundaries-between-dynamic-and-typed-code).
+
+Two named types are identical only if they are the same declaration. Type literals are identical if they have the same structure.
+
+## Comparison
+
+The operators `==` and `!=` compare two values; `<`, `<=`, `>` and `>=` order them.
+
+- Booleans are compared by value.
+- Numbers are compared by value, after implicit conversion: `1 == 1.0` is true. Numbers are ordered.
+- Strings are compared and ordered byte by byte.
+- Enum values are compared and ordered by their integer values.
+- Arrays, maps, structs, channels and iterators are compared by *identity*: they are equal only if they are the same object. Their contents are not compared.
+- Optional values are equal if both are `nil`, or if neither is and their values are equal.
+- Values of type `any` are equal if their actual values are equal according to the rules above; values of unrelated types are not equal.
+- Functions are not comparable.
+
+Types that define the [metamethods](#metamethods) `__eq`, `__lt` or `__le` use them for the corresponding operators. Comparing a value with `nil` is allowed only for optional types and `any`.
+
+# Modules
+
+A Loch program is made of *modules*. Each source file is a module.
+
+```
+SourceFile = { ImportDecl ";" } { TopLevelElem ";" } .
+TopLevelElem = [ "export" ] Declaration | Statement .
+```
+
+## Imports
+
+An import declaration makes the exported names of another module available in the importing file.
+
+```
+ImportDecl = "import" ( ImportSpec | "(" { ImportSpec ";" } ")" ) .
+ImportSpec = [ "." | identifier ] string_lit .
+```
+
+The import path identifies the module:
+
+- paths beginning with `std/` denote modules of the standard library;
+- paths beginning with `./` or `../` denote a file relative to the directory of the importing file, with the `.loch` extension omitted.
+
+The imported module is bound to a name, by default the last element of its path, through which its exported names are accessed. An explicit name may be given instead. With a period `.` instead of a name, the exported names are imported directly into the file, without qualification.
+
+```
+import "std/math"            // math.sqrt(2.0)
+import m "std/math"          // m.sqrt(2.0)
+import . "std/math"          // sqrt(2.0)
+import "./geometry"          // geometry.area(shape)
+import (
+    "std/os"
+    "std/json"
+)
+```
+
+```
+QualifiedIdent = identifier "." identifier .
+```
+
+Import cycles are not allowed: a module may not import itself, directly or indirectly.
+
+## Exports
+
+The top-level declarations of a module are private to it, unless they are preceded by the keyword `export`.
+
+```
+export var version = "1.0"
+export type Point struct { x, y float }
+export fn distance(a Point, b Point) float { … }
+fn helper() { … }            // private to this module
+```
+
+The fields and methods of a struct are accessible wherever the struct itself is. Modules that import an exported variable can read it, but not assign to it; they can, however, modify the object it refers to.
+
+## Module execution
+
+The top level of a module may contain both declarations and statements, as in a Python or Lua script. Types and functions declared at top level are visible throughout the module, also before their declaration; variables are visible from their declaration onwards.
+
+A module is executed the first time it is imported. Its own imports are executed first, in the order in which they appear; then its top-level statements and variable declarations are executed in source order. A module is executed only once, however many times it is imported.
+
+# Declarations
+
+```
+Declaration = VarDecl | TypeDecl | FunctionDecl | MethodDecl .
+```
+
+## Variable declarations
+
+A variable declaration creates one or more variables, optionally with a type and an initial value.
+
+```
+VarDecl        = "var" ( VarSpec | "(" { VarSpec ";" } ")" ) .
+VarSpec        = IdentifierList [ Type ] [ "=" ExpressionList ] .
+IdentifierList = identifier { "," identifier } .
+ExpressionList = Expression { "," Expression } .
+```
+
+```
+var i int = 0
+var x, y = 1.5, 2.5
+var name = "loch"
+var anything
+var q, r = divmod(7, 2)
+var (
+    host = "localhost"
+    port = 8080
+)
+```
+
+If a type is given, every initial value must be assignable to it. If no type is given, each variable takes the type of its initial value; a variable with neither a type nor an initial value has type `any` and value `nil`. The [initialization rules](#initialization) apply.
+
+Inside functions, the *short variable declaration* `x := expr` is equivalent to `var x = expr`. It may redeclare variables already declared in the same block, provided at least one of the variables on the left is new.
+
+```
+ShortVarDecl = IdentifierList ":=" ExpressionList .
+```
+
+```
+i, j := 0, 10
+data := load()
+```
+
+## Type declarations
+
+A type declaration binds a name to a type. An *alias* (`type A = T`) is another name for the same type; a *definition* (`type A T`) creates a new, distinct type with the same structure.
+
+```
+TypeDecl = "type" identifier [ TypeParameters ] [ "=" ] Type .
+```
+
+```
+type Bytes = []byte          // alias
+type Meters float            // a new type, distinct from float
+type Tree[T ordered] struct {
+    left, right ?Tree[T]
+    value T
+}
+```
+
+## Function declarations
+
+A function declaration binds a name to a function.
+
+```
+FunctionDecl = "fn" identifier [ TypeParameters ] Signature [ Block ] .
+```
+
+```
+fn add(a int, b int) int {
+    return a + b
+}
+
+fn greet(name) {                  // name has type any
+    println("hello, ${name}")
+}
+
+fn divmod(a, b int) (int, int) {
+    return a / b, a % b
+}
+```
+
+If the function declares results, its body must end with a `return` or `throw` statement on every path. A function declaration without a body declares a function implemented by the runtime; it may only appear in modules of the standard library.
+
+## Methods
+
+A *method* is a function associated with a named type, called its *receiver type*. The receiver is declared in an extra parameter list before the method name.
+
+```
+MethodDecl = "fn" "(" identifier Type ")" identifier Signature Block .
+```
+
+```
+type Rect struct { width, height float }
+
+fn (r Rect) area() float {
+    return r.width * r.height
+}
+
+fn (r Rect) scale(k float) {
+    r.width *= k                  // modifies the caller's struct
+    r.height *= k
+}
+
+var r = Rect{width: 2, height: 3}
+r.scale(2)
+r.area()                          // 24
+```
+
+The receiver type must be a named type declared in the same module, and must not be an interface or optional type. Since structs, arrays and maps are references, a method can modify the receiver; for value types, such as `type Meters float`, the receiver is a copy. The *method set* of a type is the set of methods declared for it, plus those promoted from embedded fields.
+
+### Metamethods
+
+A method whose name begins with `__` is a *metamethod*: it lets a type participate in built-in operations, in the manner of Lua metatables. Only the following metamethods may be declared:
+
+Metamethod | Signature | Used by
+--- | --- | ---
+`__add` `__sub` `__mul` `__div` `__mod` | `(other U) R` | `a + b`, `a - b`, `a * b`, `a / b`, `a % b`
+`__neg` | `() R` | `-a`
+`__eq` | `(other T) bool` | `a == b`, `a != b`
+`__lt` | `(other T) bool` | `a < b`, `a > b`
+`__le` | `(other T) bool` | `a <= b`, `a >= b`
+`__index` | `(key K) V` | `a[key]`
+`__setindex` | `(key K, value V)` | `a[key] = value`
+`__call` | any signature | `a(args)`
+`__length` | `() int` | `a.length`
+`__iter` | `() iter[…]` | `for … in a`
+`__tostring` | `() string` | `tostring(a)`, `print(a)`
+
+For a binary operator, the metamethod of the left operand is used; for `+` and `*`, if only the right operand defines it, it is used with the operands swapped.
+
+```
+type Vec2 struct { x, y float }
+
+fn (a Vec2) __add(b Vec2) Vec2 { return Vec2{x: a.x + b.x, y: a.y + b.y} }
+fn (a Vec2) __tostring() string { return "(${a.x}, ${a.y})" }
+
+println(Vec2{x: 1, y: 2} + Vec2{x: 3, y: 4})     // (4, 6)
+```
+
+## Iterator functions
+
+A function whose body contains a `yield` statement is an *iterator function*. Its result type, if given, must be an [iterator type](#iterator-types); if omitted, it is `iter[any]`.
+
+Calling an iterator function does not run its body: it returns an iterator. Each time the iterator is advanced, the body runs until the next `yield`, which produces the next value (or pair of values) and suspends the function; when the body ends, the iteration is over.
+
+```
+fn evens(limit int) iter[int] {
+    for i in 0..<limit {
+        if i % 2 == 0 { yield i }
+    }
+}
+
+for e in evens(10) { print(e, " ") }    // 0 2 4 6 8
+```
+
+# Expressions
+
+An expression computes a value by applying operators and functions to operands.
+
+## Operands
+
+```
+Operand     = Literal | OperandName [ TypeArgs ] | "(" Expression ")" .
+Literal     = int_lit | float_lit | string_lit | CompositeLit | FunctionLit .
+OperandName = identifier | QualifiedIdent .
+```
+
+## Composite literals
+
+Composite literals create new arrays, maps, objects and structs each time they are evaluated.
+
+```
+CompositeLit = ArrayLit | MapLit | StructLit .
+ArrayLit     = "[" [ ExpressionList [ "," ] ] "]" .
+MapLit       = "{" [ KeyValue { "," KeyValue } [ "," ] ] "}" .
+KeyValue     = ( identifier | "[" Expression "]" | Expression ) ":" Expression .
+StructLit    = TypeName [ TypeArgs ] "{" [ FieldValue { "," FieldValue } [ "," ] ] "}" .
+FieldValue   = identifier ":" Expression .
+```
+
+### Array literals
+
+An array literal lists the elements of a new array. Its type is taken from the context, if the literal is assigned to a variable, passed to a parameter or returned as a result of known array type. Otherwise, its element type is the common type of its elements, or `any` if they have different types or there are none.
+
+```
+var a = [1, 2, 3]            // []int
+var b []float = [1, 2, 3]    // []float
+var c = [1, "two"]           // []any
+var d = []                   // []any
+```
+
+### Map and object literals
+
+A map literal lists the entries of a new map. A key written as a plain identifier stands for the string with that name, as in JavaScript: `{name: "ada"}` is the same as `{"name": "ada"}`. To use the value of a variable as a key, enclose it in brackets: `{[key]: value}`. Other keys, such as numbers, are written as expressions.
+
+The type of a map literal is taken from the context, if it is assigned to a variable, passed to a parameter or returned as a result of known map type. Otherwise, it is an [`object`](#objects), and its keys must be strings.
+
+```
+var user = { name: "ada", age: 36 }                  // object
+var ages map[string]int = { ada: 36, alan: 41 }      // map[string]int
+var squares map[int]int = { 1: 1, 2: 4, 3: 9 }
+var field = "email"
+var entry = { [field]: "ada@example.com" }           // { email: … }
+```
+
+An expression statement cannot begin with `{`. In the header of an `if`, `for` or `switch` statement, a map literal must be enclosed in parentheses, because the brace would otherwise start the block.
+
+### Struct literals
+
+A struct literal names the struct type and gives a value to every field, in any order. Fields of type `any` may be omitted, and are then `nil`.
+
+```
+var p = Point{x: 1, y: 2}
+var u = User{name: "ada", age: 36, email: nil}
+var s = Stack[int]{items: []}
+```
+
+## String interpolation
+
+An interpreted string literal may contain *interpolations*: an expression enclosed in `${` and `}`. Each time the literal is evaluated, its interpolations are evaluated from left to right, each value is converted to a string as by [`tostring`](#built-in-functions), and the result is inserted in place of the interpolation. The literal has type `string`.
+
+```
+var name = "ada"
+var items = [1, 2, 3]
+println("hello, ${name}!")                       // hello, ada!
+println("${items.length} items: ${items}")       // 3 items: [1, 2, 3]
+println("total: ${price * quantity} EUR")
+println("user: ${user.name ?? "anonymous"}")     // string literals may be nested
+println("cost: \${price}")                       // cost: ${price}
+```
+
+The expression may be any expression, including function calls and string literals, but it may not contain newlines. A `$` that is not followed by `{` is an ordinary character. Raw string literals do not support interpolation. To control the formatting of numbers, such as the number of decimal places, use the functions of the module `std/fmt`.
+
+## Function literals
+
+A function literal is an anonymous function.
+
+```
+FunctionLit = "fn" Signature Block .
+```
+
+```
+var square = fn (x float) float { return x * x }
+var numbers = [3, 1, 2]
+numbers.sort(fn (a, b) { return a < b })
+```
+
+When a function literal is used where a function of known type is expected, as in the call to `sort` above, its parameters without a type take the types of the expected function, and its result type is inferred likewise. In the example, `a` and `b` have type `int`.
+
+Function literals are *closures*: they can use the variables of the enclosing functions, which remain alive as long as the closure does.
+
+```
+fn counter() fn() int {
+    var n = 0
+    return fn () int { n++; return n }
+}
+
+var next_id = counter()
+next_id()            // 1
+next_id()            // 2
+```
+
+## Primary expressions
+
+```
+PrimaryExpr   = Operand | Conversion |
+                PrimaryExpr Selector | PrimaryExpr Index | PrimaryExpr Slice |
+                PrimaryExpr TypeAssertion | PrimaryExpr Arguments .
+
+Selector      = "." identifier .
+Index         = "[" Expression "]" .
+Slice         = "[" [ Expression ] ":" [ Expression ] "]" .
+TypeAssertion = "." "(" Type ")" .
+Arguments     = "(" [ ( ExpressionList | Type [ "," ExpressionList ] ) [ "..." ] [ "," ] ] ")" .
+```
+
+## Selectors
+
+The selector `x.f` denotes, in order of precedence:
+
+1. the field or method `f` of `x`, if the type of `x` has one (including promoted ones);
+2. the built-in member `f` of a string, array or map, such as `length` or `push`;
+3. the entry with key `"f"`, if `x` is an [object](#objects);
+4. a call with [uniform function call syntax](#uniform-function-call-syntax), if `x.f` is called and a function `f` is in scope.
+
+If `x` has static type `any`, rules 1 to 3 are applied at run time to the actual value; rule 4 is decided at check time. A selector that matches nothing is a check-time error, or a `TypeError` at run time. A selector on `nil` throws a `NilError`; on a value of optional type, it is a check-time error unless the value has been [narrowed](#narrowing).
+
+### Uniform function call syntax
+
+If a function `f` is in scope and its first parameter accepts `x`, then `x.f(args)` is equivalent to `f(x, args)`. This lets ordinary functions be chained like methods. Fields and methods take precedence over functions.
+
+```
+fn double(x int) int { return x * 2 }
+
+var n = 21
+n.double()                // double(n)
+n.double().double()       // double(double(n))
+
+import . "std/strings"
+"hello".upper()           // upper("hello")
+```
+
+Only functions that can be named without a module prefix are considered: to use the functions of a module in this way, import it with `import .`.
+
+## Index and slice expressions
+
+`a[x]` denotes:
+
+- for arrays and strings, the element or byte at integer index `x`; an index outside `0 <= x < a.length` throws an `IndexError`;
+- for maps and objects, the value for key `x`, of type `?V`, or `nil` if there is none;
+- for a type with an `__index` metamethod, the result of calling it.
+
+`a[lo:hi]`, for arrays and strings, is a new array or string containing the elements from index `lo` to `hi - 1`. `lo` defaults to `0` and `hi` to `a.length`. Indices outside `0 <= lo <= hi <= a.length` throw an `IndexError`.
+
+```
+var a = [1, 2, 3, 4, 5]
+a[1:4]               // [2, 3, 4], a new array
+a[:2]                // [1, 2]
+"hello"[1:]          // "ello"
+```
+
+## Type assertions
+
+For a value `x` of type `any` or of an interface type, `x.(T)` asserts that `x` holds a value of type `T` (or, if `T` is an interface, of a type implementing it), and yields that value with static type `T`. If the assertion fails, a `TypeError` is thrown.
+
+In the form `v, ok := x.(T)`, a failed assertion does not throw: `ok` is `false` and `v` is `nil`, and `v` has type `?T`.
+
+```
+var x any = "hello"
+var s = x.(string)           // "hello"
+var n, ok = x.(int)          // nil, false
+```
+
+## Calls
+
+`f(a1, a2, … an)` calls the function `f` with the given arguments, evaluated from left to right. Each argument must be assignable to the corresponding parameter. Arguments are passed by value, but since arrays, maps and structs are references, the function sees the same objects as the caller.
+
+If `g` returns several results, `f(g())` passes them as the arguments of `f`. A variadic function receives its extra arguments as an array; an existing array can be passed in their place by following it with `...`.
+
+```
+fn greet(greeting string, names ...string) { … }
+
+greet("hello", "ada", "alan")
+var people = ["grace", "barbara"]
+greet("hi", people...)
+```
+
+Calling a value of type `any` is checked at run time. A value whose type has a `__call` metamethod can be called like a function.
+
+## Operators
+
+```
+Expression = UnaryExpr | Expression binary_op Expression .
+UnaryExpr  = PrimaryExpr | unary_op UnaryExpr .
+RangeExpr  = Expression ( ".." | "..<" ) Expression .
+
+binary_op  = "??" | "||" | "&&" | rel_op | add_op | mul_op .
+rel_op     = "==" | "!=" | "<" | "<=" | ">" | ">=" .
+add_op     = "+" | "-" | "|" | "^" .
+mul_op     = "*" | "/" | "%" | "<<" | ">>" | "&" .
+unary_op   = "+" | "-" | "!" | "^" | "<-" .
+```
+
+Unary operators have the highest precedence. Binary operators have the following precedence levels, from highest to lowest; operators of the same level associate from left to right.
+
+```
+Precedence    Operator
+    6         *  /  %  <<  >>  &
+    5         +  -  |  ^
+    4         ==  !=  <  <=  >  >=
+    3         &&
+    2         ||
+    1         ??
+```
+
+`x++` and `x--` are statements, not expressions.
+
+### Arithmetic operators
+
+```
++    sum                    numbers, strings (concatenation)
+-    difference             numbers
+*    product                numbers
+/    quotient               numbers
+%    remainder              integers
+
+&    bitwise AND            integers
+|    bitwise OR             integers
+^    bitwise XOR            integers
+<<   left shift             integers
+>>   right shift            integers
+```
+
+Operands of different numeric types are first converted to the wider type. Integer division truncates towards zero; division or remainder by zero throws a `DivisionError`. Floating-point operations follow IEEE 754, so division by zero yields an infinity or NaN. The shift count must not be negative. Unary `-` negates and unary `^` is bitwise complement.
+
+Strings are concatenated with `+`; other values are not converted to strings implicitly. Use [`tostring`](#built-in-functions) or [string interpolation](#string-interpolation) for that.
+
+When an operand has static type `any`, the operation is resolved at run time: numbers, strings and types with metamethods behave as described here, and any other combination throws a `TypeError`.
+
+### Comparison operators
+
+`==`, `!=`, `<`, `<=`, `>`, `>=` compare two operands and yield a `bool`, according to the rules of [Comparison](#comparison).
+
+### Logical operators
+
+`&&` (and), `||` (or) and `!` (not) apply to `bool` values and yield a `bool`. The right operand of `&&` and `||` is evaluated only if needed.
+
+### The ?? operator
+
+`a ?? b` yields `a`, unless `a` is `nil`, in which case it yields `b`. The right operand is evaluated only if needed. If `a` has type `?T` and `b` has type `T`, the result has type `T`.
+
+```
+var port = config["port"] ?? 8080
+var name = nickname ?? full_name ?? "anonymous"
+counts[word] = (counts[word] ?? 0) + 1
+```
+
+### Range expressions
+
+`a..b` denotes the integers from `a` to `b` included; `a..<b` the integers from `a` to `b - 1`. Range expressions are not values: they may only appear in [`for … in`](#for-statements) statements and in the cases of [`switch`](#switch-statements) statements.
+
+### Receive operator
+
+For a channel `ch` of type `chan T`, `<-ch` receives a value from the channel and has type `?T`; it is `nil` if the channel has been closed and all its values have been received. See [Concurrency](#concurrency).
+
+## Conversions
+
+A conversion `T(x)` converts the value `x` to the type `T`.
+
+```
+Conversion = Type "(" Expression [ "," ] ")" .
+```
+
+The following conversions are possible:
+
+- between numeric types: `int(2.7)` is `2` (truncation towards zero), `byte(300)` is `44` (wrap-around), `float(3)` is `3.0`;
+- from `string` to `int` or `float`, which parses the text: `int("42")` is `42`; if the text is not a valid number, a `ConversionError` is thrown;
+- between `string` and `[]byte`;
+- between `int` and an enum type; an integer that matches no enumerator throws a `ConversionError`;
+- from an object (or a value of type `any` holding an object) to a struct type: each field is taken from the entry with the same name and converted to the field's type; a missing entry for a field not of type `any`, or an entry that cannot be converted, throws a `ConversionError`. Extra entries are ignored;
+- from a struct to `object`, which creates a new object with one entry per field;
+- from an array to another array type, which creates a new array converting each element: `[]int(x)`;
+- from a value of type `any` to any type `T`, with the same run-time check as an assignment.
+
+To obtain the textual representation of any value, use `tostring`.
+
+```
+var age = int("36")
+var bytes = []byte("hello")
+var user = User(json.decode(text))
+var plain = object(user)
+```
+
+## Order of evaluation
+
+The operands of an expression, the arguments of a call and the values of an assignment are evaluated from left to right.
+
+# Statements
+
+```
+Statement  = Declaration | SimpleStmt | Block | IfStmt | SwitchStmt | ForStmt |
+             BreakStmt | ContinueStmt | ReturnStmt | ThrowStmt | TryStmt |
+             DeferStmt | GoStmt | SelectStmt | YieldStmt | LabeledStmt .
+SimpleStmt = ExpressionStmt | SendStmt | IncDecStmt | Assignment | ShortVarDecl .
+```
+
+## Blocks and scope
+
+A block is a sequence of statements within braces. Each `if`, `for` and `switch` statement, and each clause of a `switch` or `select`, is also an implicit block.
+
+```
+Block = "{" { Statement ";" } "}" .
+```
+
+A name declared in a block is visible from its declaration to the end of the block, and may hide a name with the same identifier declared in an enclosing block. Names declared at the top level of a module are visible in the whole module; predeclared names are visible everywhere.
+
+## Expression statements
+
+Function and method calls and receive operations can be used as statements. Their results, if any, are discarded.
+
+```
+ExpressionStmt = Expression .
+```
+
+## Assignments
+
+```
+Assignment = ExpressionList [ add_op | mul_op ] "=" ExpressionList .
+IncDecStmt = Expression ( "++" | "--" ) .
+```
+
+The left-hand side of an assignment must be a variable, a field `s.f`, an index expression `a[i]` or `m[k]`, an object entry `o.name`, or the blank identifier `_`. The values on the right are all evaluated before any assignment takes place, so `a, b = b, a` exchanges two values.
+
+`x op= y` is equivalent to `x = x op y`, but evaluates `x` only once. `x++` and `x--` add or subtract `1`.
+
+## If statements
+
+```
+IfStmt = "if" [ SimpleStmt ";" ] Expression Block [ "else" ( IfStmt | Block ) ] .
+```
+
+The condition must be a `bool`; if it has static type `any`, it is checked at run time. The condition may be preceded by a simple statement, which is executed first and whose variables are visible in all the branches.
+
+```
+if x > max {
+    x = max
+} else if x < min {
+    x = min
+}
+
+if user := find(users, name); user != nil {
+    println(user.email)
+} else {
+    println("not found")
+}
+```
+
+## Switch statements
+
+An expression switch compares a value with a list of cases and executes the first one that matches. Execution never falls through from one case to the next.
+
+```
+SwitchStmt = "switch" [ SimpleStmt ";" ] [ Expression ] "{" { CaseClause } "}" .
+CaseClause = ( "case" CaseItem { "," CaseItem } | "default" ) ":" { Statement ";" } .
+CaseItem   = Expression | RangeExpr .
+```
+
+A case matches if the value is equal to one of its expressions, or lies within one of its ranges. The `default` case, if present, is executed when no other case matches. A switch without an expression is equivalent to `switch true`: the first case whose condition is true is executed.
+
+```
+switch value {
+  case 1: { … }
+  case 2, 3: { … }
+  default: { … }
+}
+
+switch status {
+case 200..299: println("success")
+case 404:      println("not found")
+default:       println("error")
+}
+
+switch {
+case x < 0: return -1
+case x > 0: return 1
+default:    return 0
+}
+```
+
+### Type switches
+
+A type switch compares the actual type of a value of type `any` or of an interface type with a list of types.
+
+```
+TypeSwitchStmt  = "switch" [ SimpleStmt ";" ] [ identifier ":=" ] PrimaryExpr "." "(" "type" ")"
+                  "{" { TypeCaseClause } "}" .
+TypeCaseClause  = ( "case" Type { "," Type } | "default" ) ":" { Statement ";" } .
+```
+
+In a case that lists a single type, the declared variable has that type. The case `nil` matches a `nil` value.
+
+```
+fn describe(x any) string {
+    switch v := x.(type) {
+    case nil:    return "nothing"
+    case int:    return "the number ${v}"
+    case string: return "a string of length ${v.length}"
+    case User:   return "the user " + v.name
+    default:     return "a " + typeof(v)
+    }
+}
+```
+
+## For statements
+
+A `for` statement repeats a block. There are four forms.
+
+```
+ForStmt   = "for" [ Expression | ForClause | InClause ] Block .
+ForClause = [ SimpleStmt ] ";" [ Expression ] ";" [ SimpleStmt ] .
+InClause  = IdentifierList "in" ( Expression | RangeExpr ) .
+```
+
+```
+for { … }                        // forever, until break or return
+for x < 100 { x *= 2 }           // while the condition is true
+for i := 0; i < 10; i++ { … }    // with init, condition and post statements
+for item in items { … }          // over the values of an expression
+```
+
+The `in` form iterates over:
+
+Expression | One variable | Two variables
+--- | --- | ---
+range `a..b`, `a..<b` | integer | —
+array | element | index, element
+string | character (as `string`) | byte index, character
+map, object | key | key, value
+channel | received value, until the channel is closed | —
+iterator `iter[T]` | value | —
+iterator `iter[K, V]` | — | first value, second value
+type with `__iter` | as its iterator | as its iterator
+
+The iteration variables are new for each iteration, so closures created in the loop body capture the value of the current iteration. Maps and objects are iterated in insertion order. Each array element is read when its iteration begins, so changes made by the loop body are seen by later iterations.
+
+```
+for i in 1..10 { print(i, " ") }
+for i, name in ["ada", "alan"] { println(i, name) }
+for key, value in { a: 1, b: 2 } { println(key, value) }
+```
+
+## Break and continue
+
+`break` ends the innermost `for`, `switch` or `select` statement; `continue` starts the next iteration of the innermost `for` loop. A label can be used to refer to an outer statement.
+
+```
+BreakStmt    = "break" [ identifier ] .
+ContinueStmt = "continue" [ identifier ] .
+LabeledStmt  = identifier ":" Statement .
+```
+
+```
+outer:
+for row in grid {
+    for cell in row {
+        if cell == 0 { continue outer }
+    }
+}
+```
+
+## Return statements
+
+`return` ends the execution of the current function, optionally giving its results. Deferred calls of the blocks being exited are executed first.
+
+```
+ReturnStmt = "return" [ ExpressionList ] .
+```
+
+## Yield statements
+
+`yield` produces the next value (or pair of values) of an [iterator function](#iterator-functions) and suspends it until the iterator is advanced again. It may only appear in the body of an iterator function, not in function literals nested in it.
+
+```
+YieldStmt = "yield" ExpressionList .
+```
+
+## Throw statements
+
+`throw` throws an exception. The value thrown must implement the [`error`](#interface-types) interface.
+
+```
+ThrowStmt = "throw" Expression .
+```
+
+When an exception is thrown, the execution of the current block is abandoned, its deferred calls are executed, and the exception propagates to the enclosing blocks and to the calling functions, until it reaches a `try` statement with a matching `catch` clause. If no `catch` clause matches, the goroutine ends and the program terminates with an error message and a stack trace.
+
+```
+fn withdraw(account Account, amount int) {
+    if amount > account.balance {
+        throw errors.new("insufficient funds")
+    }
+    account.balance -= amount
+}
+```
+
+## Try statements
+
+A `try` statement executes a block and handles the exceptions thrown in it.
+
+```
+TryStmt     = "try" Block CatchClause { CatchClause } .
+CatchClause = "catch" [ identifier [ Type ] ] Block .
+```
+
+If an exception is thrown in the `try` block, or in a function called from it, the `catch` clauses are examined in order, and the first matching one is executed:
+
+- `catch e T { … }` matches exceptions whose type is `T` or, if `T` is an interface, implements it; in the block, `e` has type `T`;
+- `catch e { … }` matches any exception; in the block, `e` has type `error`;
+- `catch { … }` matches any exception, without naming it.
+
+If no clause matches, the exception continues to propagate. An exception thrown inside a `catch` block propagates normally; to rethrow the exception being handled, use `throw e`.
+
+```
+try {
+    var config = load_config("app.json")
+    start(config)
+} catch e errors.NotFound {
+    println("missing configuration file, using defaults")
+    start(default_config)
+} catch e {
+    println("cannot start:", e.message())
+    os.exit(1)
+}
+```
+
+## Defer statements
+
+`defer` schedules a function call to be executed when the enclosing *block* is exited, however it is exited: by reaching its end, with `return`, `break` or `continue`, or because an exception is propagating. Deferred calls are executed in the reverse order in which they were scheduled. This replaces the `finally` clause of other languages.
+
+```
+DeferStmt = "defer" Expression .
+```
+
+The expression must be a function or method call. The function and its arguments are evaluated when the `defer` statement is executed; the call itself happens when the block exits. If a deferred call throws an exception while another exception is propagating, the new exception replaces the old one.
+
+```
+fn copy_file(src string, dst string) {
+    var input = os.open(src)
+    defer input.close()
+
+    var output = os.create(dst)
+    defer output.close()
+
+    io.copy(output, input)
+}   // output is closed first, then input, even if io.copy throws
+```
+
+Because `defer` is bound to the block, a `defer` inside a loop body is executed at the end of each iteration.
+
+## Go, send and select statements
+
+The `go` statement starts a function call in a new goroutine. The send statement `ch <- v` sends a value on a channel. The `select` statement waits on several channel operations at once. They are described in [Concurrency](#concurrency).
+
+```
+GoStmt     = "go" Expression .
+SendStmt   = Expression "<-" Expression .
+SelectStmt = "select" "{" { CommClause } "}" .
+CommClause = ( "case" ( SendStmt | [ IdentifierList ":=" ] Expression ) | "default" ) ":" { Statement ";" } .
+```
+
+# Errors and exceptions
+
+Errors are values that implement the predeclared interface `error`, which has a single method `message() string`. They are thrown with `throw` and caught with `try`/`catch`. When an error is thrown, the runtime records the stack trace at that point; it is available through `errors.stack(e)`.
+
+The standard module `std/errors` provides:
+
+- `errors.new(message string) error`, which creates a generic error;
+- `errors.wrap(cause error, message string) error`, which creates an error that adds context to another one; `errors.cause(e)` returns the original error;
+- the error types thrown by the runtime and by the standard library, listed below.
+
+Programs can define their own error types, as structs with a `message` method:
+
+```
+type ValidationError struct {
+    field string
+    reason string
+}
+
+fn (e ValidationError) message() string {
+    return e.field + ": " + e.reason
+}
+
+throw ValidationError{field: "email", reason: "missing @"}
+```
+
+## Run-time errors
+
+The runtime throws the following errors, defined in `std/errors`:
+
+Error | Thrown when
+--- | ---
+`TypeError` | An operation on a value of static type `any` is not valid for the actual value; a value of type `any` does not conform to the type it is assigned to; a type assertion fails; a condition is not a `bool`.
+`NilError` | A field, method, index, call or arithmetic operation is applied to `nil`.
+`IndexError` | An index or slice bound is out of range; `pop` or `remove` is called on an empty array.
+`DivisionError` | An integer is divided by zero.
+`ConversionError` | A [conversion](#conversions) fails; a NaN is used as a map key.
+`ChannelError` | A value is sent on a closed channel, or a closed channel is closed again.
+`AssertionError` | A call to `assert` fails.
+
+The standard library throws further error types, such as `errors.NotFound` when a file does not exist, documented with each module.
+
+# Concurrency
+
+## Goroutines
+
+The `go` statement starts the execution of a function call in a new *goroutine*, a lightweight thread of execution managed by the runtime. The caller does not wait for the call to complete; results, if any, are discarded.
+
+```
+go download(url)
+go fn () {
+    println("running in a goroutine")
+}()
+```
+
+Goroutines are cheap: a program can run thousands of them.
+
+## Cooperative scheduling
+
+Only one goroutine executes Loch code at any given time. A goroutine runs without interruption until it reaches a *scheduling point*, where it waits and another goroutine may run. The scheduling points are:
+
+- sending to or receiving from a channel, and `select`;
+- blocking operations of the standard library, such as reading from a file or a network connection, or `time.sleep`;
+- the end of the goroutine.
+
+As a consequence, the code between two scheduling points is executed atomically, and goroutines cannot interfere with each other in the middle of it: there are no data races. A goroutine that computes for a long time without reaching a scheduling point delays all the others; it can let them run by calling `time.sleep(0)`.
+
+While a goroutine waits for I/O, the others keep running, so programs that perform many I/O operations, such as servers and downloaders, benefit fully from goroutines.
+
+## Channels
+
+A channel, created with `make(chan T)` or `make(chan T, capacity)`, is a queue through which goroutines exchange values of type `T`.
+
+- `ch <- v` sends `v`. On an unbuffered channel, the sender waits until a receiver takes the value; on a buffered channel, it waits only if the buffer is full. Sending on a closed channel throws a `ChannelError`.
+- `<-ch` receives a value, waiting until one is available. Its type is `?T`: after the channel has been closed and all its values have been received, it yields `nil`.
+- `close(ch)` closes the channel, signaling that no more values will be sent.
+- `for v in ch` receives values until the channel is closed.
+
+```
+var results = make(chan int)
+for i in 1..3 {
+    go fn (n int) { results <- n * n }(i)
+}
+var total = 0
+for _ in 1..3 {
+    total += <-results ?? 0
+}
+println(total)       // 14
+```
+
+## Select statements
+
+A `select` statement waits until one of several channel operations can proceed, and executes the corresponding case. If several can proceed, one is chosen at random. If none can proceed and there is a `default` case, it is executed immediately.
+
+```
+select {
+case msg := <-messages:
+    println("received", msg)
+case results <- value:
+    println("sent")
+case <-timeout:
+    println("timed out")
+default:
+    println("nothing ready")
+}
+```
+
+The module `std/sync` provides further synchronization tools, such as `WaitGroup` to wait for a group of goroutines to finish, and `Mutex` to protect data across scheduling points.
+
+# Built-in functions
+
+The following functions are predeclared.
+
+Function | Description
+--- | ---
+`print(values ...any)` | Writes the values to standard output, separated by spaces.
+`println(values ...any)` | Like `print`, followed by a newline.
+`tostring(x any) string` | Returns a readable representation of `x`: numbers in decimal, `nil` as `"nil"`, enum values by name, arrays, maps, objects and structs in literal syntax. Types with a `__tostring` metamethod use it.
+`typeof(x any) string` | Returns the name of the actual type of `x`, such as `"int"`, `"[]string"`, `"object"`, `"User"` or `"nil"`.
+`assert(cond bool, values ...any)` | Throws an `AssertionError` if `cond` is false, with a message made of the values.
+`clone(x T) T` | Returns a shallow copy of an array, map, object or struct: a new object containing the same elements, entries or fields. Other values are returned unchanged.
+`make(chan T, capacity ...int) chan T` | Creates a channel, with an optional buffer capacity.
+`close(ch chan T)` | Closes a channel.
+`next(it iter[T]) (?T, bool)` | Advances an iterator; returns the next value and `true`, or `nil` and `false` when the iteration is over. For `iter[K, V]`, it returns `(?K, ?V, bool)`.
+`min(a T, b ...T) T`, `max(a T, b ...T) T` | Return the smallest or largest of their arguments, which must be ordered.
+
+# The loch command
+
+Loch programs are run with the `loch` command.
+
+Command | Description
+--- | ---
+`loch run file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
+`loch check file.loch` | Checks a program without running it.
+`loch fmt file.loch…` | Rewrites source files in the canonical format.
+`loch` | Starts an interactive session (REPL).
+
+`loch run` and `loch check` accept the option `--strict`, which enables [strict mode](#strict-mode).
+
+## Program execution
+
+Before executing a program, `loch run` reads and checks the given module and all the modules it imports. If the checker finds errors, they are reported and nothing is executed. Then the given module is [executed](#module-execution), and the program ends when its top-level statements are complete. The program does not wait for other goroutines; to wait for them, use channels or `sync.WaitGroup`. `os.exit(code)` ends the program immediately.
+
+The exit status of `loch run` is:
+
+- `0` if the program completes normally (or the status given to `os.exit`);
+- `1` if an exception is not caught, in any goroutine; the error message and stack trace are written to standard error;
+- `2` if the checker reports errors.
+
+## Interactive session
+
+Started without arguments, `loch` reads declarations and statements from the terminal, and checks and executes each of them as soon as it is complete, in a single module that persists for the whole session. When an entry is an expression, its value is printed. Uncaught exceptions are reported, and the session continues.
+
+```
+> var xs = [1, 2, 3]
+> xs.length
+3
+> xs.push("four")
+check error: cannot use "four" (string) as int
+```
+
+# Implementation notes
+
+This section is not normative. It describes the reference implementation.
+
+The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are resolved by the checker, maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector. Goroutines are Go goroutines, and cooperative scheduling is implemented with a global lock that a goroutine holds while it executes Loch code and releases at each scheduling point.
+
+# Appendix A: an example program
+
+```
+import (
+    "std/errors"
+    "std/json"
+    "std/os"
+)
+
+type User struct {
+    name string
+    age int
+    email ?string
+}
+
+fn (u User) greet() string {
+    return "hi, I'm ${u.name} (${u.email ?? "no email"})"
+}
+
+// Untyped: items is dynamic.
+fn count_adults(items) int {
+    var n = 0
+    for item in items {
+        if item.age >= 18 { n++ }
+    }
+    return n
+}
+
+fn load_users(path string) []User {
+    var data = json.decode(os.read_file(path))   // any: arrays and objects
+    var users []User = []
+    for item in data {
+        users.push(User(item))                    // object -> struct, checked
+    }
+    return users
+}
+
+var users []User = []
+try {
+    users = load_users("users.json")
+} catch e errors.NotFound {
+    println("users.json not found")
+} catch e {
+    println("invalid users.json:", e.message())
+    os.exit(1)
+}
+
+for u in users { println(u.greet()) }
+println("adults:", count_adults(users))
+
+// A dynamic object, built on the fly.
+var report = { total: users.length }
+report.generated_by = "loch"
+println(json.encode(report))
+
+// Goroutines and channels.
+var results = make(chan int)
+for i in 1..3 {
+    go fn (n int) { results <- n * n }(i)
+}
+var total = 0
+for _ in 1..3 {
+    total += <-results ?? 0
+}
+println("sum of squares:", total)           // 14
+```
+
+# Appendix B: implementation stages
+
+This appendix is not normative. It suggests an order in which to build the interpreter, so that each stage produces a working language.
+
+Stage | Content
+--- | ---
+1. Dynamic core | Lexer and parser, tree-walking interpreter without checker (annotations are parsed and ignored): `nil`, `bool`, `int`, `float`, `string`, arrays, objects and maps, variables, functions and closures, `if`, `for`, `switch`, `print`, modules as scripts.
+2. Errors and tools | `throw`, `try`/`catch`, `defer`, run-time errors with stack traces, built-in functions, REPL.
+3. Data types | Structs and methods, interfaces, enums, type assertions and type switches, uniform function call syntax, imports and exports, conversions.
+4. Checker | Static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
+5. Concurrency | Goroutines with cooperative scheduling, channels, `select`, `std/sync`.
+6. Advanced features | Iterator functions, metamethods, generics, `loch fmt`.
+7. Beyond | Optional experiments: a bytecode virtual machine, true parallelism.
