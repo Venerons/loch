@@ -2,122 +2,102 @@ package interp
 
 import (
 	"math"
-	"slices"
 	"strconv"
 
 	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
 )
 
-// conversion returns the function that converts its argument to a type, so that
-// T(x) can be executed as an ordinary call.
-func conversion(t *Type) *Function {
-	return &Function{
-		name:       t.String(),
-		parameters: 1,
-		native: func(pos token.Position, arguments []Value) []Value {
-			return []Value{convert(pos, arguments[0], t)}
-		},
-	}
-}
-
 // convert implements the conversions T(x) (SPEC.md, "Conversions").
-func convert(pos token.Position, v Value, t *Type) Value {
+func convert(pos token.Position, v Value, t *types.Type) Value {
 	from := v.kind()
 	switch {
-	case t.kind == KindOptional && !v.isNil() && !hasType(v, t):
-		return convert(pos, v, t.element)
+	case hasType(v, t) && from != types.Array && from != types.Map:
+		return v
 
-	case v.isNumber() && isNumeric(t.kind):
-		if f := v.asFloat(); from == KindFloat && t.kind != KindFloat && !isInt64(math.Trunc(f)) {
-			throw(pos, conversionError, "%s is too large for %v", formatFloat(f), t)
+	case t.Kind == types.Optional && !v.isNil():
+		return convert(pos, v, t.Element)
+
+	case v.isNumber() && t.IsNumeric():
+		if f := v.asFloat(); from == types.Float && t.Kind != types.Float && !isInt64(math.Trunc(f)) {
+			throw(pos, types.ConversionError, "%s is too large for %v", formatFloat(f), t)
 		}
 		return convertNumber(v, t)
 
-	case from == KindString && (t.kind == KindInt || t.kind == KindFloat):
+	case from == types.String && (t.Kind == types.Int || t.Kind == types.Float):
 		return parseNumber(pos, v.asString(), t)
 
-	case from == KindString && t.kind == KindString:
+	case from == types.String && t.Kind == types.String:
 		return Value{typ: t, ref: v.ref}
 
-	case from == KindString && t.kind == KindArray && t.element.kind == KindByte:
+	case from == types.String && t.Kind == types.Array && t.Element.Kind == types.Byte:
 		s := v.asString()
 		elements := make([]Value, len(s))
 		for i := range len(s) {
-			elements[i] = numberValue(t.element, int64(s[i]))
+			elements[i] = numberValue(t.Element, int64(s[i]))
 		}
-		return Value{typ: t, ref: &Array{elements: elements}}
+		return arrayValue(t, elements)
 
-	case from == KindArray && t.kind == KindString:
-		var bytes []byte
-		for _, element := range v.asArray().elements {
-			b, ok := assignable(element, byteType)
-			if !ok {
-				throw(pos, conversionError, "cannot convert an array containing %s to %v", element.typeName(), t)
-			}
-			bytes = append(bytes, byte(b.asInt()))
+	case from == types.Array && v.typ.Element.Kind == types.Byte && t.Kind == types.String:
+		bytes := make([]byte, len(v.asArray().elements))
+		for i, element := range v.asArray().elements {
+			bytes[i] = byte(element.asInt())
 		}
 		return Value{typ: t, ref: string(bytes)}
 
-	case from == KindArray && t.kind == KindArray:
+	case from == types.Array && t.Kind == types.Array:
 		// Always a new array, even if the type is the same.
 		elements := make([]Value, len(v.asArray().elements))
 		for i, element := range v.asArray().elements {
-			elements[i] = convert(pos, element, t.element)
+			elements[i] = convert(pos, element, t.Element)
 		}
-		return Value{typ: t, ref: &Array{elements: elements}}
+		return arrayValue(t, elements)
 
-	case v.isInteger() && t.kind == KindEnum:
-		for _, member := range t.members {
-			if member.Value == v.asInt() {
-				return numberValue(t, member.Value)
+	case from == types.Map && t.Kind == types.Map:
+		// Likewise, always a new map.
+		m := newMap()
+		for entry := v.asMap().first(); entry != nil; entry = v.asMap().after(entry) {
+			key := checkKey(pos, convert(pos, entry.key, t.Key))
+			m.set(key, convert(pos, entry.value, t.Element))
+		}
+		return mapValue(t, m)
+
+	case v.isInteger() && t.Kind == types.Enum:
+		for _, enumerator := range t.Enumerators {
+			if enumerator.Value == v.asInt() {
+				return numberValue(t, enumerator.Value)
 			}
 		}
-		throw(pos, conversionError, "%v has no enumerator with value %d", t, v.asInt())
+		throw(pos, types.ConversionError, "%v has no enumerator with value %d", t, v.asInt())
 
-	case from == KindEnum && t.kind == KindInt:
+	case from == types.Enum && t.Kind == types.Int:
 		return numberValue(t, v.asInt())
 
-	case from == t.kind && (from == KindBool || from == KindFunction),
-		from == KindStruct && t.kind == KindStruct && sameFields(v.typ, t):
-		// Between a declared type and the type it is defined from.
-		return Value{typ: t, bits: v.bits, ref: v.ref}
-
-	case from == KindMap && t.kind == KindStruct:
+	case from == types.Map && v.typ.Key.Kind == types.String && t.Kind == types.Struct:
 		return objectToStruct(pos, v.asMap(), t)
 
-	case from == KindStruct && t.kind == KindMap && identical(t.key, stringType) && t.element == anyType:
+	case from == types.Struct && t.IsObject():
 		object := newMap()
-		for i, f := range v.typ.fields {
-			object.set(stringValue(f.name), v.asStruct().fields[i])
+		for i, f := range v.typ.Fields {
+			object.set(stringValue(f.Name), v.asStruct().fields[i])
 		}
-		return Value{typ: t, ref: object}
+		return mapValue(t, object)
+
+	case !v.isNil() && types.SameStructure(v.typ, t):
+		// Between a declared type and the type it is defined from.
+		return Value{typ: t, bits: v.bits, ref: v.ref}
 	}
 
-	result, ok := assignable(v, t)
 	switch {
-	case !ok && v.isNil():
-		throw(pos, nilError, "cannot convert nil to %v", t)
-	case !ok && t.kind == KindString:
-		throw(pos, typeError, "cannot convert %s to %v: use tostring", v.typeName(), t)
-	case !ok:
-		throw(pos, typeError, "cannot convert %s to %v", v.typeName(), t)
+	case hasType(v, t): // an array or map converted to an interface or any
+		return v
+	case v.isNil():
+		throw(pos, types.NilError, "cannot convert nil to %v", t)
+	case t.Kind == types.String:
+		throw(pos, types.TypeError, "cannot convert %s to %v: use tostring", v.typeName(), t)
 	}
-	if t.kind == KindMap {
-		// The same map, seen as a value of another type.
-		result.typ = t
-	}
-	return result
-}
-
-// sameFields reports whether two struct types have the same fields.
-func sameFields(a, b *Type) bool {
-	return slices.EqualFunc(a.fields, b.fields, func(x, y field) bool {
-		return x.name == y.name && x.embedded == y.embedded && identical(x.typ, y.typ)
-	})
-}
-
-func isNumeric(kind Kind) bool {
-	return kind == KindInt || kind == KindFloat || kind == KindByte
+	throw(pos, types.TypeError, "cannot convert %s to %v", v.typeName(), t)
+	return nilValue
 }
 
 // isInt64 reports whether a float without fractional part can be an int.
@@ -127,37 +107,37 @@ func isInt64(f float64) bool {
 
 // convertNumber converts a number to a numeric type. The fractional part is
 // lost if the type is not float, as are the bits that do not fit in a byte.
-func convertNumber(v Value, t *Type) Value {
+func convertNumber(v Value, t *types.Type) Value {
 	switch {
-	case t.kind == KindFloat:
+	case t.Kind == types.Float:
 		return Value{typ: t, bits: math.Float64bits(v.asFloat())}
-	case v.kind() == KindFloat:
+	case v.kind() == types.Float:
 		return numberValue(t, int64(v.asFloat()))
 	}
 	return numberValue(t, v.asInt())
 }
 
-func parseNumber(pos token.Position, s string, t *Type) Value {
-	if t.kind == KindInt {
+func parseNumber(pos token.Position, s string, t *types.Type) Value {
+	if t.Kind == types.Int {
 		if i, err := strconv.ParseInt(s, 10, 64); err == nil {
 			return numberValue(t, i)
 		}
 	} else if f, err := strconv.ParseFloat(s, 64); err == nil {
 		return Value{typ: t, bits: math.Float64bits(f)}
 	}
-	throw(pos, conversionError, "cannot convert %q to %v", s, t)
+	throw(pos, types.ConversionError, "cannot convert %q to %v", s, t)
 	return nilValue
 }
 
 // objectToStruct creates a struct from the entries of an object, converting
 // each of them to the type of the field with the same name.
-func objectToStruct(pos token.Position, object *Map, t *Type) Value {
-	fields := make([]Value, len(t.fields))
-	for i, f := range t.fields {
-		entry, found := object.get(stringValue(f.name))
+func objectToStruct(pos token.Position, object *Map, t *types.Type) Value {
+	fields := make([]Value, len(t.Fields))
+	for i, f := range t.Fields {
+		entry, found := object.get(stringValue(f.Name))
 		if !found {
-			if f.typ.kind != KindAny {
-				throw(pos, conversionError, "cannot convert the object to %v: there is no entry %s", t, f.name)
+			if f.Type.Kind != types.Any {
+				throw(pos, types.ConversionError, "cannot convert the object to %v: there is no entry %s", t, f.Name)
 			}
 			continue
 		}
@@ -168,7 +148,7 @@ func objectToStruct(pos token.Position, object *Map, t *Type) Value {
 
 // convertEntry converts the entry of an object to the type of a field. Any
 // error becomes a ConversionError that also mentions the field.
-func convertEntry(pos token.Position, entry Value, t *Type, f field) Value {
+func convertEntry(pos token.Position, entry Value, t *types.Type, f types.Field) Value {
 	defer func() {
 		if r := recover(); r != nil {
 			exception, ok := r.(*Exception)
@@ -176,8 +156,8 @@ func convertEntry(pos token.Position, entry Value, t *Type, f field) Value {
 				panic(r)
 			}
 			message := exception.value.asError().message
-			throw(pos, conversionError, "field %s of %v: %s", f.name, t, message)
+			throw(pos, types.ConversionError, "field %s of %v: %s", f.Name, t, message)
 		}
 	}()
-	return convert(pos, entry, f.typ)
+	return convert(pos, entry, f.Type)
 }

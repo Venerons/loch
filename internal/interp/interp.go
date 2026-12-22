@@ -2,18 +2,21 @@
 // of statement and expression corresponds to a method that executes it, calling
 // itself recursively for the nodes it contains.
 //
-// Programs are first verified by the package checker, but for now the types that
-// it finds are not used here: type annotations are ignored, and every operation
-// is verified when it is executed.
+// Programs must first be verified by the package checker, which also records in
+// the syntax tree the types needed here. The interpreter does not trust it
+// blindly, though: what comes from dynamic code can only be verified when it is
+// executed.
 package interp
 
 import (
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
 )
 
 // maxCallDepth is the maximum number of nested function calls. Without a limit,
@@ -27,6 +30,10 @@ type Interpreter struct {
 	universe *scope // the predeclared names
 	session  *scope // the module of the interactive session, if there is one
 	calls    []call // the functions being executed, from the outermost
+	created  int    // the number of functions created so far: see scope.lookup
+
+	// methods contains the methods of the declared types.
+	methods map[*types.Type]map[string]*Function
 
 	// standardModules contains the modules of the standard library. For now
 	// there is only std/errors, which is closely tied to the interpreter.
@@ -38,29 +45,34 @@ type Interpreter struct {
 type call struct {
 	name string         // empty for imports
 	pos  token.Position // of the call
+
+	results []*types.Type // the types of the results of the function
 }
 
 // New creates an interpreter that writes the output of programs to output.
 func New(output io.Writer) *Interpreter {
-	in := &Interpreter{output: output, modules: make(map[*loader.Module]*Module)}
+	in := &Interpreter{
+		output:  output,
+		methods: make(map[*types.Type]map[string]*Function),
+		modules: make(map[*loader.Module]*Module),
+	}
 	in.universe = in.newUniverse()
 	in.standardModules = map[string]*Module{"std/errors": in.newErrorsModule()}
 	return in
 }
 
-// Run executes a program. The error it returns is an *Exception if it is an
-// exception that the program has not caught, or a *token.Error if it is a
-// mistake in the program found during the execution.
+// Run executes a program that has been checked. The error it returns is an
+// *Exception if it is an exception that the program has not caught, or a
+// *token.Error if it is a mistake in the program found during the execution.
 func (in *Interpreter) Run(main *loader.Module) error {
-	return in.runModule(main, newScope(in.universe))
+	return in.runModule(main, in.newModuleScope())
 }
 
 // RunEntry executes an entry of the interactive session. All the entries belong
 // to the same module. The values of expressions are printed.
 func (in *Interpreter) RunEntry(entry *loader.Module) error {
 	if in.session == nil {
-		in.session = newScope(in.universe)
-		in.session.redeclarable = true
+		in.session = in.newModuleScope()
 	}
 	return in.runModule(entry, in.session)
 }
@@ -85,23 +97,27 @@ func (in *Interpreter) runModule(module *loader.Module, s *scope) (err error) {
 	return nil
 }
 
-// declareAll declares the types, methods and functions of a module, which are
-// visible everywhere in it, also before their declaration.
+// declareAll declares the methods and functions of a module, which are visible
+// everywhere in it, also before their declaration. It also prepares the scope
+// for the variables: see scope.lookup.
 func (in *Interpreter) declareAll(statements []ast.Stmt, module *scope) {
-	var types []*ast.TypeDecl
-	for _, statement := range statements {
-		if decl, ok := statement.(*ast.TypeDecl); ok {
-			types = append(types, decl)
-		}
-	}
-	in.declareTypes(types, module)
-
 	for _, statement := range statements {
 		switch n := statement.(type) {
 		case *ast.FunctionDecl:
 			in.declareFunction(n, module)
+		case *ast.VarDecl:
+			module.reserve(n)
+		case *ast.VarGroup:
+			for _, declaration := range n.Decls {
+				module.reserve(declaration)
+			}
 		case *ast.MethodDecl:
-			in.declareMethod(n, module)
+			method := in.newFunction(n.Static.Name+"."+n.Name, n.Function, module)
+			method.receiverName = n.Receiver.Name
+			if in.methods[n.Static] == nil {
+				in.methods[n.Static] = make(map[string]*Function)
+			}
+			in.methods[n.Static][n.Name] = method
 		}
 	}
 }
@@ -140,12 +156,8 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 		}
 	case *ast.FunctionDecl:
 		// Those at the top level have already been declared by declareAll.
-		if s.parent != in.universe {
+		if !s.isModule {
 			in.declareFunction(n, s)
-		}
-	case *ast.TypeDecl:
-		if s.parent != in.universe {
-			in.declareTypes([]*ast.TypeDecl{n}, s)
 		}
 	case *ast.ExprStmt:
 		in.executeExpression(n, s)
@@ -172,11 +184,11 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 	case *ast.Continue:
 		return outcome{kind: continued, label: n.Label}
 	case *ast.Return:
-		return outcome{kind: returned, values: in.evaluateList(n.Values, s)}
+		return outcome{kind: returned, values: in.returnValues(n, s)}
 	case *ast.Throw:
 		value := in.evaluate(n.Value, s)
-		if !hasType(value, errorInterface) {
-			throw(n.Pos(), typeError, "cannot throw %s: it is not an error", value.typeName())
+		if !hasType(value, types.ErrorType) {
+			throw(n.Pos(), types.TypeError, "cannot throw %s: it is not an error", value.typeName())
 		}
 		throwValue(n.Pos(), value)
 	case *ast.Try:
@@ -188,6 +200,21 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 		s.deferred = append(s.deferred, func() { in.invoke(n.Call.Pos(), function, arguments) })
 	}
 	return outcome{}
+}
+
+// returnValues evaluates the values of a return statement.
+func (in *Interpreter) returnValues(n *ast.Return, s *scope) []Value {
+	if len(n.Values) == 0 {
+		return nil
+	}
+	results := in.calls[len(in.calls)-1].results
+	values := in.evaluateExactly(len(results), n.Pos(), n.Values, s)
+	for i, t := range results {
+		if t != types.AnyType {
+			values[i] = store(n.Values[min(i, len(n.Values)-1)].Pos(), values[i], t, "the result of the function")
+		}
+	}
+	return values
 }
 
 // executeExpression executes an expression used as a statement, discarding its
@@ -256,25 +283,16 @@ func (in *Interpreter) executeTry(n *ast.Try, s *scope) outcome {
 		return o
 	}
 	for _, clause := range n.Catches {
-		if clause.Type != nil && !in.catches(clause.Type, thrown.value, s) {
+		if !hasType(thrown.value, clause.Static) {
 			continue
 		}
 		clauseScope := newScope(s)
 		if clause.Name != "" {
-			clauseScope.declare(clause.Name, variable{value: thrown.value})
+			in.declare(clause.Name, clause.Static, thrown.value, clauseScope)
 		}
 		return in.execute(clause.Body, clauseScope)
 	}
 	panic(thrown)
-}
-
-// catches reports whether a catch clause for the given type accepts an error.
-func (in *Interpreter) catches(typ ast.Type, err Value, s *scope) bool {
-	t := in.resolve(typ, s)
-	if t.kind != KindInterface && !implements(t, errorInterface) {
-		fail(typ.Pos(), "%v is not a type of error", t)
-	}
-	return hasType(err, t)
 }
 
 func (in *Interpreter) declareVariables(n *ast.VarDecl, s *scope) {
@@ -282,34 +300,27 @@ func (in *Interpreter) declareVariables(n *ast.VarDecl, s *scope) {
 	if n.Values != nil {
 		values = in.evaluateExactly(len(n.Names), n.Pos(), n.Values, s)
 	}
-
-	anyNew := false
 	for i, name := range n.Names {
-		// A short declaration may include variables that already exist, if at
-		// least one is new: those are simply assigned.
-		if n.Short && s.declares(name.Name) {
+		// A short declaration may include variables that already exist, which
+		// are simply assigned.
+		if n.Short && s.variables[name.Name] != nil {
 			assignVariable(name, s, values[i])
 			continue
 		}
-		in.checkNew(name.Pos(), name.Name, s)
-		s.declare(name.Name, variable{value: values[i]})
-		anyNew = anyNew || name.Name != "_"
-	}
-	if n.Short && !anyNew {
-		fail(n.Pos(), "no new variables on the left of :=")
+		value := values[i]
+		if n.Values != nil {
+			value = store(name.Pos(), value, n.Static[i], "the variable %s", name.Name)
+		}
+		in.declare(name.Name, n.Static[i], value, s)
 	}
 }
 
 func (in *Interpreter) declareFunction(n *ast.FunctionDecl, s *scope) {
-	in.checkNew(n.Pos(), n.Name, s)
-	function := newFunction(n.Name, n.Function, s)
-	s.declare(n.Name, variable{value: functionValue(function), constant: true})
-}
-
-func (in *Interpreter) checkNew(pos token.Position, name string, s *scope) {
-	if s.declares(name) && !s.redeclarable {
-		fail(pos, "%s is already declared in this block", name)
-	}
+	function := in.newFunction(n.Name, n.Function, s)
+	in.declare(n.Name, function.typ, functionValue(function), s)
+	// The function must see its own name, which has just been declared.
+	in.created++
+	function.created = in.created
 }
 
 func (in *Interpreter) assign(n *ast.Assignment, s *scope) {
@@ -325,8 +336,8 @@ func (in *Interpreter) assign(n *ast.Assignment, s *scope) {
 	}
 }
 
-// place is something that can be assigned to: a variable, an element of an
-// array or an entry of a map. The expressions it is made of, such as a and i in
+// place is something that can be assigned to: a variable, a field of a struct,
+// an element of an array or an entry of a map. The expressions it is made of, such as a and i in
 // a[i], are evaluated only once, when the place is created.
 type place struct {
 	get func() Value
@@ -338,7 +349,7 @@ func (in *Interpreter) place(target ast.Expr, s *scope) place {
 	case *ast.Selector:
 		object := in.evaluate(n.Object, s)
 		return place{
-			get: func() Value { return member(n.Pos(), object, n.Name) },
+			get: func() Value { return in.member(n.Pos(), object, n.Name) },
 			set: func(v Value) { setMember(n.Pos(), object, n.Name, v) },
 		}
 	case *ast.Index:
@@ -361,24 +372,15 @@ func assignVariable(name *ast.Ident, s *scope, value Value) {
 	if name.Name == "_" {
 		return
 	}
-	v := s.lookup(name.Name)
-	if v == nil {
-		fail(name.Pos(), "undefined: %s", name.Name)
-	}
-	if s.isImported(name.Name) {
-		fail(name.Pos(), "cannot assign to %s: it belongs to another module", name.Name)
-	}
-	if v.constant {
-		fail(name.Pos(), "cannot assign to %s: it is not a variable", name.Name)
-	}
-	v.value = value
+	v := lookup(name, s)
+	v.value = store(name.Pos(), value, v.typ, "the variable %s", name.Name)
 }
 
 // condition evaluates an expression that must be a bool.
 func (in *Interpreter) condition(expr ast.Expr, s *scope) bool {
 	value := in.evaluate(expr, s)
-	if value.kind() != KindBool {
-		throw(expr.Pos(), typeError, "a condition must be a bool, not %s", value.typeName())
+	if value.kind() != types.Bool {
+		throw(expr.Pos(), types.TypeError, "a condition must be a bool, not %s", value.typeName())
 	}
 	return value.asBool()
 }
@@ -444,7 +446,7 @@ func (in *Interpreter) executeTypeSwitch(n *ast.TypeSwitch, s *scope) outcome {
 	for _, clause := range n.Cases {
 		if clause.Default {
 			chosen = clause
-		} else if in.matchesType(clause, value, s) {
+		} else if matchesType(clause, value) {
 			chosen = clause
 			break
 		}
@@ -453,24 +455,13 @@ func (in *Interpreter) executeTypeSwitch(n *ast.TypeSwitch, s *scope) outcome {
 		return outcome{}
 	}
 	if n.Name != "" {
-		s.declare(n.Name, variable{value: value})
+		in.declare(n.Name, chosen.Variable, value, s)
 	}
 	return in.executeClause(chosen.Body, n.Label, s)
 }
 
-func (in *Interpreter) matchesType(clause *ast.TypeCase, value Value, s *scope) bool {
-	for _, typ := range clause.Types {
-		if named, ok := typ.(*ast.NamedType); ok && named.Module == "" && named.Name == "nil" {
-			if value.isNil() {
-				return true
-			}
-			continue
-		}
-		if hasType(value, in.resolve(typ, s)) {
-			return true
-		}
-	}
-	return false
+func matchesType(clause *ast.TypeCase, value Value) bool {
+	return slices.ContainsFunc(clause.Static, func(t *types.Type) bool { return hasType(value, t) })
 }
 
 // matches reports whether one of the items of a clause matches the value.
@@ -535,11 +526,10 @@ func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 	iterate := func(single, first, second Value) bool {
 		iteration := newScope(s) // new variables for each iteration
 		if len(n.Names) == 1 {
-			iteration.declare(n.Names[0].Name, variable{value: single})
+			in.declare(n.Names[0].Name, n.Static[0], single, iteration)
 		} else {
-			iteration.declare(n.Names[0].Name, variable{value: first})
-			in.checkNew(n.Names[1].Pos(), n.Names[1].Name, iteration)
-			iteration.declare(n.Names[1].Name, variable{value: second})
+			in.declare(n.Names[0].Name, n.Static[0], first, iteration)
+			in.declare(n.Names[1].Name, n.Static[1], second, iteration)
 		}
 		o, stop := in.executeBody(n.Body, n.Label, iteration)
 		result = o
@@ -560,7 +550,7 @@ func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 
 	value := in.evaluate(n.Value, s)
 	switch value.kind() {
-	case KindArray:
+	case types.Array:
 		// The length is read at each iteration, because the body may change it.
 		array := value.asArray()
 		for i := 0; i < len(array.elements); i++ {
@@ -569,7 +559,7 @@ func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 				break
 			}
 		}
-	case KindString:
+	case types.String:
 		str := value.asString()
 		for i := 0; i < len(str); {
 			char := firstCharacter(str[i:])
@@ -578,17 +568,17 @@ func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 			}
 			i += len(char)
 		}
-	case KindMap:
+	case types.Map:
 		m := value.asMap()
 		for entry := m.first(); entry != nil; entry = m.after(entry) {
 			if !iterate(entry.key, entry.key, entry.value) {
 				break
 			}
 		}
-	case KindNil:
-		throw(n.Value.Pos(), nilError, "cannot iterate over nil")
+	case types.Nil:
+		throw(n.Value.Pos(), types.NilError, "cannot iterate over nil")
 	default:
-		throw(n.Value.Pos(), typeError, "cannot iterate over %s", value.typeName())
+		throw(n.Value.Pos(), types.TypeError, "cannot iterate over %s", value.typeName())
 	}
 	return result
 }

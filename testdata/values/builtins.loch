@@ -1,6 +1,6 @@
 println(tostring(1) + tostring([nil, "a"]))      // expect: 1[nil, "a"]
 println(typeof(1), typeof(1.5), typeof("a"), typeof("a"[0]), typeof(nil), typeof(true))   // expect: int float string byte nil bool
-println(typeof({}), typeof([1]), typeof(println))   // expect: object []any fn
+println(typeof({}), typeof([1]), typeof(println))   // expect: object []int fn(...any)
 
 var a = [1, [2]]
 var b = clone(a)

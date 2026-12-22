@@ -6,83 +6,56 @@ import (
 	"strings"
 
 	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
 )
 
 // newUniverse creates the scope of the predeclared names, which encloses the
-// scopes of all modules.
+// scopes of all modules. Types are not included: the checker has already found
+// out what their names stand for.
 func (in *Interpreter) newUniverse() *scope {
 	universe := newScope(nil)
-	constant := func(name string, value Value) {
-		universe.declare(name, variable{value: value, constant: true})
-	}
-	constant("nil", nilValue)
-	constant("true", boolValue(true))
-	constant("false", boolValue(false))
+	in.declare("nil", types.AnyType, nilValue, universe)
+	in.declare("true", types.BoolType, boolValue(true), universe)
+	in.declare("false", types.BoolType, boolValue(false), universe)
 
-	// printer creates a function that prints its arguments followed by end.
-	printer := func(name, end string) {
-		constant(name, functionValue(&Function{
-			name:       name,
-			parameters: 1,
-			variadic:   true,
-			native: func(_ token.Position, arguments []Value) []Value {
-				io.WriteString(in.output, joinValues(arguments)+end)
-				return nil
-			},
-		}))
+	function := func(name string, native nativeFunction) {
+		f := &Function{name: name, typ: types.Functions[name], native: native}
+		in.declare(name, f.typ, functionValue(f), universe)
 	}
-	printer("print", "")
-	printer("println", "\n")
-
-	function := func(name string, parameters int, variadic bool, native func(token.Position, []Value) []Value) {
-		constant(name, functionValue(&Function{
-			name: name, parameters: parameters, variadic: variadic, native: native,
-		}))
-	}
-	function("tostring", 1, false, func(_ token.Position, arguments []Value) []Value {
+	function("print", func(_ token.Position, arguments []Value) []Value {
+		io.WriteString(in.output, joinValues(arguments))
+		return nil
+	})
+	function("println", func(_ token.Position, arguments []Value) []Value {
+		io.WriteString(in.output, joinValues(arguments)+"\n")
+		return nil
+	})
+	function("tostring", func(_ token.Position, arguments []Value) []Value {
 		return []Value{stringValue(toString(arguments[0]))}
 	})
-	function("typeof", 1, false, func(_ token.Position, arguments []Value) []Value {
-		return []Value{stringValue(typeOf(arguments[0]).String())}
+	function("typeof", func(_ token.Position, arguments []Value) []Value {
+		return []Value{stringValue(arguments[0].typeName())}
 	})
-	function("assert", 2, true, func(pos token.Position, arguments []Value) []Value {
-		if arguments[0].kind() != KindBool {
-			throw(pos, typeError, "a condition must be a bool, not %s", arguments[0].typeName())
-		}
+	function("assert", func(pos token.Position, arguments []Value) []Value {
 		if !arguments[0].asBool() {
 			message := "assertion failed"
 			if len(arguments) > 1 {
 				message = joinValues(arguments[1:])
 			}
-			throw(pos, assertionError, "%s", message)
+			throw(pos, types.AssertionError, "%s", message)
 		}
 		return nil
 	})
-	function("clone", 1, false, func(_ token.Position, arguments []Value) []Value {
+	function("clone", func(_ token.Position, arguments []Value) []Value {
 		return []Value{clone(arguments[0])}
 	})
-	function("min", 2, true, func(pos token.Position, arguments []Value) []Value {
+	function("min", func(pos token.Position, arguments []Value) []Value {
 		return []Value{best(pos, token.Less, arguments)}
 	})
-	function("max", 2, true, func(pos token.Position, arguments []Value) []Value {
+	function("max", func(pos token.Position, arguments []Value) []Value {
 		return []Value{best(pos, token.Greater, arguments)}
 	})
-
-	types := []*Type{
-		anyType, boolType, intType, floatType, byteType, stringType, errorInterface,
-	}
-	for _, t := range types {
-		constant(t.name, typeValue(t))
-	}
-	constant("object", typeValue(objectType))
 	return universe
-}
-
-func typeOf(v Value) *Type {
-	if v.isNil() {
-		return nilType
-	}
-	return v.typ
 }
 
 // joinValues converts values to text, separated by spaces.
@@ -98,16 +71,16 @@ func joinValues(values []Value) string {
 // as they are.
 func clone(v Value) Value {
 	switch v.kind() {
-	case KindArray:
-		return Value{typ: v.typ, ref: &Array{elements: slices.Clone(v.asArray().elements)}}
-	case KindStruct:
+	case types.Array:
+		return arrayValue(v.typ, slices.Clone(v.asArray().elements))
+	case types.Struct:
 		return structValue(v.typ, slices.Clone(v.asStruct().fields))
-	case KindMap:
+	case types.Map:
 		duplicate := newMap()
 		for entry := v.asMap().first(); entry != nil; entry = v.asMap().after(entry) {
 			duplicate.set(entry.key, entry.value)
 		}
-		return Value{typ: v.typ, ref: duplicate}
+		return mapValue(v.typ, duplicate)
 	}
 	return v
 }
@@ -121,7 +94,7 @@ func best(pos token.Position, operator token.Kind, values []Value) Value {
 	ordered(pos, operator, result, result)
 	for _, value := range values[1:] {
 		better := ordered(pos, operator, value, result)
-		t, _ := commonType(value, result)
+		t := commonType(value, result)
 		if better {
 			result = value
 		}

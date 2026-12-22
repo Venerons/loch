@@ -5,31 +5,11 @@ import (
 	"strings"
 
 	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
 )
 
-// The types of the errors thrown by the runtime (SPEC.md, "Run-time errors").
-var (
-	typeError          = newErrorType("TypeError")
-	nilError           = newErrorType("NilError")
-	indexError         = newErrorType("IndexError")
-	divisionError      = newErrorType("DivisionError")
-	conversionError    = newErrorType("ConversionError")
-	channelError       = newErrorType("ChannelError")
-	stackOverflowError = newErrorType("StackOverflowError")
-	timeoutError       = newErrorType("TimeoutError")
-	assertionError     = newErrorType("AssertionError")
-
-	// genericError is the type of the errors created by errors.new and
-	// errors.wrap.
-	genericError = newErrorType("Error")
-)
-
-func newErrorType(name string) *Type {
-	return &Type{kind: KindError, name: name}
-}
-
-// Error is the object that the values of the types above refer to. The errors
-// defined by programs are ordinary values with a method message.
+// Error is the object that the values of the types in std/errors refer to. The
+// errors defined by programs are ordinary values with a method message.
 type Error struct {
 	message   string
 	cause     Value      // the original error, for errors created by errors.wrap
@@ -100,11 +80,11 @@ func (e *Exception) StackTrace() string {
 // Loch exceptions are Go panics. Both abandon the functions being executed, one
 // after the other, until someone handles them, so the functions of the
 // interpreter need not return errors and check them at every step.
-func throw(pos token.Position, errorType *Type, format string, args ...any) {
+func throw(pos token.Position, errorType *types.Type, format string, args ...any) {
 	throwValue(pos, newError(errorType, fmt.Sprintf(format, args...), nilValue))
 }
 
-func newError(t *Type, message string, cause Value) Value {
+func newError(t *types.Type, message string, cause Value) Value {
 	return Value{typ: t, ref: &Error{message: message, cause: cause}}
 }
 
@@ -127,9 +107,9 @@ func throwValue(pos token.Position, value Value) {
 // if there is none.
 func exceptionOf(value Value) **Exception {
 	switch value.kind() {
-	case KindError:
+	case types.Error:
 		return &value.asError().exception
-	case KindStruct:
+	case types.Struct:
 		return &value.asStruct().exception
 	}
 	return nil
@@ -137,12 +117,8 @@ func exceptionOf(value Value) **Exception {
 
 // errorMessage calls the method message of an error.
 func (in *Interpreter) errorMessage(pos token.Position, value Value) string {
-	method, _ := findMember(pos, value, "message")
-	results := in.invoke(pos, method.asFunction(), nil)
-	if len(results) != 1 || results[0].kind() != KindString {
-		throw(pos, typeError, "the method message of %v must return a string", value.typ)
-	}
-	return results[0].asString()
+	method, _ := in.findMember(pos, value, "message")
+	return in.invoke(pos, method.asFunction(), nil)[0].asString()
 }
 
 // describe prepares the description of an exception that has not been caught.
@@ -154,10 +130,9 @@ func (in *Interpreter) describe(exception *Exception) {
 	exception.description = exception.value.typ.String() + ": " + message
 }
 
-// fail stops the program because of a mistake in its text, such as an undefined
-// name. These are not exceptions, and cannot be caught. The checker finds nearly
-// all of them before the program is executed; what remains is, for example, a
+// fail stops the program because of a mistake that the checker cannot find: a
 // function called before the declaration of a module variable that it uses.
+// This is not an exception, and cannot be caught.
 func fail(pos token.Position, format string, args ...any) {
 	panic(&token.Error{Pos: pos, Message: fmt.Sprintf(format, args...)})
 }

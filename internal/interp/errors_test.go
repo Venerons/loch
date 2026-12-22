@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/venerons/loch/internal/checker"
 	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/parser"
 )
@@ -16,7 +17,16 @@ func runWithError(t *testing.T, source string) *Exception {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = New(&strings.Builder{}).Run(&loader.Module{File: tree})
+	return runProgram(t, &loader.Module{File: tree})
+}
+
+// runProgram checks and executes a program that must end with an exception.
+func runProgram(t *testing.T, program *loader.Module) *Exception {
+	t.Helper()
+	if mistakes := checker.New().Check(program); len(mistakes) > 0 {
+		t.Fatal(mistakes)
+	}
+	err := New(&strings.Builder{}).Run(program)
 	var thrown *Exception
 	if !errors.As(err, &thrown) {
 		t.Fatalf("got error %v, want an exception", err)
@@ -35,9 +45,9 @@ f()`, `  at divide (test.loch:1:28)
 `},
 		// Throwing the error again does not change the trace, and neither do
 		// the calls made in the meantime.
-		{"thrown again", `fn g() { return nil.x }
-fn f() { try { g() } catch e { defer println(e); throw e } }
-f()`, `  at g (test.loch:1:21)
+		{"thrown again", `fn g(x) { return x.y }
+fn f() { try { g(nil) } catch e { defer println(e); throw e } }
+f()`, `  at g (test.loch:1:20)
   at f (test.loch:2:17)
   at test.loch:3:2
 `},
@@ -81,15 +91,11 @@ func TestStackTraceOfImportedModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var thrown *Exception
-	if err = New(&strings.Builder{}).Run(program); !errors.As(err, &thrown) {
-		t.Fatalf("got error %v, want an exception", err)
-	}
 	want := `  at check (../../testdata/modules/lib/fails.loch:2:13)
   at ../../testdata/modules/lib/fails.loch:4:6
   at ../../testdata/modules/lib/uses_fails.loch:2:8
 `
-	if got := thrown.StackTrace(); got != want {
+	if got := runProgram(t, program).StackTrace(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

@@ -1,6 +1,10 @@
 package interp
 
-import "math"
+import (
+	"math"
+
+	"github.com/venerons/loch/internal/types"
+)
 
 // Map is the object that map values, including dynamic objects, refer to. It is
 // a hash map that remembers the order in which its keys were inserted.
@@ -27,16 +31,19 @@ func newMap() *Map {
 
 // indexKey returns the value that represents a key in the index. Numbers that
 // are equal must be the same key even if their types differ, so all those with
-// an integer value are represented as int.
+// an integer value are represented as int. The same goes for strings of declared
+// types.
 func indexKey(key Value) Value {
 	switch key.kind() {
-	case KindInt, KindByte:
+	case types.Int, types.Byte:
 		return intValue(key.asInt())
-	case KindFloat:
+	case types.Float:
 		f := key.asFloat()
 		if f == math.Trunc(f) && f >= -(1<<63) && f < 1<<63 {
 			return intValue(int64(f))
 		}
+	case types.String:
+		return stringValue(key.asString())
 	}
 	return key
 }

@@ -4,15 +4,16 @@ import (
 	"math"
 
 	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
 )
 
 func unaryOperation(pos token.Position, operator token.Kind, x Value) Value {
 	switch {
-	case operator == token.Not && x.kind() == KindBool:
+	case operator == token.Not && x.kind() == types.Bool:
 		return boolValue(!x.asBool())
 	case operator == token.Plus && x.isNumber():
 		return x
-	case operator == token.Minus && x.kind() == KindFloat:
+	case operator == token.Minus && x.kind() == types.Float:
 		return Value{typ: x.typ, bits: math.Float64bits(-x.asFloat())}
 	case operator == token.Minus && x.isInteger():
 		return numberValue(x.typ, -x.asInt())
@@ -20,43 +21,19 @@ func unaryOperation(pos token.Position, operator token.Kind, x Value) Value {
 		return numberValue(x.typ, ^x.asInt())
 	}
 	if x.isNil() {
-		throw(pos, nilError, "cannot apply %v to nil", operator)
+		throw(pos, types.NilError, "cannot apply %v to nil", operator)
 	}
-	throw(pos, typeError, "cannot apply %v to %s", operator, x.typeName())
+	throw(pos, types.TypeError, "cannot apply %v to %s", operator, x.typeName())
 	return nilValue
 }
 
 // commonType returns the type in which an operation between two numbers or two
-// strings is performed.
-//
-// Predeclared numeric types are converted to the wider of the two. A declared
-// type, such as "type Meters float", only mixes with itself and with values of
-// predeclared types that fit in it: adding 1 to a Meters gives a Meters.
-func commonType(x, y Value) (t *Type, ok bool) {
-	if x.typ == y.typ {
-		return x.typ, x.isNumber() || x.kind() == KindString
+// strings is performed, or nil if there is none.
+func commonType(x, y Value) *types.Type {
+	if x.isNil() || y.isNil() {
+		return nil
 	}
-	if x.kind() == KindString && y.kind() == KindString {
-		switch {
-		case x.typ == stringType:
-			return y.typ, true
-		case y.typ == stringType:
-			return x.typ, true
-		}
-		return nil, false
-	}
-	if !x.isNumber() || !y.isNumber() {
-		return nil, false
-	}
-	narrow, wide := x.typ, y.typ
-	if numericRank(narrow.kind) > numericRank(wide.kind) || narrow.kind == wide.kind && isPredeclared(wide) {
-		narrow, wide = wide, narrow
-	}
-	return wide, isPredeclared(narrow)
-}
-
-func isPredeclared(t *Type) bool {
-	return t == intType || t == floatType || t == byteType
+	return types.Common(x.typ, y.typ)
 }
 
 // binaryOperation computes "x operator y", for all the operators that always
@@ -71,22 +48,22 @@ func binaryOperation(pos token.Position, operator token.Kind, x, y Value) Value 
 		return boolValue(ordered(pos, operator, x, y))
 	}
 
-	if t, ok := commonType(x, y); ok {
+	if t := commonType(x, y); t != nil {
 		switch {
-		case t.kind == KindString && operator == token.Plus:
+		case t.Kind == types.String && operator == token.Plus:
 			return Value{typ: t, ref: x.asString() + y.asString()}
-		case t.kind == KindFloat:
+		case t.Kind == types.Float:
 			if result, ok := floatOperation(operator, x.asFloat(), y.asFloat()); ok {
 				return Value{typ: t, bits: math.Float64bits(result)}
 			}
-		case t.kind != KindString:
+		case t.Kind != types.String:
 			return numberValue(t, integerOperation(pos, operator, x.asInt(), y.asInt()))
 		}
 	}
 
-	errorType := typeError
+	errorType := types.TypeError
 	if x.isNil() || y.isNil() {
-		errorType = nilError
+		errorType = types.NilError
 	}
 	if operator == token.Plus {
 		throw(pos, errorType, "cannot add %s and %s", x.typeName(), y.typeName())
@@ -107,7 +84,7 @@ func integerOperation(pos token.Position, operator token.Kind, x, y int64) int64
 		return x * y
 	case token.Slash, token.Percent:
 		if y == 0 {
-			throw(pos, divisionError, "division by zero")
+			throw(pos, types.DivisionError, "division by zero")
 		}
 		if operator == token.Slash {
 			return x / y
@@ -122,7 +99,7 @@ func integerOperation(pos token.Position, operator token.Kind, x, y int64) int64
 	}
 
 	if y < 0 {
-		throw(pos, typeError, "the shift count %d is negative", y)
+		throw(pos, types.TypeError, "the shift count %d is negative", y)
 	}
 	if operator == token.ShiftLeft {
 		return x << y
@@ -148,22 +125,23 @@ func floatOperation(operator token.Kind, x, y float64) (result float64, ok bool)
 
 // equal implements the == operator (SPEC.md, "Comparison").
 func equal(pos token.Position, x, y Value) bool {
-	if x.kind() == KindFunction && y.kind() == KindFunction {
-		throw(pos, typeError, "functions cannot be compared")
+	if x.kind() == types.Function && y.kind() == types.Function {
+		throw(pos, types.TypeError, "functions cannot be compared")
 	}
-	if t, ok := commonType(x, y); ok {
-		switch t.kind {
-		case KindString:
+	if t := commonType(x, y); t != nil {
+		switch t.Kind {
+		case types.String:
 			return x.asString() == y.asString()
-		case KindFloat:
+		case types.Float:
 			return x.asFloat() == y.asFloat()
 		}
 		return x.asInt() == y.asInt()
 	}
 	switch x.kind() {
-	case KindArray, KindMap, KindStruct, KindError:
+	case types.Array, types.Map, types.Struct, types.Error:
 		// These values are compared by identity: ref is a pointer. The type
-		// does not matter, since a map can be seen as a value of several types.
+		// does not matter, since a struct can be seen as a value of several
+		// types.
 		return x.ref == y.ref
 	}
 	return x == y
@@ -171,19 +149,19 @@ func equal(pos token.Position, x, y Value) bool {
 
 // ordered implements the operators <, <=, > and >=.
 func ordered(pos token.Position, operator token.Kind, x, y Value) bool {
-	if t, ok := commonType(x, y); ok {
-		switch t.kind {
-		case KindString:
+	if t := commonType(x, y); t != nil {
+		switch t.Kind {
+		case types.String:
 			return compare(operator, x.asString(), y.asString())
-		case KindFloat:
+		case types.Float:
 			return compare(operator, x.asFloat(), y.asFloat())
 		}
 		return compare(operator, x.asInt(), y.asInt())
 	}
-	if x.kind() == KindEnum && x.typ == y.typ {
+	if x.kind() == types.Enum && x.typ == y.typ {
 		return compare(operator, x.asInt(), y.asInt())
 	}
-	throw(pos, typeError, "cannot compare %s and %s with %v", x.typeName(), y.typeName(), operator)
+	throw(pos, types.TypeError, "cannot compare %s and %s with %v", x.typeName(), y.typeName(), operator)
 	return false
 }
 
@@ -205,7 +183,7 @@ func inRange(x Value, low, high int64) bool {
 	switch {
 	case x.isInteger():
 		return low <= x.asInt() && x.asInt() <= high
-	case x.kind() == KindFloat:
+	case x.kind() == types.Float:
 		f := x.asFloat()
 		return f == math.Trunc(f) && float64(low) <= f && f <= float64(high)
 	}

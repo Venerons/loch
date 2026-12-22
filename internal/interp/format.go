@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
 )
 
 // formatter converts values to text.
@@ -23,7 +24,7 @@ type formatter struct {
 // interpolation. Strings are written as they are, but those inside arrays and
 // maps are in literal syntax, with quotes.
 func toString(v Value) string {
-	if v.kind() == KindString {
+	if v.kind() == types.String {
 		return v.asString()
 	}
 	return toLiteral(v)
@@ -38,17 +39,17 @@ func toLiteral(v Value) string {
 
 func (f *formatter) value(v Value) {
 	switch v.kind() {
-	case KindNil:
+	case types.Nil:
 		f.WriteString("nil")
-	case KindBool:
+	case types.Bool:
 		f.WriteString(strconv.FormatBool(v.asBool()))
-	case KindInt, KindByte:
+	case types.Int, types.Byte:
 		f.WriteString(strconv.FormatInt(v.asInt(), 10))
-	case KindFloat:
+	case types.Float:
 		f.WriteString(formatFloat(v.asFloat()))
-	case KindString:
+	case types.String:
 		f.quoted(v.asString())
-	case KindArray:
+	case types.Array:
 		f.nested(v, "[", "]", func() {
 			for i, element := range v.asArray().elements {
 				if i > 0 {
@@ -57,7 +58,7 @@ func (f *formatter) value(v Value) {
 				f.value(element)
 			}
 		})
-	case KindMap:
+	case types.Map:
 		f.nested(v, "{", "}", func() {
 			m := v.asMap()
 			for entry := m.first(); entry != nil; entry = m.after(entry) {
@@ -69,34 +70,30 @@ func (f *formatter) value(v Value) {
 				f.value(entry.value)
 			}
 		})
-	case KindFunction:
+	case types.Function:
 		f.WriteString("fn")
 		if name := v.asFunction().name; name != "" {
 			f.WriteString(" " + name)
 		}
-	case KindStruct:
-		f.WriteString(v.typ.name)
+	case types.Struct:
+		f.WriteString(v.typ.Name)
 		f.nested(v, "{", "}", func() {
-			for i, field := range v.typ.fields {
+			for i, field := range v.typ.Fields {
 				if i > 0 {
 					f.WriteString(", ")
 				}
-				f.WriteString(field.name + ": ")
+				f.WriteString(field.Name + ": ")
 				f.value(v.asStruct().fields[i])
 			}
 		})
-	case KindEnum:
-		for _, member := range v.typ.members {
+	case types.Enum:
+		for _, member := range v.typ.Enumerators {
 			if member.Value == v.asInt() {
 				f.WriteString(member.Name)
 			}
 		}
-	case KindError:
-		f.WriteString(v.typ.name + ": " + v.asError().message)
-	case KindType:
-		f.WriteString(v.asType().String())
-	case KindModule:
-		f.WriteString("module " + v.asModule().path)
+	case types.Error:
+		f.WriteString(v.typ.Name + ": " + v.asError().message)
 	}
 }
 
@@ -114,7 +111,7 @@ func (f *formatter) nested(v Value, opening, closing string, content func()) {
 
 // key writes the key of a map entry, without quotes if it looks like a name.
 func (f *formatter) key(key Value) {
-	if key.kind() == KindString && isIdentifier(key.asString()) {
+	if key.kind() == types.String && isIdentifier(key.asString()) {
 		f.WriteString(key.asString())
 	} else {
 		f.value(key)

@@ -1,12 +1,10 @@
 package interp
 
 import (
-	"maps"
-	"slices"
-
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
 )
 
 // executeModule executes a module in the given scope, starting from the modules
@@ -22,25 +20,16 @@ func (in *Interpreter) executeModule(module *loader.Module, s *scope) {
 // importModule declares what is imported by a module in its scope. The source is
 // nil for the modules of the standard library.
 func (in *Interpreter) importModule(spec *ast.Import, source *loader.Module, s *scope) {
-	var module *Module
-	if spec.IsStandard() {
-		module = in.standardModules[spec.Path]
-		if module == nil {
-			fail(spec.Pos(), "there is no module %q", spec.Path)
-		}
-	} else {
+	module := in.standardModules[spec.Path]
+	if !spec.IsStandard() {
 		module = in.importFile(spec, source)
 	}
-
 	if spec.Name != "." {
-		in.checkNew(spec.Pos(), spec.Name, s)
-		s.declare(spec.Name, variable{value: moduleValue(module), constant: true})
+		s.share(spec.Name, &variable{module: module})
 		return
 	}
-	// The order is not important, except to always report the same error.
-	for _, name := range slices.Sorted(maps.Keys(module.exports)) {
-		in.checkNew(spec.Pos(), name, s)
-		s.share(name, module.exports[name])
+	for name, v := range module.exports {
+		s.share(name, v)
 	}
 }
 
@@ -53,13 +42,13 @@ func (in *Interpreter) importFile(spec *ast.Import, source *loader.Module) *Modu
 
 	// In stack traces, the import is what has started the execution.
 	in.calls = append(in.calls, call{pos: spec.Pos()})
-	s := newScope(in.universe)
+	s := in.newModuleScope()
 	in.executeModule(source, s)
 	in.calls = in.calls[:len(in.calls)-1]
 
-	module := &Module{path: spec.Path, exports: make(map[string]*variable)}
+	module := &Module{exports: make(map[string]*variable)}
 	for _, name := range source.File.ExportedNames() {
-		if v := s.variables[name]; v != nil { // nil for the blank identifier
+		if v := s.variables[name]; v != nil { // nil for types and for the blank identifier
 			module.exports[name] = v
 		}
 	}
@@ -67,42 +56,32 @@ func (in *Interpreter) importFile(spec *ast.Import, source *loader.Module) *Modu
 	return module
 }
 
+func (in *Interpreter) newModuleScope() *scope {
+	s := newScope(in.universe)
+	s.isModule = true
+	return s
+}
+
 func (in *Interpreter) newErrorsModule() *Module {
-	module := &Module{path: "std/errors", exports: make(map[string]*variable)}
-	export := func(name string, value Value) {
-		module.exports[name] = &variable{value: value, constant: true}
+	module := &Module{exports: make(map[string]*variable)}
+	function := func(name string, native nativeFunction) {
+		f := &Function{name: name, typ: types.ErrorFunctions[name], native: native}
+		module.exports[name] = &variable{value: functionValue(f), typ: f.typ}
 	}
-
-	types := []*Type{
-		genericError, typeError, nilError, indexError, divisionError, conversionError,
-		channelError, stackOverflowError, timeoutError, assertionError,
-	}
-	for _, t := range types {
-		export(t.name, typeValue(t))
-	}
-
-	function := func(name string, parameters int, native func(token.Position, []Value) []Value) {
-		export(name, functionValue(&Function{name: name, parameters: parameters, native: native}))
-	}
-	function("new", 1, func(pos token.Position, arguments []Value) []Value {
-		message := checkString(pos, arguments[0], "the message of an error")
-		return []Value{newError(genericError, message, nilValue)}
+	function("new", func(_ token.Position, arguments []Value) []Value {
+		return []Value{newError(types.GenericError, arguments[0].asString(), nilValue)}
 	})
-	function("wrap", 2, func(pos token.Position, arguments []Value) []Value {
-		checkError(pos, arguments[0])
-		message := checkString(pos, arguments[1], "the message of an error")
-		message += ": " + in.errorMessage(pos, arguments[0])
-		return []Value{newError(genericError, message, arguments[0])}
+	function("wrap", func(pos token.Position, arguments []Value) []Value {
+		message := arguments[1].asString() + ": " + in.errorMessage(pos, arguments[0])
+		return []Value{newError(types.GenericError, message, arguments[0])}
 	})
-	function("cause", 1, func(pos token.Position, arguments []Value) []Value {
-		checkError(pos, arguments[0])
-		if arguments[0].kind() != KindError {
+	function("cause", func(_ token.Position, arguments []Value) []Value {
+		if arguments[0].kind() != types.Error {
 			return []Value{nilValue}
 		}
 		return []Value{arguments[0].asError().cause}
 	})
-	function("stack", 1, func(pos token.Position, arguments []Value) []Value {
-		checkError(pos, arguments[0])
+	function("stack", func(_ token.Position, arguments []Value) []Value {
 		trace := ""
 		if exception := exceptionOf(arguments[0]); exception != nil && *exception != nil {
 			trace = (*exception).StackTrace()
@@ -110,17 +89,4 @@ func (in *Interpreter) newErrorsModule() *Module {
 		return []Value{stringValue(trace)}
 	})
 	return module
-}
-
-func checkString(pos token.Position, v Value, what string) string {
-	if v.kind() != KindString {
-		throw(pos, typeError, "%s must be a string, not %s", what, v.typeName())
-	}
-	return v.asString()
-}
-
-func checkError(pos token.Position, v Value) {
-	if !hasType(v, errorInterface) {
-		throw(pos, typeError, "expected an error, not %s", v.typeName())
-	}
 }

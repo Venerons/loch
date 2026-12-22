@@ -1,0 +1,47 @@
+// Dynamic values that enter typed variables, parameters and results are checked
+// at that moment.
+var text any = "a"
+var number any = 3
+var nothing any = nil
+
+fn half(x float) float { return x / 2 }
+fn length(s string) int { return s.length }
+fn wrong() int { return text }
+fn pair() (int, string) { return text, text }
+fn all(first int, others ...int) []int { return others }
+
+try { var n int = text; println(n) } catch e { println(e) }        // expect: TypeError: cannot use string as int in the variable n
+try { var n int = nothing; println(n) } catch e { println(e) }     // expect: TypeError: cannot use nil as int in the variable n
+try { println(length(number)) } catch e { println(e) }             // expect: TypeError: cannot use int as string in argument 1 of length
+try { println(all(1, 2, text)) } catch e { println(e) }            // expect: TypeError: cannot use string as int in argument 3 of all
+try { println(wrong()) } catch e { println(e) }                    // expect: TypeError: cannot use string as int in the result of the function
+try { println(pair()) } catch e { println(e) }                     // expect: TypeError: cannot use string as int in the result of the function
+
+// A variable keeps its value if the assignment fails.
+var n = 1
+try { n = text } catch e { println(e, n) }     // expect: TypeError: cannot use string as int in the variable n 1
+
+// Optional types also accept nil.
+var o ?int = nothing
+println(o)                                     // expect: nil
+o = number
+println(o)                                     // expect: 3
+try { o = text } catch e { println(e) }        // expect: TypeError: cannot use string as ?int in the variable o
+
+// Numbers are converted to wider types, but not to narrower ones.
+println(half(number))                          // expect: 1.5
+var f float = number
+println(f / 2, typeof(f))                      // expect: 1.5 float
+var small byte = 1
+try { small = number } catch e { println(e) }  // expect: TypeError: cannot use int as byte in the variable small
+
+// The right operand of ??.
+var missing ?int = nil
+missing = nothing
+try { println((missing ?? text) + 1) } catch e { println(e) }  // expect: TypeError: cannot use string as int in the result of ??
+
+// A function called through a dynamic value checks its arguments too.
+var dynamic any = half
+println(dynamic(5))                            // expect: 2.5
+try { dynamic("a") } catch e { println(e) }    // expect: TypeError: cannot use string as float in argument 1 of half
+try { dynamic() } catch e { println(e) }       // expect: TypeError: half expects 1 arguments, not 0

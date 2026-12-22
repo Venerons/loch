@@ -10,6 +10,7 @@ import (
 
 	"github.com/venerons/loch/internal/checker"
 	"github.com/venerons/loch/internal/loader"
+	"github.com/venerons/loch/internal/token"
 )
 
 // expectations is what a script declares about its own execution, with the
@@ -44,7 +45,8 @@ func readExpectations(source string) expectations {
 }
 
 // TestScripts runs all the scripts in testdata, except those in directories
-// named lib, which contain the modules imported by the others.
+// named lib, which contain the modules imported by the others. Those in the
+// directory strict are checked in strict mode.
 func TestScripts(t *testing.T) {
 	root := filepath.Join("..", "..", "testdata")
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -77,7 +79,7 @@ func testScript(t *testing.T, path string) {
 	}
 	if program, err := loader.New().Load(path); err != nil {
 		report("check", err)
-	} else if mistakes := checker.New().Check(program); len(mistakes) > 0 {
+	} else if mistakes := check(program, filepath.Base(filepath.Dir(path)) == "strict"); len(mistakes) > 0 {
 		for _, mistake := range mistakes {
 			report("check", mistake)
 		}
@@ -113,6 +115,12 @@ func testScript(t *testing.T, path string) {
 				g.kind, g.line, g.text, w.kind, w.line, w.text)
 		}
 	}
+}
+
+func check(program *loader.Module, strict bool) []*token.Error {
+	c := checker.New()
+	c.Strict = strict
+	return c.Check(program)
 }
 
 // lineOf extracts the line from an error message "file:line:column: ...".

@@ -251,12 +251,14 @@ join("a", "b")       // "ab"
 
 ## Boundaries between dynamic and typed code
 
-A value of static type `any` may be used wherever a value of a more specific type is expected: assigned to a typed variable, passed to a typed parameter, returned from a function with a typed result. At that point, the run time checks that the value *conforms* to the expected type, and throws a `TypeError` if it does not. In this way a typed variable always holds a value of its type, even when that value comes from dynamic code.
+A value of static type `any` may be used wherever a value of a more specific type is expected: assigned to a typed variable, passed to a typed parameter, returned from a function with a typed result, stored in a field, in an array or in a map. At that point, the run time checks that the value *conforms* to the expected type, and throws a `TypeError` if it does not. In this way a typed variable always holds a value of its type, even when that value comes from dynamic code.
 
 ```
 var x = parse_something()     // x has static type any
 var n int = x                 // checked at run time: x must hold an int
 ```
+
+A number is converted to a wider type, as in any assignment: an `int` held by a value of type `any` can be assigned to a `float` variable, but not to a `byte` one, whatever its value.
 
 The check is *shallow*: it looks at the run-time type of the value, without inspecting its elements. An array created as `[]any` does not conform to `[]int`, even if it currently contains only integers; use a [conversion](#conversions) such as `[]int(x)` to convert it element by element.
 
@@ -266,9 +268,9 @@ A program checked in *strict mode* (`loch check --strict`, `loch run --strict`) 
 
 - declare a function parameter without a type;
 - omit the result type of a function that returns values;
-- declare a variable with neither a type nor an initial value.
+- declare a variable with neither a type nor an initial value, or whose only initial value is `nil`.
 
-The type `any` may still be used explicitly. A program in which no expression has static type `any` cannot encounter `TypeError` or `NilError` exceptions at run time.
+The type `any` may still be used explicitly. A program in which no expression has static type `any` cannot encounter `NilError` exceptions at run time, nor `TypeError` exceptions, apart from those of a few operations that depend on the value, such as a shift by a negative count.
 
 # Variables
 
@@ -812,7 +814,7 @@ The fields and methods of a type are accessible wherever its values are, so meth
 
 ## Module execution
 
-The top level of a module may contain both declarations and statements, as in a Python or Lua script. Types and functions declared at top level are visible throughout the module, also before their declaration; variables are visible from their declaration onwards. The body of a function can also use the module variables declared after the function, provided that it is called when they have already been declared.
+The top level of a module may contain both declarations and statements, as in a Python or Lua script. Types and functions declared at top level are visible throughout the module, also before their declaration; variables are visible from their declaration onwards. The body of a function can also use the module variables declared after the function, provided that it is called when they have already been declared; otherwise the program is terminated with an error, which is not an exception and cannot be caught.
 
 A module is executed the first time it is imported. Its own imports are executed first, in the order in which they appear; then its top-level statements and variable declarations are executed in source order. A module is executed only once, however many times it is imported.
 
@@ -1267,6 +1269,7 @@ The following conversions are possible:
 - from an object (or a value of type `any` holding an object) to a struct type: each field is taken from the entry with the same name and converted to the field's type; a missing entry for a field not of type `any`, or an entry that cannot be converted, throws a `ConversionError`. Extra entries are ignored;
 - from a struct to `object`, which creates a new object with one entry per field;
 - from an array to another array type, which creates a new array converting each element: `[]int(x)`;
+- from a map to another map type, which creates a new map converting each key and each value: `map[string]int(x)`;
 - from a value of type `any` to any type `T`, with the same run-time check as an assignment.
 
 A map literal converted to a map type is created directly with that type, as in `Ages({ada: 36})` with `type Ages map[string]int`.
@@ -1530,7 +1533,7 @@ try {
 DeferStmt = "defer" Expression .
 ```
 
-The expression must be a function or method call. The function and its arguments are evaluated when the `defer` statement is executed; the call itself happens when the block exits. If a deferred call throws an exception while another exception is propagating, the new exception replaces the old one.
+The expression must be a function or method call, not a conversion. The function and its arguments are evaluated when the `defer` statement is executed; the call itself happens when the block exits. If a deferred call throws an exception while another exception is propagating, the new exception replaces the old one.
 
 ```
 fn copy_file(src string, dst string) {
@@ -1809,7 +1812,7 @@ check error: cannot use "four" (string) as int
 
 This section is not normative. It describes the reference implementation.
 
-The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are resolved by the checker, maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, and cooperative scheduling is implemented with a global lock that a task holds while it executes Loch code and releases at each scheduling point.
+The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, and cooperative scheduling is implemented with a global lock that a task holds while it executes Loch code and releases at each scheduling point.
 
 # Appendix A: an example program
 

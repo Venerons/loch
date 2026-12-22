@@ -1,22 +1,27 @@
 package interp
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
 )
 
 // evaluate computes the value of an expression.
 func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 	switch n := expr.(type) {
 	case *ast.Ident:
-		return lookup(n, s)
+		return lookup(n, s).value
 	case *ast.IntLit:
-		return intValue(n.Value)
+		if n.Static == types.IntType {
+			return intValue(n.Value) // the most common case
+		}
+		return convertNumber(intValue(n.Value), n.Static)
 	case *ast.FloatLit:
-		return floatValue(n.Value)
+		return convertNumber(floatValue(n.Value), n.Static)
 	case *ast.StringLit:
 		return stringValue(n.Value)
 	case *ast.Interpolation:
@@ -30,26 +35,24 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 	case *ast.ArrayLit:
 		elements := make([]Value, len(n.Elements))
 		for i, element := range n.Elements {
-			elements[i] = in.evaluate(element, s)
+			elements[i] = store(element.Pos(), in.evaluate(element, s), n.Static.Element, "the array")
 		}
-		return arrayValue(elements)
+		return arrayValue(n.Static, elements)
 	case *ast.MapLit:
-		m := newMap()
+		m := mapValue(n.Static, newMap())
 		for _, entry := range n.Entries {
-			key := checkKey(entry.Key.Pos(), in.evaluate(entry.Key, s))
-			m.set(key, in.evaluate(entry.Value, s))
+			key := in.evaluate(entry.Key, s)
+			setIndex(entry.Key.Pos(), m, key, in.evaluate(entry.Value, s))
 		}
-		return mapValue(m)
+		return m
 	case *ast.FunctionLit:
-		return functionValue(newFunction("", n, s))
+		return functionValue(in.newFunction("", n, s))
 	case *ast.StructLit:
 		return in.evaluateStruct(n, s)
-	case *ast.TypeExpr:
-		return typeValue(in.resolve(n.Type, s))
 	case *ast.TypeAssertion:
-		value, t := in.evaluate(n.Object, s), in.resolve(n.Type, s)
-		if !hasType(value, t) {
-			throw(n.Pos(), typeError, "the value is %s, not %v", value.typeName(), t)
+		value := in.evaluate(n.Object, s)
+		if !hasType(value, n.Static) {
+			throw(n.Pos(), types.TypeError, "the value is %s, not %v", value.typeName(), n.Static)
 		}
 		return value
 	case *ast.Unary:
@@ -57,7 +60,13 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 	case *ast.Binary:
 		return in.evaluateBinary(n, s)
 	case *ast.Selector:
-		return member(n.Pos(), in.evaluate(n.Object, s), n.Name)
+		if n.Static != nil {
+			return numberValue(n.Static, n.Static.Enumerator(n.Name).Value)
+		}
+		if v := moduleMember(n, s); v != nil {
+			return v.value
+		}
+		return in.member(n.Pos(), in.evaluate(n.Object, s), n.Name)
 	case *ast.Index:
 		object := in.evaluate(n.Object, s)
 		return getIndex(n.Pos(), object, in.evaluate(n.Key, s))
@@ -70,15 +79,27 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 	}
 }
 
-func lookup(name *ast.Ident, s *scope) Value {
-	if name.Name == "_" {
-		fail(name.Pos(), "_ cannot be used as a value")
-	}
+// lookup returns the variable that a name refers to.
+func lookup(name *ast.Ident, s *scope) *variable {
 	v := s.lookup(name.Name)
 	if v == nil {
-		fail(name.Pos(), "undefined: %s", name.Name)
+		// The checker has verified that the declaration exists.
+		fail(name.Pos(), "%s is used before its declaration is executed", name.Name)
 	}
-	return v.value
+	return v
+}
+
+// moduleMember returns the variable that a selector refers to if it has the form
+// module.name, and nil otherwise.
+func moduleMember(n *ast.Selector, s *scope) *variable {
+	name, ok := n.Object.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	if v := s.lookup(name.Name); v != nil && v.module != nil {
+		return v.module.exports[n.Name]
+	}
+	return nil
 }
 
 // optional evaluates an expression that may be missing.
@@ -98,7 +119,7 @@ func (in *Interpreter) evaluateList(list []ast.Expr, s *scope) []Value {
 		if call, ok := list[0].(*ast.Call); ok {
 			values := in.call(call, s)
 			if len(values) == 0 {
-				throw(call.Pos(), typeError, "the function does not return a value")
+				throw(call.Pos(), types.TypeError, "the function does not return a value")
 			}
 			return values
 		}
@@ -116,7 +137,7 @@ func (in *Interpreter) evaluateExactly(count int, pos token.Position, list []ast
 		// The form "value, ok = x.(T)" does not throw.
 		if n, isAssertion := list[0].(*ast.TypeAssertion); isAssertion {
 			value := in.evaluate(n.Object, s)
-			if !hasType(value, in.resolve(n.Type, s)) {
+			if !hasType(value, n.Static) {
 				return []Value{nilValue, boolValue(false)}
 			}
 			return []Value{value, boolValue(true)}
@@ -128,7 +149,7 @@ func (in *Interpreter) evaluateExactly(count int, pos token.Position, list []ast
 	}
 	// The parser has already counted the expressions, so the problem is the
 	// number of values returned by a call.
-	throw(pos, typeError, "the function returns %d values, but %d expected", len(values), count)
+	throw(pos, types.TypeError, "the function returns %d values, but %d expected", len(values), count)
 	return nil
 }
 
@@ -157,7 +178,7 @@ func (in *Interpreter) evaluateBinary(n *ast.Binary, s *scope) Value {
 		if left := in.evaluate(n.Left, s); !left.isNil() {
 			return left
 		}
-		return in.evaluate(n.Right, s)
+		return store(n.Right.Pos(), in.evaluate(n.Right, s), n.Static, "the result of ??")
 	}
 	left := in.evaluate(n.Left, s)
 	return binaryOperation(n.Pos(), n.Operator, left, in.evaluate(n.Right, s))
@@ -166,24 +187,22 @@ func (in *Interpreter) evaluateBinary(n *ast.Binary, s *scope) Value {
 // logicalOperand evaluates an operand of && or ||.
 func (in *Interpreter) logicalOperand(n *ast.Binary, operand ast.Expr, s *scope) bool {
 	value := in.evaluate(operand, s)
-	if value.kind() != KindBool {
-		throw(n.Pos(), typeError, "the operands of %v must be bool, not %s", n.Operator, value.typeName())
+	if value.kind() != types.Bool {
+		throw(n.Pos(), types.TypeError, "the operands of %v must be bool, not %s", n.Operator, value.typeName())
 	}
 	return value.asBool()
 }
 
-func newFunction(name string, literal *ast.FunctionLit, s *scope) *Function {
-	return &Function{
-		name:       name,
-		parameters: len(literal.Signature.Parameters),
-		variadic:   literal.Signature.Variadic(),
-		literal:    literal,
-		scope:      s,
-	}
+func (in *Interpreter) newFunction(name string, literal *ast.FunctionLit, s *scope) *Function {
+	in.created++
+	return &Function{name: name, typ: literal.Static, literal: literal, scope: s, created: in.created}
 }
 
 // call evaluates a function call and returns its results.
 func (in *Interpreter) call(n *ast.Call, s *scope) []Value {
+	if n.Static != nil {
+		return []Value{convert(n.Pos(), in.evaluate(n.Arguments[0], s), n.Static)}
+	}
 	function, arguments := in.prepareCall(n, s)
 	return in.invoke(n.Pos(), function, arguments)
 }
@@ -197,20 +216,17 @@ func (in *Interpreter) prepareCall(n *ast.Call, s *scope) (*Function, []Value) {
 		arguments = append([]Value{*receiver}, arguments...)
 	}
 
-	if callee.kind() == KindType {
-		callee = functionValue(conversion(callee.asType()))
-	}
 	if callee.isNil() {
-		throw(n.Pos(), nilError, "cannot call nil")
+		throw(n.Pos(), types.NilError, "cannot call nil")
 	}
-	if callee.kind() != KindFunction {
-		throw(n.Pos(), typeError, "cannot call %s", callee.typeName())
+	if callee.kind() != types.Function {
+		throw(n.Pos(), types.TypeError, "cannot call %s", callee.typeName())
 	}
 	function := callee.asFunction()
 	if n.Spread {
 		arguments = spread(n.Pos(), function, arguments)
 	}
-	checkArguments(n.Pos(), function, len(arguments))
+	checkArguments(n.Pos(), function, arguments)
 	return function, arguments
 }
 
@@ -219,19 +235,17 @@ func (in *Interpreter) prepareCall(n *ast.Call, s *scope) (*Function, []Value) {
 // returned as its first argument: this is uniform function call syntax.
 func (in *Interpreter) evaluateCallee(expr ast.Expr, s *scope) (callee Value, receiver *Value) {
 	selector, ok := expr.(*ast.Selector)
-	if !ok {
+	if !ok || moduleMember(selector, s) != nil {
 		return in.evaluate(expr, s), nil
 	}
 	object := in.evaluate(selector.Object, s)
-	if !object.isNil() {
-		if value, found := findMember(selector.Pos(), object, selector.Name); found {
-			return value, nil
-		}
-		if v := s.lookup(selector.Name); v != nil && v.value.kind() == KindFunction {
-			return v.value, &object
-		}
+	if value, found := in.findMember(selector.Pos(), object, selector.Name); found {
+		return value, nil
 	}
-	return member(selector.Pos(), object, selector.Name), nil
+	if v := s.lookup(selector.Name); v != nil && v.value.kind() == types.Function {
+		return v.value, &object
+	}
+	return in.member(selector.Pos(), object, selector.Name), nil
 }
 
 func (in *Interpreter) invoke(pos token.Position, function *Function, arguments []Value) []Value {
@@ -243,58 +257,67 @@ func (in *Interpreter) invoke(pos token.Position, function *Function, arguments 
 
 // spread replaces the last argument, an array, with its elements.
 func spread(pos token.Position, function *Function, arguments []Value) []Value {
-	if !function.variadic || len(arguments) != function.parameters {
-		throw(pos, typeError, "... can only be used for the variadic parameter of a function")
+	if !function.typ.Variadic || len(arguments) != len(function.typ.Parameters) {
+		throw(pos, types.TypeError, "... can only be used for the variadic parameter of a function")
 	}
 	last := arguments[len(arguments)-1]
-	if last.kind() != KindArray {
-		throw(pos, typeError, "the argument followed by ... must be an array, not %s", last.typeName())
+	if last.kind() != types.Array {
+		throw(pos, types.TypeError, "the argument followed by ... must be an array, not %s", last.typeName())
 	}
-	var all []Value
-	all = append(all, arguments[:len(arguments)-1]...)
-	return append(all, last.asArray().elements...)
+	return slices.Concat(arguments[:len(arguments)-1], last.asArray().elements)
 }
 
-func checkArguments(pos token.Position, function *Function, count int) {
+// checkArguments compares the arguments of a call with the parameters of the
+// function, and converts them if necessary.
+func checkArguments(pos token.Position, function *Function, arguments []Value) {
 	name := function.name
 	if name == "" {
 		name = "the function"
 	}
-	required := function.parameters
-	switch {
-	case function.variadic && count < required-1:
-		throw(pos, typeError, "%s expects at least %d arguments, not %d", name, required-1, count)
-	case !function.variadic && count != required:
-		throw(pos, typeError, "%s expects %d arguments, not %d", name, required, count)
+	parameters := function.typ.Parameters
+	switch required, count := len(parameters), len(arguments); {
+	case function.typ.Variadic && count < required-1:
+		throw(pos, types.TypeError, "%s expects at least %d arguments, not %d", name, required-1, count)
+	case !function.typ.Variadic && count != required:
+		throw(pos, types.TypeError, "%s expects %d arguments, not %d", name, required, count)
+	}
+	for i, argument := range arguments {
+		// The extra arguments of a variadic function belong to the last
+		// parameter.
+		t := parameters[min(i, len(parameters)-1)]
+		if t != types.AnyType {
+			arguments[i] = store(pos, argument, t, "argument %d of %s", i+1, name)
+		}
 	}
 }
 
 // callLoch calls a function written in Loch.
 func (in *Interpreter) callLoch(pos token.Position, function *Function, arguments []Value) []Value {
 	if len(in.calls) == maxCallDepth {
-		throw(pos, stackOverflowError, "too many nested function calls")
+		throw(pos, types.StackOverflowError, "too many nested function calls")
 	}
 	name := function.name
 	if name == "" {
 		name = "fn"
 	}
-	in.calls = append(in.calls, call{name: name, pos: pos})
+	in.calls = append(in.calls, call{name: name, pos: pos, results: function.typ.Results})
 
 	// The parent of the new scope is the one where the function was created,
 	// not the one of the caller: the body sees the variables that surround it
 	// in the source code.
 	s := newScope(function.scope)
+	s.created = function.created
 	if function.receiverName != "" {
-		s.declare(function.receiverName, variable{value: function.receiver})
+		in.declare(function.receiverName, function.receiver.typ, function.receiver, s)
 	}
 	for i, parameter := range function.literal.Signature.Parameters {
-		var value Value
+		t := function.typ.Parameters[i]
 		if parameter.Variadic {
-			value = arrayValue(append([]Value(nil), arguments[i:]...))
+			t = types.ArrayOf(t)
+			in.declare(parameter.Name, t, arrayValue(t, slices.Clone(arguments[i:])), s)
 		} else {
-			value = arguments[i]
+			in.declare(parameter.Name, t, arguments[i], s)
 		}
-		s.declare(parameter.Name, variable{value: value})
 	}
 	result := in.executeBlock(function.literal.Body, s)
 
@@ -303,7 +326,7 @@ func (in *Interpreter) callLoch(pos token.Position, function *Function, argument
 
 	// A function without result types that returns a value somewhere always
 	// has one result, which is nil if no value is given.
-	if function.literal.ReturnsValue && function.literal.Signature.Results == nil && len(result.values) == 0 {
+	if len(result.values) == 0 && len(function.typ.Results) > 0 {
 		return []Value{nilValue}
 	}
 	return result.values
