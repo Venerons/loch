@@ -79,10 +79,7 @@ func (c *Checker) statement(statement ast.Stmt, s *scope) {
 	case *ast.Try:
 		c.try(n, s)
 	case *ast.Defer:
-		c.call(n.Call, s)
-		if n.Call.Static != nil {
-			c.fail(n.Pos(), "defer requires a function call, not a conversion")
-		}
+		c.delayedCall(n.Pos(), "defer", n.Call, s)
 	}
 }
 

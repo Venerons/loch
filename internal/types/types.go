@@ -28,6 +28,7 @@ const (
 	Interface
 	Optional
 	Error // the types of the errors defined in std/errors
+	Task
 )
 
 // Type is a type. Depending on its kind, only some of the fields are used.
@@ -49,7 +50,10 @@ type Type struct {
 	// of arguments of the given type.
 	Parameters []*Type
 	Variadic   bool
-	Results    []*Type
+
+	// Results contains the types of the results of a function or, for a task, of
+	// the function that it executes.
+	Results []*Type
 
 	// builtin contains the results of BuiltinMember, which is often called for
 	// the same types.
@@ -112,6 +116,11 @@ func VariadicOf(parameters []*Type, results ...*Type) *Type {
 	return t
 }
 
+// TaskOf returns the type of a task whose function has the given results.
+func TaskOf(results ...*Type) *Type {
+	return &Type{Kind: Task, Results: results}
+}
+
 // String returns the type in the syntax of Loch.
 func (t *Type) String() string {
 	if t.Name != "" {
@@ -133,6 +142,11 @@ func (t *Type) String() string {
 		return "struct"
 	case Enum:
 		return "enum"
+	case Task:
+		if len(t.Results) == 0 {
+			return "task"
+		}
+		return "task[" + join(t.Results) + "]"
 	default:
 		return "interface"
 	}
@@ -155,11 +169,15 @@ func (t *Type) signature() string {
 	case 1:
 		return text + " " + t.Results[0].String()
 	}
-	var results []string
-	for _, result := range t.Results {
-		results = append(results, result.String())
+	return text + " (" + join(t.Results) + ")"
+}
+
+func join(list []*Type) string {
+	var names []string
+	for _, t := range list {
+		names = append(names, t.String())
 	}
-	return text + " (" + strings.Join(results, ", ") + ")"
+	return strings.Join(names, ", ")
 }
 
 // IsObject reports whether the type is object, that is, map[string]any, or a
@@ -215,6 +233,8 @@ func Identical(a, b *Type) bool {
 		return a.Variadic == b.Variadic &&
 			slices.EqualFunc(a.Parameters, b.Parameters, Identical) &&
 			slices.EqualFunc(a.Results, b.Results, Identical)
+	case Task:
+		return slices.EqualFunc(a.Results, b.Results, Identical)
 	case Struct:
 		return slices.EqualFunc(a.Fields, b.Fields, func(x, y Field) bool {
 			return x.Name == y.Name && x.Embedded == y.Embedded && Identical(x.Type, y.Type)

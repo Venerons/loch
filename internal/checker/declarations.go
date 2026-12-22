@@ -198,7 +198,15 @@ func isMistake(t *types.Type, name *ast.NamedType) bool {
 }
 
 func (c *Checker) resolveNamed(n *ast.NamedType, s *scope) *types.Type {
-	isFuture := n.Name == "iter" || n.Name == "task" || n.Name == "channel"
+	isTask := n.Module == "" && s.lookup(n.Name) == c.universe.symbols["task"]
+	if isTask && len(n.Arguments) > 0 {
+		var results []*types.Type
+		for _, argument := range n.Arguments {
+			results = append(results, c.resolve(argument, s))
+		}
+		return types.TaskOf(results...)
+	}
+	isFuture := n.Name == "iter" || n.Name == "channel"
 	if len(n.Arguments) > 0 || n.Module == "" && isFuture && s.lookup(n.Name) == nil {
 		c.fail(n.Pos(), "not implemented yet: the type %s", n.Name)
 		return types.AnyType

@@ -1,0 +1,34 @@
+import "std/errors"
+import "std/time"
+
+fn divide(a, b int) int { return a / b }
+
+// The exception is thrown by every call to wait.
+var t = spawn divide(1, 0)
+for _ in 1..2 {
+  try { t.wait() } catch e errors.DivisionError { println(e) }
+}
+// expect: DivisionError: division by zero
+// expect: DivisionError: division by zero
+
+// The deferred calls of the task are executed.
+fn fails() {
+  defer println("deferred")
+  try { time.sleep(0); throw errors.new("one") } catch e { throw errors.wrap(e, "two") }
+}
+try { (spawn fails()).wait() } catch e { println(e) }
+// expect: deferred
+// expect: Error: two: one
+
+// A timeout does not stop the task.
+fn slow() string { time.sleep(0.03); return "result" }
+var s = spawn slow()
+try { s.wait(0.001) } catch e errors.TimeoutError { println(e) }
+// expect: TimeoutError: the task has not ended within 0.001 seconds
+try { s.wait(0) } catch e errors.TimeoutError { println("not yet") }   // expect: not yet
+println(s.wait(10))                  // expect: result
+
+// If the task ends in time, the rest of the timeout is ignored.
+var quick = spawn divide(6, 3)
+println(quick.wait(0))               // expect: 2
+time.sleep(0.001)

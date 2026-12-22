@@ -9,6 +9,7 @@
 package interp
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -29,14 +30,16 @@ type Interpreter struct {
 	output   io.Writer
 	universe *scope // the predeclared names
 	session  *scope // the module of the interactive session, if there is one
-	calls    []call // the functions being executed, from the outermost
 	created  int    // the number of functions created so far: see scope.lookup
+
+	scheduler
+	failed []*Task // the tasks ended with an exception that can be waited for
 
 	// methods contains the methods of the declared types.
 	methods map[*types.Type]map[string]*Function
 
 	// standardModules contains the modules of the standard library. For now
-	// there is only std/errors, which is closely tied to the interpreter.
+	// there are only those closely tied to the interpreter.
 	standardModules map[string]*Module
 	modules         map[*loader.Module]*Module // the files already executed
 }
@@ -52,24 +55,37 @@ type call struct {
 // New creates an interpreter that writes the output of programs to output.
 func New(output io.Writer) *Interpreter {
 	in := &Interpreter{
-		output:  output,
-		methods: make(map[*types.Type]map[string]*Function),
-		modules: make(map[*loader.Module]*Module),
+		output:    output,
+		scheduler: newScheduler(),
+		methods:   make(map[*types.Type]map[string]*Function),
+		modules:   make(map[*loader.Module]*Module),
 	}
 	in.universe = in.newUniverse()
-	in.standardModules = map[string]*Module{"std/errors": in.newErrorsModule()}
+	in.standardModules = map[string]*Module{
+		"std/errors": in.newErrorsModule(),
+		"std/time":   in.newTimeModule(),
+	}
 	return in
 }
 
 // Run executes a program that has been checked. The error it returns is an
-// *Exception if it is an exception that the program has not caught, or a
-// *token.Error if it is a mistake in the program found during the execution.
+// *Exception if it is an exception that the program has not caught, a *Deadlock,
+// or a *token.Error if it is a mistake in the program found during the
+// execution. There can be several, joined by errors.Join: see Close.
 func (in *Interpreter) Run(main *loader.Module) error {
-	return in.runModule(main, in.newModuleScope())
+	return errors.Join(in.runModule(main, in.newModuleScope()), in.Close())
+}
+
+// Close ends the program. It returns the exceptions of the tasks that nobody has
+// waited for, which would otherwise go unnoticed.
+func (in *Interpreter) Close() error {
+	return errors.Join(in.unobserved()...)
 }
 
 // RunEntry executes an entry of the interactive session. All the entries belong
-// to the same module. The values of expressions are printed.
+// to the same module. The values of expressions are printed. The tasks that have
+// not ended continue when one of the following entries waits for something. At
+// the end of the session, call Close.
 func (in *Interpreter) RunEntry(entry *loader.Module) error {
 	if in.session == nil {
 		in.session = in.newModuleScope()
@@ -77,24 +93,15 @@ func (in *Interpreter) RunEntry(entry *loader.Module) error {
 	return in.runModule(entry, in.session)
 }
 
-func (in *Interpreter) runModule(module *loader.Module, s *scope) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			mistake, ok := r.(*token.Error)
-			if !ok {
-				panic(r) // a bug in the interpreter
-			}
-			err = mistake
+func (in *Interpreter) runModule(module *loader.Module, s *scope) error {
+	in.current.calls = nil
+	return untilTermination(func() {
+		thrown := in.attempt(func() { in.executeModule(module, s) })
+		if thrown != nil {
+			in.describe(thrown)
+			panic(termination{thrown})
 		}
-	}()
-
-	in.calls = nil
-	thrown := in.attempt(func() { in.executeModule(module, s) })
-	if thrown != nil {
-		in.describe(thrown)
-		return thrown
-	}
-	return nil
+	})
 }
 
 // declareAll declares the methods and functions of a module, which are visible
@@ -207,7 +214,7 @@ func (in *Interpreter) returnValues(n *ast.Return, s *scope) []Value {
 	if len(n.Values) == 0 {
 		return nil
 	}
-	results := in.calls[len(in.calls)-1].results
+	results := in.current.calls[len(in.current.calls)-1].results
 	values := in.evaluateExactly(len(results), n.Pos(), n.Values, s)
 	for i, t := range results {
 		if t != types.AnyType {
@@ -221,10 +228,13 @@ func (in *Interpreter) returnValues(n *ast.Return, s *scope) []Value {
 // value. In the interactive session, the value is printed instead.
 func (in *Interpreter) executeExpression(n *ast.ExprStmt, s *scope) {
 	var values []Value
-	if call, isCall := n.Expr.(*ast.Call); isCall {
-		values = in.call(call, s)
-	} else {
-		values = []Value{in.evaluate(n.Expr, s)}
+	switch n := n.Expr.(type) {
+	case *ast.Spawn:
+		in.spawn(n, true, s)
+	case *ast.Call:
+		values = in.call(n, s)
+	default:
+		values = []Value{in.evaluate(n, s)}
 	}
 	if s == in.session {
 		for _, value := range values {

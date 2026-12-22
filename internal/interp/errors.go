@@ -30,8 +30,11 @@ type Exception struct {
 
 // stackEntry is a function being executed.
 type stackEntry struct {
-	function string         // empty for the top level of the module
-	pos      token.Position // the point reached by the execution
+	function string // empty for the top level of the module
+	// spawned is true for the last entry of the stack of a task, which is the
+	// point where the task was started.
+	spawned bool
+	pos     token.Position // the point reached by the execution
 }
 
 // Error describes the error, with its position but without the stack trace.
@@ -57,18 +60,25 @@ func (e *Exception) StackTrace() string {
 	if len(e.stack) <= 1 {
 		return ""
 	}
+	return formatTrace(e.stack)
+}
+
+func formatTrace(stack []stackEntry) string {
 	var trace strings.Builder
-	omitted := len(e.stack) - firstTraceLines - lastTraceLines
-	for i, entry := range e.stack {
+	omitted := len(stack) - firstTraceLines - lastTraceLines
+	for i, entry := range stack {
 		if omitted > 1 && i >= firstTraceLines && i < firstTraceLines+omitted {
 			if i == firstTraceLines {
 				fmt.Fprintf(&trace, "  ... %d more calls\n", omitted)
 			}
 			continue
 		}
-		if entry.function == "" {
+		switch {
+		case entry.spawned:
+			fmt.Fprintf(&trace, "  spawned at %v\n", entry.pos)
+		case entry.function == "":
 			fmt.Fprintf(&trace, "  at %v\n", entry.pos)
-		} else {
+		default:
 			fmt.Fprintf(&trace, "  at %s (%v)\n", entry.function, entry.pos)
 		}
 	}
@@ -134,12 +144,12 @@ func (in *Interpreter) describe(exception *Exception) {
 // function called before the declaration of a module variable that it uses.
 // This is not an exception, and cannot be caught.
 func fail(pos token.Position, format string, args ...any) {
-	panic(&token.Error{Pos: pos, Message: fmt.Sprintf(format, args...)})
+	panic(termination{&token.Error{Pos: pos, Message: fmt.Sprintf(format, args...)}})
 }
 
 // attempt executes an action and returns the error thrown by it, if any.
 func (in *Interpreter) attempt(action func()) (thrown *Exception) {
-	depth := len(in.calls)
+	depth := len(in.current.calls)
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -147,28 +157,28 @@ func (in *Interpreter) attempt(action func()) (thrown *Exception) {
 		}
 		err, ok := r.(*Exception)
 		if !ok {
-			panic(r) // not an exception: see fail
+			panic(r) // not an exception: see termination
 		}
 		// The functions that were being executed have been abandoned, but they
 		// are still in the list of calls, which now serves its purpose.
 		if err.stack == nil {
-			err.stack = in.stackAt(err.Pos)
+			err.stack = in.current.stackAt(err.Pos)
 		}
-		in.calls = in.calls[:depth]
+		in.current.calls = in.current.calls[:depth]
 		thrown = err
 	}()
 	action()
 	return nil
 }
 
-// stackAt describes the functions being executed, given the point reached by
-// the innermost one.
-func (in *Interpreter) stackAt(pos token.Position) []stackEntry {
+// stackAt describes the functions being executed by a task, given the point
+// reached by the innermost one.
+func (t *Task) stackAt(pos token.Position) []stackEntry {
 	var stack []stackEntry
-	for i := len(in.calls) - 1; i >= 0; i-- {
-		stack = append(stack, stackEntry{function: in.calls[i].name, pos: pos})
+	for i := len(t.calls) - 1; i >= 0; i-- {
+		stack = append(stack, stackEntry{function: t.calls[i].name, pos: pos})
 		// The caller has reached the point where it called this function.
-		pos = in.calls[i].pos
+		pos = t.calls[i].pos
 	}
-	return append(stack, stackEntry{pos: pos})
+	return append(stack, stackEntry{pos: pos, spawned: t.number > 0 && len(t.calls) > 0})
 }

@@ -98,7 +98,8 @@ func (p *parser) unary() ast.Expr {
 		p.advance()
 		return &ast.Unary{At: at, Operator: operator, Operand: p.unary()}
 	case token.Spawn:
-		p.notSupported(at.Position, "spawn expressions")
+		p.advance()
+		return &ast.Spawn{At: at, Call: p.callAfter("spawn", p.primary())}
 	}
 	return p.primary()
 }

@@ -137,6 +137,8 @@ func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *ty
 		}
 		c.fail(n.Pos(), "cannot slice %v", object)
 		return types.AnyType
+	case *ast.Spawn:
+		return c.spawn(n, s)
 	default:
 		return c.singleResult(expr.(*ast.Call), wanted, s) // the only kind left
 	}

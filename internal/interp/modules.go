@@ -41,10 +41,10 @@ func (in *Interpreter) importFile(spec *ast.Import, source *loader.Module) *Modu
 	}
 
 	// In stack traces, the import is what has started the execution.
-	in.calls = append(in.calls, call{pos: spec.Pos()})
+	in.current.calls = append(in.current.calls, call{pos: spec.Pos()})
 	s := in.newModuleScope()
 	in.executeModule(source, s)
-	in.calls = in.calls[:len(in.calls)-1]
+	in.current.calls = in.current.calls[:len(in.current.calls)-1]
 
 	module := &Module{exports: make(map[string]*variable)}
 	for _, name := range source.File.ExportedNames() {
@@ -88,5 +88,19 @@ func (in *Interpreter) newErrorsModule() *Module {
 		}
 		return []Value{stringValue(trace)}
 	})
+	return module
+}
+
+func (in *Interpreter) newTimeModule() *Module {
+	sleep := &Function{name: "sleep", typ: types.TimeFunctions["sleep"]}
+	sleep.native = func(pos token.Position, arguments []Value) []Value {
+		in.wakeAfter(arguments[0].asFloat())
+		in.suspend(pos)
+		return nil
+	}
+	module := &Module{exports: map[string]*variable{"sleep": {value: functionValue(sleep), typ: sleep.typ}}}
+	for name, seconds := range types.TimeUnits {
+		module.exports[name] = &variable{value: floatValue(seconds), typ: types.FloatType}
+	}
 	return module
 }

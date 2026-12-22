@@ -1,0 +1,4 @@
+fn f() { return later }   // expect runtime error: later is used before its declaration is executed
+var t = spawn f()
+t.wait()
+var later = 1

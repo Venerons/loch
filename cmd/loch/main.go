@@ -52,7 +52,7 @@ func main() {
 }
 
 // run executes "loch run" with the given arguments and returns the exit status:
-// 1 if the program ends with an exception, 2 if the program is not valid.
+// 1 if the program ends with an exception or a deadlock, 2 if the program is not valid.
 func run(arguments []string) int {
 	// The arguments after the file are for the program, which will be able to
 	// read them when the module std/os is available.
@@ -62,16 +62,42 @@ func run(arguments []string) int {
 		return 2
 	}
 	err := interp.New(os.Stdout).Run(program)
+	status := 0
+	for _, err := range separate(err) {
+		fmt.Fprintln(os.Stderr, err)
+		status = 2
+		var failure runtimeError
+		if errors.As(err, &failure) {
+			fmt.Fprint(os.Stderr, failure.StackTrace())
+			status = 1
+		}
+	}
+	return status
+}
+
+// runtimeError is an error that ends a program during its execution: an
+// *interp.Exception or an *interp.Deadlock.
+type runtimeError interface {
+	error
+	Description() string // without the position
+	StackTrace() string
+}
+
+// separate returns the errors joined by errors.Join, even in several steps, or
+// the only one. The list is empty if the error is nil.
+func separate(err error) []error {
 	if err == nil {
-		return 0
+		return nil
 	}
-	fmt.Fprintln(os.Stderr, err)
-	var thrown *interp.Exception
-	if errors.As(err, &thrown) {
-		fmt.Fprint(os.Stderr, thrown.StackTrace())
-		return 1
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return []error{err}
 	}
-	return 2
+	var list []error
+	for _, err := range joined.Unwrap() {
+		list = append(list, separate(err)...)
+	}
+	return list
 }
 
 // check executes "loch check" with the given arguments and returns the exit

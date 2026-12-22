@@ -15,7 +15,7 @@ import (
 type Value struct {
 	typ  *types.Type // nil for the value nil
 	bits uint64      // bool (0 or 1), int, float (IEEE 754 encoding), byte, enum
-	ref  any         // string, *Array, *Map, *Function, *Struct, *Error
+	ref  any         // string, *Array, *Map, *Function, *Struct, *Error, *Task
 }
 
 // Array is the object that array values refer to.
@@ -95,6 +95,7 @@ func (v Value) asMap() *Map           { return v.ref.(*Map) }
 func (v Value) asFunction() *Function { return v.ref.(*Function) }
 func (v Value) asError() *Error       { return v.ref.(*Error) }
 func (v Value) asStruct() *Struct     { return v.ref.(*Struct) }
+func (v Value) asTask() *Task         { return v.ref.(*Task) }
 
 // asInt returns the value of an int, byte or enum.
 func (v Value) asInt() int64 { return int64(v.bits) }

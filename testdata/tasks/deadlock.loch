@@ -1,0 +1,13 @@
+var tasks []?task = [nil]
+fn wait_for_itself() {
+  var t = tasks[0]
+  if t != nil { t.wait() }
+}
+var t = spawn wait_for_itself()
+tasks[0] = t
+defer println("not executed")
+try {
+  t.wait()       // expect runtime error: deadlock: no task can proceed
+} catch {
+  println("not caught")
+}

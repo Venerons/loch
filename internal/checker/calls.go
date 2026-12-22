@@ -97,6 +97,9 @@ func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) resu
 	object := c.expression(selector.Object, s)
 	if t := member(object, selector.Name); t != nil {
 		c.present(selector.Object, object, s)
+		if base(object).Kind == types.Task && selector.Name == "wait" && len(n.Arguments) > 1 {
+			c.fail(n.Pos(), "wait expects at most 1 arguments, not %d", len(n.Arguments))
+		}
 		return c.callType(n, memberName(object, selector.Name), t, nil, s)
 	}
 	// Uniform function call syntax: x.f(...) is f(x, ...).
@@ -230,6 +233,33 @@ func (c *Checker) arguments(n *ast.Call, receiver *argument, s *scope) []*types.
 		}
 	}
 	return list
+}
+
+// delayedCall checks the call that follows defer or spawn.
+func (c *Checker) delayedCall(pos token.Position, keyword string, n *ast.Call, s *scope) results {
+	r := c.call(n, s)
+	if n.Static != nil {
+		c.fail(pos, "%s requires a function call, not a conversion", keyword)
+		return unknownResults
+	}
+	return r
+}
+
+// spawn returns the type of a task.
+func (c *Checker) spawn(n *ast.Spawn, s *scope) *types.Type {
+	r := c.delayedCall(n.Pos(), "spawn", n.Call, s)
+	if r.unknown {
+		return types.AnyType
+	}
+	var list []*types.Type
+	for _, t := range r.types {
+		if t.Kind == types.Nil { // such as clone(nil)
+			t = types.AnyType
+		}
+		list = append(list, t)
+	}
+	n.Static = types.TaskOf(list...)
+	return n.Static
 }
 
 // conversion checks a call T(x).

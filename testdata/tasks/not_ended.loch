@@ -1,0 +1,6 @@
+// The program does not wait for its tasks.
+import "std/time"
+fn slow() { time.sleep(10); println("never") }
+spawn slow()
+time.sleep(0)
+println("end")   // expect: end

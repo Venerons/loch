@@ -74,6 +74,8 @@ func (f *formatter) value(v Value) {
 		if name := v.asFunction().name; name != "" {
 			f.WriteString(" " + name)
 		}
+	case types.Task:
+		f.WriteString("task")
 	case types.Struct:
 		f.WriteString(v.typ.Name)
 		f.nested(v, "{", "}", func() {

@@ -63,6 +63,9 @@ func (p *parser) namedType() *ast.NamedType {
 		p.commaSeparated(token.RightBracket, func() {
 			named.Arguments = append(named.Arguments, p.typ())
 		})
+		if named.Arguments == nil {
+			p.fail(named.Pos(), "the type %s is followed by empty brackets: an array type is written []%s", named.Name, named.Name)
+		}
 	}
 	return named
 }

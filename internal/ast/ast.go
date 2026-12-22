@@ -221,6 +221,15 @@ type (
 		Spread    bool // the last argument is followed by "..."
 	}
 
+	// Spawn is "spawn call".
+	Spawn struct {
+		At
+		Call *Call
+		// Static is the type of the task. It is nil if the function is dynamic,
+		// so that its results are only known at run time.
+		Static *types.Type
+	}
+
 	// Range is low..high, or low..<high if HalfOpen. It is not a value: it only
 	// appears in "for ... in" statements and in the cases of a switch.
 	Range struct {
@@ -260,6 +269,7 @@ func (*Selector) expr()      {}
 func (*Index) expr()         {}
 func (*Slice) expr()         {}
 func (*Call) expr()          {}
+func (*Spawn) expr()         {}
 func (*Range) expr()         {}
 
 // Stmt is a statement or a declaration.
@@ -313,7 +323,7 @@ type (
 	}
 
 	// ExprStmt is an expression used as a statement. It is always a function
-	// call, except in the interactive session.
+	// call, possibly preceded by spawn, except in the interactive session.
 	ExprStmt struct {
 		At
 		Expr Expr

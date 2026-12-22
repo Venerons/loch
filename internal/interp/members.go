@@ -50,6 +50,8 @@ func (in *Interpreter) findMember(pos token.Position, x Value, name string) (val
 			value, found = x.asMap().get(stringValue(name))
 		}
 		return value, found
+	case types.Task:
+		return in.taskMember(x, name)
 	case types.Error:
 		if name == "message" {
 			message := func(token.Position, []Value) []Value {
@@ -203,7 +205,7 @@ func checkInteger(pos token.Position, v Value, what string) int64 {
 // checkKey verifies that a value can be the key of a map, and returns it.
 func checkKey(pos token.Position, key Value) Value {
 	switch key.kind() {
-	case types.Nil, types.Array, types.Map, types.Function:
+	case types.Nil, types.Array, types.Map, types.Function, types.Task:
 		throw(pos, types.TypeError, "%s cannot be the key of a map", key.typeName())
 	case types.Float:
 		if f := key.asFloat(); f != f { // only NaN is different from itself

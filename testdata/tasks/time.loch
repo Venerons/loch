@@ -1,0 +1,25 @@
+import . "std/time"
+
+println(millisecond, second, minute, hour)     // expect: 0.001 1 60 3600
+
+// The order depends on the durations.
+fn after(duration float, name string) {
+  sleep(duration)
+  println(name)
+}
+var tasks = [
+  spawn after(0.03, "third"),
+  spawn after(0.01, "first"),
+  spawn after(20 * millisecond, "second"),
+]
+for t in tasks { t.wait() }
+// expect: first
+// expect: second
+// expect: third
+
+// A task that only lets the others run does not delay those that sleep.
+var done = false
+spawn fn () { sleep(0.01); done = true }()
+for !done { sleep(0) }
+println("done")                                // expect: done
+sleep(-1)

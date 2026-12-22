@@ -11,6 +11,8 @@ func newUniverse() *scope {
 		"false": {kind: constantSymbol, typ: types.BoolType},
 
 		"object": {kind: typeSymbol, typ: types.ObjectType},
+		// Without type arguments, it is a task that has no result.
+		"task": {kind: typeSymbol, typ: types.TaskOf()},
 	}
 	for _, t := range []*types.Type{
 		types.AnyType, types.BoolType, types.IntType, types.FloatType, types.ByteType,
@@ -30,7 +32,10 @@ func newUniverse() *scope {
 }
 
 // standardModules contains the modules of the standard library.
-var standardModules = map[string]*module{"std/errors": newErrorsModule()}
+var standardModules = map[string]*module{
+	"std/errors": newErrorsModule(),
+	"std/time":   newTimeModule(),
+}
 
 func newErrorsModule() *module {
 	exports := make(map[string]*symbol)
@@ -39,6 +44,17 @@ func newErrorsModule() *module {
 	}
 	for name, t := range types.ErrorFunctions {
 		exports[name] = &symbol{kind: constantSymbol, typ: t}
+	}
+	return &module{exports: exports}
+}
+
+func newTimeModule() *module {
+	exports := make(map[string]*symbol)
+	for name, t := range types.TimeFunctions {
+		exports[name] = &symbol{kind: constantSymbol, typ: t}
+	}
+	for name := range types.TimeUnits {
+		exports[name] = &symbol{kind: constantSymbol, typ: types.FloatType}
 	}
 	return &module{exports: exports}
 }

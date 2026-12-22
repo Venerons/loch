@@ -30,6 +30,14 @@ func TestInteract(t *testing.T) {
 		{"rejected entry", "type A int\nfn (a A) m() { }; var x = 1 + \"a\"\nx\nA(1).m()\n",
 			"> > check error: cannot add int and string\n> check error: undefined: x\n" +
 				"> check error: A has no member m\n> \n"},
+		// Tasks proceed while an entry waits, and an error in one of them does not
+		// end the session.
+		{"tasks", "import \"std/time\"\nfn f(n) { println(\"task\"); return 1 / n }\nspawn f(0)\n1\ntime.sleep(0)\nvar t = spawn f(0)\nvar u = spawn f(1)\nu.wait()\n",
+			"> > > > 1\n> task\nDivisionError: division by zero\n  at f (input:1:37)\n  spawned at input:1:8\n" +
+				"> > > task\ntask\n1\n> \nDivisionError: division by zero\n  at f (input:1:37)\n  spawned at input:1:16\n"},
+		{"deadlock", "var ts = [nil]\nfn f() { return ts[0].wait() }\nts[0] = spawn f()\nts[0].wait()\n1\n",
+			"> > > > deadlock: no task can proceed\nthe main program is blocked:\n  at input:1:11\n" +
+				"a task is blocked:\n  at f (input:1:27)\n  spawned at input:1:16\n> 1\n> \n"},
 		{"rejected import", "import \"./wrong\"\nimport \"./wrong\"\n",
 			"> check error: undefined: x\n> check error: undefined: x\n> \n"},
 		{"types of the session", "type A struct { x int }\nfn (a A) double() int { return a.x * 2 }\nvar a = A{x: 2}\na.double()\na.y\n",

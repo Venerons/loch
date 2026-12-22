@@ -62,6 +62,13 @@ f()`, `  at throw_it (test.loch:2:27)
   at f (test.loch:5:4)
   at test.loch:7:2
 `},
+		// The trace of a task ends where the task was started.
+		{"task", `fn f(x) { return x.y }
+var t = spawn f(nil)
+fn g() { t.wait() }
+g()`, `  at f (test.loch:1:20)
+  spawned at test.loch:2:16
+`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -96,6 +103,38 @@ func TestStackTraceOfImportedModule(t *testing.T) {
   at ../../testdata/modules/lib/uses_fails.loch:2:8
 `
 	if got := runProgram(t, program).StackTrace(); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestDeadlock(t *testing.T) {
+	tree, err := parser.Parse("test.loch", `var ts = [nil]
+fn f() { ts[0].wait() }
+ts[0] = spawn f()
+fn g() { ts[0].wait(); }
+g()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := &loader.Module{File: tree}
+	if mistakes := checker.New().Check(program); len(mistakes) > 0 {
+		t.Fatal(mistakes)
+	}
+	var deadlock *Deadlock
+	if err := New(&strings.Builder{}).Run(program); !errors.As(err, &deadlock) {
+		t.Fatalf("got error %v, want a deadlock", err)
+	}
+	if want := "test.loch:4:20: deadlock: no task can proceed"; deadlock.Error() != want {
+		t.Errorf("got %q, want %q", deadlock.Error(), want)
+	}
+	want := `the main program is blocked:
+  at g (test.loch:4:20)
+  at test.loch:5:2
+a task is blocked:
+  at f (test.loch:2:20)
+  spawned at test.loch:3:16
+`
+	if got := deadlock.StackTrace(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

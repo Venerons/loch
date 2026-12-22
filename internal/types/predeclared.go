@@ -46,3 +46,16 @@ var ErrorFunctions = map[string]*Type{
 	"cause": FunctionOf([]*Type{ErrorType}, OptionalOf(ErrorType)),
 	"stack": FunctionOf([]*Type{ErrorType}, StringType),
 }
+
+// TimeFunctions contains the types of the functions of std/time.
+var TimeFunctions = map[string]*Type{
+	"sleep": FunctionOf([]*Type{FloatType}),
+}
+
+// TimeUnits contains the units of std/time, in seconds. They have type float.
+var TimeUnits = map[string]float64{
+	"millisecond": 0.001,
+	"second":      1,
+	"minute":      60,
+	"hour":        3600,
+}

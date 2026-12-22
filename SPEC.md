@@ -602,7 +602,7 @@ tostring(c)          // "Green"
 
 ## Task types
 
-A task is a function call that runs concurrently with the rest of the program. Tasks are created by [`spawn`](#spawn-expressions), and their types are written with the predeclared generic type `task`: `task[T]` is a task whose function returns a value of type `T`, `task[T, U]` one whose function returns two results, and so on. `task`, without type arguments, is a task whose function returns no result.
+A task is a function call that runs concurrently with the rest of the program. Tasks are created by [`spawn`](#spawn-expressions), and their types are written with the predeclared generic type `task`: `task[T]` is a task whose function returns a value of type `T`, `task[T, U]` one whose function returns two results, and so on. `task`, without type arguments, is a task whose function returns no result. Like that of an array, the type of a task is fixed when it is created: a `task[any]` is not a `task[int]`, whatever its result is.
 
 The operations on tasks are described in [Concurrency](#tasks).
 
@@ -1296,7 +1296,7 @@ counts[word] = (counts[word] ?? 0) + 1
 SpawnExpr = "spawn" PrimaryExpr .
 ```
 
-The operand must be a function or method call. The function and its arguments are evaluated immediately, in the current task; only the call itself is executed in the new one. The operand extends as far as possible: `spawn f().g()` runs the call to `g` in the new task. To call a method of the task itself, use parentheses, as in `(spawn f()).wait()`, or a variable.
+The operand must be a function or method call. The function and its arguments are evaluated immediately, in the current task; only the call itself is executed in the new one. It does not begin immediately, but when the current task reaches a [scheduling point](#cooperative-scheduling). If the function has static type `any`, so does the task. The operand extends as far as possible: `spawn f().g()` runs the call to `g` in the new task. To call a method of the task itself, use parentheses, as in `(spawn f()).wait()`, or a variable.
 
 ## Conversions
 
@@ -1669,7 +1669,7 @@ show(user.wait(), posts.wait())          // the two requests run concurrently
 Method | Description
 --- | ---
 `t.wait()` | Waits until the task ends, and returns the results of its function, if any.
-`t.wait(timeout float)` | Like `wait()`, but throws a `TimeoutError` if the task has not ended within the given [duration](#durations), in seconds. The task is not interrupted, and can be waited for again.
+`t.wait(timeout float)` | Like `wait()`, but throws a `TimeoutError` if the task has not ended within the given [duration](#durations), in seconds. The task is not interrupted, and can be waited for again. If the duration is zero or negative, the other tasks can still run once before the time expires.
 
 `wait` can be called several times, also by different tasks: if the task has already ended, it returns the same results immediately. Any function can be started with `spawn`, and any function can call `wait`.
 
@@ -1687,7 +1687,7 @@ Tasks are cheap: a program can run thousands of them.
 
 If the function executed by a task throws an exception and does not catch it, the task ends. What happens next depends on how the task was started:
 
-- if `spawn` was used as a statement, nobody can wait for the task: the program terminates with an error message and a stack trace;
+- if `spawn` was used as a statement, nobody can wait for the task: the program terminates with an error message and a stack trace. Not even the main program can catch the exception, and its deferred calls are not executed;
 - otherwise, the exception is kept in the task, and every call to `wait` throws it again, with its original stack trace. If `wait` has never thrown it when the program ends, it is reported on standard error, and the exit status is `1`.
 
 ```
@@ -1703,10 +1703,12 @@ try {
 
 Only one task executes Loch code at any given time. A task runs without interruption until it reaches a *scheduling point*, where it waits and another task may run. The scheduling points are:
 
-- waiting for a task with `wait`;
+- waiting for a task with `wait`, if it has not ended yet;
 - sending to or receiving from a channel, and `select`;
 - blocking operations of the standard library, such as reading from a file or a network connection, or `time.sleep`;
 - the end of the task.
+
+The tasks that can proceed take turns, in the order in which they became able to do so: a new task when it was created, a task that was waiting when its wait ended. The order of execution is therefore predictable, except for what depends on time and I/O.
 
 As a consequence, the code between two scheduling points is executed atomically, and tasks cannot interfere with each other in the middle of it: there are no data races. A task that computes for a long time without reaching a scheduling point delays all the others; it can let them run by calling `time.sleep(0)`.
 
@@ -1847,7 +1849,7 @@ switch status {
 
 ## Interactive session
 
-Started without arguments, `loch` reads declarations and statements from the terminal, and checks and executes each of them as soon as it is complete, in a single module that persists for the whole session. When an entry is an expression, its value is printed, with strings in quotes. Uncaught exceptions are reported, and the session continues. If an entry is not complete, for instance because a brace has not been closed, it continues in the next line. Unlike in a file, a name that has already been declared can be declared again: the new declaration replaces the previous one.
+Started without arguments, `loch` reads declarations and statements from the terminal, and checks and executes each of them as soon as it is complete, in a single module that persists for the whole session. When an entry is an expression, its value is printed, with strings in quotes. Uncaught exceptions are reported, and the session continues. If an entry is not complete, for instance because a brace has not been closed, it continues in the next line. Unlike in a file, a name that has already been declared can be declared again: the new declaration replaces the previous one. Tasks that have not ended continue when a later entry reaches a scheduling point; an uncaught exception in a task, or a deadlock, ends the current entry and not the session.
 
 ```
 > var xs = [1, 2, 3]
@@ -1861,7 +1863,7 @@ check error: cannot use "four" (string) as int
 
 This section is not normative. It describes the reference implementation.
 
-The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, and cooperative scheduling is implemented with a global lock that a task holds while it executes Loch code and releases at each scheduling point.
+The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. If the queue is empty and no task is waiting for something external, there is a deadlock.
 
 # Appendix A: an example program
 

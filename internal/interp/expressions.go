@@ -73,6 +73,8 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 	case *ast.Slice:
 		object := in.evaluate(n.Object, s)
 		return getSlice(n.Pos(), object, in.optional(n.Low, s), in.optional(n.High, s))
+	case *ast.Spawn:
+		return in.spawn(n, false, s)
 	default:
 		n = expr.(*ast.Call) // the only kind of expression left
 		return in.evaluateExactly(1, n.Pos(), []ast.Expr{n}, s)[0]
@@ -293,14 +295,14 @@ func checkArguments(pos token.Position, function *Function, arguments []Value) {
 
 // callLoch calls a function written in Loch.
 func (in *Interpreter) callLoch(pos token.Position, function *Function, arguments []Value) []Value {
-	if len(in.calls) == maxCallDepth {
+	if len(in.current.calls) == maxCallDepth {
 		throw(pos, types.StackOverflowError, "too many nested function calls")
 	}
 	name := function.name
 	if name == "" {
 		name = "fn"
 	}
-	in.calls = append(in.calls, call{name: name, pos: pos, results: function.typ.Results})
+	in.current.calls = append(in.current.calls, call{name: name, pos: pos, results: function.typ.Results})
 
 	// The parent of the new scope is the one where the function was created,
 	// not the one of the caller: the body sees the variables that surround it
@@ -322,7 +324,7 @@ func (in *Interpreter) callLoch(pos token.Position, function *Function, argument
 	result := in.executeBlock(function.literal.Body, s)
 
 	// If the body throws an exception this line is not reached: see attempt.
-	in.calls = in.calls[:len(in.calls)-1]
+	in.current.calls = in.current.calls[:len(in.current.calls)-1]
 
 	// A function without result types that returns a value somewhere always
 	// has one result, which is nil if no value is given.

@@ -97,8 +97,8 @@ func MissingMethod(t, interfaceType *Type) string {
 	return ""
 }
 
-// BuiltinMember returns the type of a member that all the strings, arrays or
-// maps have, or nil if there is none with the given name.
+// BuiltinMember returns the type of a member that all the strings, arrays,
+// maps or tasks have, or nil if there is none with the given name.
 func (t *Type) BuiltinMember(name string) *Type {
 	if member, ok := t.builtin[name]; ok {
 		return member
@@ -152,6 +152,12 @@ func (t *Type) newBuiltinMember(name string) *Type {
 			return FunctionOf(nil, ArrayOf(t.Element))
 		case "clear":
 			return FunctionOf(nil)
+		}
+	case Task:
+		if name == "wait" {
+			// There can be at most one argument, the timeout, but a function
+			// type cannot say it: whoever calls the method must verify it.
+			return VariadicOf([]*Type{FloatType}, t.Results...)
 		}
 	}
 	return nil

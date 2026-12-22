@@ -29,7 +29,7 @@ internal/lexer/    source text -> tokens (including semicolon insertion and stri
 internal/ast/      syntax tree
 internal/parser/   tokens -> syntax tree
 internal/loader/   reads all the modules of a program before its execution
-internal/interp/   tree-walking interpreter, run-time values and std/errors
+internal/interp/   tree-walking interpreter, run-time values, tasks, std/errors and std/time
 internal/types/    static types and the relations between them (assignability, conversions, members)
 internal/checker/  static checker: verifies all the modules of a program before its execution
 internal/stdlib/   standard library modules (std/os, std/strings, std/json, ...)
@@ -48,11 +48,11 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 2. **Errors and tools**: `throw`, `try`/`catch`, `defer`, run-time errors with stack traces, `std/errors`, built-in functions, REPL.
 3. **Data types**: structs and methods, interfaces, enums, type assertions and switches, uniform function call syntax, imports of files and exports, conversions.
 4. **Checker**: static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
-5. **Concurrency**: tasks (`spawn`, `wait`) with cooperative scheduling (global lock), channels, `select`, `std/sync`, `std/time`.
+5. **Concurrency**: tasks (`spawn`, `wait`) with cooperative scheduling, channels, `select`, `std/sync`, `std/time`.
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1, 2, 3 and 4 completed; stage 5 is next. Update this line as stages are completed.
+**Current status:** stages 1, 2, 3 and 4 completed; stage 5 in progress (done: tasks, scheduling, deadlocks and `std/time`; to do: channels, `select` and `std/sync`). Update this line as stages are completed.
 
 ## Key design decisions
 

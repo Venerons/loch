@@ -377,7 +377,11 @@ func (p *parser) simpleStatement() ast.Stmt {
 		return update
 	}
 
-	_, isCall := left[0].(*ast.Call)
+	isCall := false
+	switch left[0].(type) {
+	case *ast.Call, *ast.Spawn:
+		isCall = true
+	}
 	if !isCall && !p.interactive || len(left) > 1 {
 		// If the expression is followed by something unexpected, that is
 		// probably the real mistake.
@@ -743,10 +747,14 @@ func (p *parser) tryStatement() ast.Stmt {
 func (p *parser) deferStatement() ast.Stmt {
 	at := p.here()
 	p.expect(token.Defer)
-	expr := p.expression()
+	return &ast.Defer{At: at, Call: p.callAfter("defer", p.expression())}
+}
+
+// callAfter verifies that the expression that follows a keyword is a call.
+func (p *parser) callAfter(keyword string, expr ast.Expr) *ast.Call {
 	call, ok := expr.(*ast.Call)
 	if !ok {
-		p.fail(expr.Pos(), "defer must be followed by a function call")
+		p.fail(expr.Pos(), "%s must be followed by a function call", keyword)
 	}
-	return &ast.Defer{At: at, Call: call}
+	return call
 }

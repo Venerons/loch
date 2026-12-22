@@ -26,6 +26,7 @@ const (
 // This is often called a REPL: read, evaluate, print, loop.
 func interact(input io.Reader, output io.Writer) {
 	s := session{loader.New(), checker.New(), interp.New(output)}
+	defer func() { reportEntryErrors(output, s.interpreter.Close()) }()
 	reader := bufio.NewReader(input)
 	entry := ""
 	for {
@@ -50,9 +51,7 @@ func interact(input io.Reader, output io.Writer) {
 		if atEnd {
 			fmt.Fprintln(output) // leave the line of the prompt
 		}
-		if err != nil {
-			reportEntryError(output, err)
-		}
+		reportEntryErrors(output, err)
 		if atEnd {
 			return
 		}
@@ -83,23 +82,19 @@ func (s *session) execute(tree *ast.File) error {
 	return s.interpreter.RunEntry(entry)
 }
 
-// reportEntryError describes an error without its position, which is not useful
-// when the entry is just above.
-func reportEntryError(output io.Writer, err error) {
-	if list, ok := err.(interface{ Unwrap() []error }); ok { // see errors.Join
-		for _, err := range list.Unwrap() {
-			reportEntryError(output, err)
+// reportEntryErrors describes one or more errors without their position, which is
+// not useful when the entry is just above.
+func reportEntryErrors(output io.Writer, err error) {
+	for _, err := range separate(err) {
+		var failure runtimeError
+		var mistake *token.Error
+		switch {
+		case errors.As(err, &failure):
+			fmt.Fprintf(output, "%s\n%s", failure.Description(), failure.StackTrace())
+		case errors.As(err, &mistake):
+			fmt.Fprintf(output, "check error: %s\n", mistake.Message)
+		default:
+			fmt.Fprintln(output, err)
 		}
-		return
-	}
-	var thrown *interp.Exception
-	var mistake *token.Error
-	switch {
-	case errors.As(err, &thrown):
-		fmt.Fprintf(output, "%s\n%s", thrown.Description(), thrown.StackTrace())
-	case errors.As(err, &mistake):
-		fmt.Fprintf(output, "check error: %s\n", mistake.Message)
-	default:
-		fmt.Fprintln(output, err)
 	}
 }

@@ -1,0 +1,22 @@
+import "std/time"
+
+fn name() string { return "a" }
+fn nothing() { }
+spawn int("1")                      // expect check error: spawn requires a function call, not a conversion
+var t task[int] = spawn name()      // expect check error: cannot use task[string] as task[int]
+var u = spawn name()
+var n int = u.wait()                // expect check error: cannot use string as int
+u.wait("a")                         // expect check error: cannot use "a" (string) as float
+u.wait(1, 2)                        // expect check error: wait expects at most 1 arguments, not 2
+u.stop()                            // expect check error: task[string] has no member stop
+var v = (spawn nothing()).wait()    // expect check error: the function does not return a value
+spawn name(1)                       // expect check error: name expects 0 arguments, not 1
+var m map[task]int = {}             // expect check error: task cannot be the type of the keys of a map
+_ = u == t                          // expect check error: cannot compare task[string] and task[int]
+time.second = 2                     // expect check error: cannot
+time.sleep("1")                     // expect check error: cannot use "1" (string) as float
+_ = task                            // expect check error: task is a type, not a value
+
+// The name can be used for something else.
+var task = 1
+_ = task + 1
