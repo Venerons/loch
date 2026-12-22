@@ -1,6 +1,7 @@
 package lexer
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -113,4 +114,27 @@ func TestErrors(t *testing.T) {
 			t.Errorf("%q: got error %q, want %q", test.source, err, test.want)
 		}
 	}
+}
+
+// TestScan verifies that the offsets of tokens and comments delimit their text
+// in the source.
+func TestScan(t *testing.T) {
+	source := "x = \"a${ `b` }\\n\" // c\n/* d\n/* e */ */ 0x1F"
+	tokens, comments, err := Scan("test.loch", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(list []token.Token, want []string) {
+		t.Helper()
+		var got []string
+		for _, item := range list {
+			got = append(got, source[item.Start:item.End])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	// The empty texts are those of the automatic semicolons and of the end.
+	check(tokens, []string{"x", "=", "\"a${", "`b`", "}\\n\"", "", "0x1F", "", ""})
+	check(comments, []string{"// c", "/* d\n/* e */ */"})
 }

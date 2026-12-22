@@ -2015,7 +2015,7 @@ Command | Description
 --- | ---
 `loch run file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
 `loch check file.loch` | Checks a program without running it.
-`loch fmt file.loch…` | Rewrites source files in the [canonical format](#formatting).
+`loch fmt [--check] file.loch…` | Rewrites source files in the [canonical format](#formatting).
 `loch version` | Prints the version of Loch, such as `loch v0.1.0`.
 `loch` | Starts an interactive session (REPL).
 
@@ -2035,10 +2035,14 @@ The exit status of `loch run` is:
 
 ## Formatting
 
-White space at the beginning of a line has no meaning in Loch, so programs may be indented in any way. The canonical format, produced by `loch fmt` and used in this document, follows these rules:
+White space at the beginning of a line has no meaning in Loch, so programs may be indented in any way. The canonical format, produced by `loch fmt` and used in this document, is only a matter of white space. The author decides where lines end, and `loch fmt` never splits or joins them. For the rest, there is only one format, with no options to change it.
+
+Indentation:
 
 - each level of indentation is two spaces;
-- the content of every pair of braces is indented by one level, including the `case` and `default` clauses of `switch` and `select` statements; the statements of a clause, when they are on separate lines, are indented by one more level.
+- the content of every pair of brackets is indented by one level, including the `case` and `default` clauses of `switch` and `select` statements; the statements of a clause, when they are on separate lines, are indented by one more level;
+- several brackets opened on the same line indent their content only once;
+- a line that continues the statement, or the element of a list, of the previous line is indented by one more level, but the block of a statement is always indented as if its header were on a single line.
 
 ```
 switch status {
@@ -2049,7 +2053,37 @@ switch status {
 }
 ```
 
-`loch fmt` has no options: there is only one canonical format. It never changes the content of string literals; in particular, the lines of a raw string literal are left as they are, because their white space is part of the value.
+Spaces inside a line:
+
+- there is one space on both sides of binary operators, `=` and `:=`, and one after commas, colons and semicolons, but none around the `:` of a slice or the operators `..` and `..<`;
+- there is no space between a unary operator and its operand, or inside parentheses and square brackets;
+- one-line blocks and type bodies have a space inside the braces, as in `{ return x }`, `struct { x int }` and `{ }`; map and struct literals do not, as in `{a: 1}`, `Point{x: 1}` and `{}`;
+- the parameters of a function literal and the receiver of a method are separated from `fn`, as in `fn (x) { … }`, while those of a function type are not, as in `fn(int) string`;
+- the names and types of fields, and the statements of one-line clauses, are not aligned in columns.
+
+Lines:
+
+- there is never more than one empty line in a row, and none at the beginning or at the end of the file, of the content of brackets, and of the statements of a clause;
+- semicolons that have no effect, such as those at the end of a line, are removed.
+
+Comments:
+
+- the comments at the end of consecutive lines are aligned, one space after the longest of those lines;
+- a comment on its own line is indented like the code that follows it, or like the content of the brackets if there is nothing else before the closing one. Before a `case` or `default` clause, it is aligned with the clause, unless it was indented more than the clause: then it belongs to the statements of the previous one;
+- a comment on its own line that was aligned with the one at the end of the previous line continues it, and remains aligned with it.
+
+```
+fn area(w int, h int) int {
+  var a = w * h // in square meters,
+                // like the other areas
+  // Nothing else to do.
+  return a
+}
+```
+
+`loch fmt` never changes the text of comments, except for the spaces at their end, and that of literals. In particular, the lines of a raw string literal are left as they are, because their white space is part of the value.
+
+`loch fmt` rewrites the files that are not in the canonical format and prints their names. With the option `--check` it only prints the names, without changing the files. It does not check types, but a file that contains a syntax error is reported and left as it is, while the others are formatted. The exit status is `2` if there were errors; otherwise it is `1` if `--check` found files to format, and `0` in all the other cases.
 
 ## Interactive session
 

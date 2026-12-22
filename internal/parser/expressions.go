@@ -149,6 +149,7 @@ func isTypeName(expr ast.Expr) bool {
 
 func (p *parser) structLiteral(typeName ast.Expr) ast.Expr {
 	literal := &ast.StructLit{At: ast.At{Position: typeName.Pos()}, Type: typeName}
+	p.mark(Literal)
 	p.expect(token.LeftBrace)
 	p.commaSeparated(token.RightBrace, func() {
 		name := p.memberName()
@@ -316,6 +317,7 @@ func (p *parser) operand() ast.Expr {
 		if p.inHeader {
 			p.fail(t.Pos, "expected an expression, found { (here, map and struct literals must be in parentheses)")
 		}
+		p.mark(Literal)
 		p.advance()
 		literal := &ast.MapLit{At: at}
 		p.commaSeparated(token.RightBrace, func() {
@@ -323,8 +325,9 @@ func (p *parser) operand() ast.Expr {
 		})
 		return literal
 	case token.Fn:
+		p.mark(Function)
 		p.advance()
-		return p.functionRest(at)
+		return p.functionRest(at, true)
 	default:
 		p.fail(t.Pos, "expected an expression, found %v", t)
 		return nil
@@ -374,9 +377,13 @@ func (p *parser) mapEntry() ast.MapEntry {
 	return ast.MapEntry{Key: key, Value: p.expression()}
 }
 
-// functionRest parses the signature and the body of a function.
-func (p *parser) functionRest(at ast.At) *ast.FunctionLit {
+// functionRest parses the signature and the body of a function, which is a
+// literal or a declaration.
+func (p *parser) functionRest(at ast.At, isLiteral bool) *ast.FunctionLit {
 	function := &ast.FunctionLit{At: at, Signature: p.signature(true)}
+	if isLiteral {
+		p.mark(LiteralBody)
+	}
 
 	enclosing := p.function
 	p.function = &functionContext{}

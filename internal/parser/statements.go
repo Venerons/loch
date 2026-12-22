@@ -224,6 +224,7 @@ func (p *parser) varSpec() *ast.VarDecl {
 		decl.Names = append(decl.Names, p.identifier())
 	}
 	if p.atType() {
+		p.mark(Annotation)
 		decl.Type = p.typ()
 	}
 	if p.accept(token.Assign) {
@@ -259,7 +260,7 @@ func (p *parser) functionDeclaration() ast.Stmt {
 	if p.at(token.LeftBracket) {
 		declaration.TypeParameters = p.typeParameters()
 	}
-	declaration.Function = p.functionRest(at)
+	declaration.Function = p.functionRest(at, false)
 	return declaration
 }
 
@@ -299,6 +300,7 @@ func (p *parser) afterClosing(start int, opening, closing token.Kind) int {
 }
 
 func (p *parser) methodDeclaration() ast.Stmt {
+	p.mark(Function)
 	start := p.expect(token.Fn).Pos
 	if p.blockDepth > 0 {
 		p.fail(start, "methods can only be declared at the top level of a module")
@@ -313,7 +315,7 @@ func (p *parser) methodDeclaration() ast.Stmt {
 	if p.at(token.LeftBracket) {
 		p.fail(p.current().Pos, "a method cannot have type parameters: use a function, which can also be called as x.%s(...)", name)
 	}
-	method := &ast.MethodDecl{At: at, Receiver: receiver, Name: name, Function: p.functionRest(at)}
+	method := &ast.MethodDecl{At: at, Receiver: receiver, Name: name, Function: p.functionRest(at, false)}
 	for _, parameter := range method.Function.Signature.Parameters {
 		if parameter.Name == receiver.Name && receiver.Name != "_" {
 			p.fail(parameter.Pos(), "the parameter %s has the same name as the receiver", parameter.Name)
@@ -335,6 +337,7 @@ func (p *parser) typeDeclaration() ast.Stmt {
 	} else if p.at(token.Assign) {
 		p.fail(p.current().Pos, "type creates a new type: to give another name to a type, use alias %s = ...", decl.Name)
 	}
+	p.mark(Annotation)
 	decl.Type = p.typ()
 	return decl
 }
@@ -821,6 +824,7 @@ func (p *parser) tryStatement() ast.Stmt {
 		if p.at(token.Ident) {
 			clause.Name = p.advance().Text
 			if !p.at(token.LeftBrace) {
+				p.mark(Annotation)
 				clause.Type = p.typ()
 			}
 		}

@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 
 	"github.com/venerons/loch/internal/checker"
+	"github.com/venerons/loch/internal/format"
 	"github.com/venerons/loch/internal/interp"
 	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/token"
@@ -23,7 +24,7 @@ Usage:
 	loch                                 start an interactive session
 	loch run [--strict] FILE [ARGS...]   check and run a program
 	loch check [--strict] FILE           check a program without running it
-	loch fmt FILE...                     format source files
+	loch fmt [--check] FILE...           format source files, or only list those to format
 	loch version                         show the version of Loch
 	loch help                            show this help
 `
@@ -40,7 +41,7 @@ func main() {
 	case "check":
 		os.Exit(check(os.Args[2:]))
 	case "fmt":
-		fail("fmt: not implemented yet")
+		os.Exit(formatFiles(os.Args[2:]))
 	case "version", "--version":
 		fmt.Println("loch " + version())
 	case "help", "-h", "--help":
@@ -111,6 +112,52 @@ func check(arguments []string) int {
 		return 2
 	}
 	return 0
+}
+
+// formatFiles executes "loch fmt" with the given arguments and returns the exit
+// status: 2 if some file cannot be read, formatted or written, otherwise 1 if
+// there are files to format and the option --check prevents it.
+func formatFiles(arguments []string) int {
+	flags := flag.NewFlagSet("loch fmt", flag.ExitOnError)
+	onlyCheck := flags.Bool("check", false, "list the files to format, without changing them")
+	flags.Parse(arguments)
+	if flags.NArg() == 0 {
+		fail("fmt: no file given")
+	}
+
+	status := 0
+	for _, file := range flags.Args() {
+		changed, err := formatFile(file, !*onlyCheck)
+		switch {
+		case err != nil:
+			fmt.Fprintln(os.Stderr, err)
+			status = 2
+		case changed:
+			fmt.Println(file)
+			if *onlyCheck {
+				status = max(status, 1)
+			}
+		}
+	}
+	return status
+}
+
+// formatFile formats a file, and rewrites it if write is true. It reports
+// whether the file was not already in the canonical format.
+func formatFile(file string, write bool) (changed bool, err error) {
+	source, err := os.ReadFile(file)
+	if err != nil {
+		return false, err
+	}
+	formatted, err := format.Source(file, string(source))
+	if err != nil || formatted == string(source) {
+		return false, err
+	}
+	if write {
+		// The permissions are not used, since the file exists.
+		err = os.WriteFile(file, []byte(formatted), 0o644)
+	}
+	return true, err
 }
 
 // parseFlags interprets the options of a command that requires a file, and

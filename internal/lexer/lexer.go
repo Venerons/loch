@@ -20,7 +20,10 @@ type lexer struct {
 	source string
 	offset int            // byte offset of the next character
 	pos    token.Position // position of the next character
-	tokens []token.Token
+	start  int            // byte offset of the token being read
+
+	tokens   []token.Token
+	comments []token.Token
 
 	// interpolations describes the "${" that are currently open, from the
 	// outermost to the innermost. For each of them it counts the braces opened
@@ -32,7 +35,14 @@ type lexer struct {
 
 // Tokenize returns the tokens of a source file. The last one is always
 // token.EOF. It stops at the first error, which is a *token.Error.
-func Tokenize(file, source string) (tokens []token.Token, err error) {
+func Tokenize(file, source string) ([]token.Token, error) {
+	tokens, _, err := Scan(file, source)
+	return tokens, err
+}
+
+// Scan is like Tokenize, but it also returns the comments, which only matter to
+// the tools that work on the source code.
+func Scan(file, source string) (tokens, comments []token.Token, err error) {
 	l := &lexer{
 		source: strings.TrimPrefix(source, "\uFEFF"), // byte order mark
 		pos:    token.Position{File: file, Line: 1, Column: 1},
@@ -46,14 +56,14 @@ func Tokenize(file, source string) (tokens []token.Token, err error) {
 			if !ok {
 				panic(r) // a bug in the lexer
 			}
-			tokens, err = nil, lexError
+			tokens, comments, err = nil, nil, lexError
 		}
 	}()
 
 	for {
 		l.next()
 		if l.tokens[len(l.tokens)-1].Kind == token.EOF {
-			return l.tokens, nil
+			return l.tokens, l.comments, nil
 		}
 	}
 }
@@ -109,7 +119,14 @@ func (l *lexer) skip(n int) {
 }
 
 func (l *lexer) emit(kind token.Kind, text string, pos token.Position) {
-	l.tokens = append(l.tokens, token.Token{Kind: kind, Text: text, Pos: pos})
+	l.tokens = append(l.tokens, token.Token{Kind: kind, Text: text, Pos: pos, Start: l.start, End: l.offset})
+}
+
+// addComment records the comment that has just been read.
+func (l *lexer) addComment(pos token.Position, start int) {
+	l.comments = append(l.comments, token.Token{
+		Kind: token.Comment, Text: l.source[start:l.offset], Pos: pos, Start: start, End: l.offset,
+	})
 }
 
 // next reads the next token and appends it to l.tokens.
@@ -119,6 +136,7 @@ func (l *lexer) next() {
 	}
 
 	start := l.pos
+	l.start = l.offset
 	r := l.peek()
 	switch {
 	case r == eof:
@@ -145,7 +163,7 @@ func (l *lexer) next() {
 // and returns true.
 func (l *lexer) skipSpace() bool {
 	for {
-		start := l.pos
+		start, offset := l.pos, l.offset
 		endOfLine := false
 		switch {
 		case l.peek() == ' ', l.peek() == '\t', l.peek() == '\r':
@@ -162,8 +180,10 @@ func (l *lexer) skipSpace() bool {
 			for l.peek() != '\n' && l.peek() != eof {
 				l.advance()
 			}
+			l.addComment(start, offset)
 		case l.hasPrefix("/*"):
 			l.generalComment()
+			l.addComment(start, offset)
 			// A comment that spans several lines counts as a newline.
 			endOfLine = l.pos.Line > start.Line
 		default:
@@ -174,6 +194,7 @@ func (l *lexer) skipSpace() bool {
 			l.fail(start, "newline in string interpolation")
 		}
 		if endOfLine && l.endsStatement() {
+			l.start = l.offset
 			l.emit(token.Semicolon, "\n", start)
 			return true
 		}

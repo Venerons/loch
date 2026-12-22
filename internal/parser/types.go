@@ -101,6 +101,7 @@ func (p *parser) typeParameters() []ast.TypeParameter {
 			}
 		}
 		if p.atType() {
+			p.mark(Annotation)
 			parameter.Constraint = p.typ()
 		}
 		list = append(list, parameter)
@@ -139,6 +140,9 @@ func (p *parser) signature(named bool) ast.Signature {
 	})
 	p.completeParameters(signature.Parameters, named)
 
+	if p.atType() {
+		p.mark(Annotation)
+	}
 	if p.at(token.LeftParen) {
 		p.advance()
 		p.commaSeparated(token.RightParen, func() {
@@ -158,6 +162,9 @@ func (p *parser) parameter(named bool) ast.Parameter {
 	}
 	parameter.Variadic = p.accept(token.Ellipsis)
 	if p.atType() {
+		if parameter.Name != "" && !parameter.Variadic {
+			p.mark(Annotation)
+		}
 		parameter.Type = p.typ()
 	}
 	return parameter
@@ -246,6 +253,7 @@ func (p *parser) structType() ast.Type {
 		for p.accept(token.Comma) {
 			names = append(names, p.memberName())
 		}
+		p.mark(Annotation)
 		typ := p.typ()
 		for _, name := range names {
 			add(ast.Field{At: name.At, Name: name.Name, Type: typ})

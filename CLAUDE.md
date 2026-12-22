@@ -32,6 +32,7 @@ internal/loader/   reads all the modules of a program before its execution
 internal/interp/   tree-walking interpreter, run-time values, tasks, channels, iterators, std/errors, std/sync and std/time
 internal/types/    static types and the relations between them (assignability, conversions, members)
 internal/checker/  static checker: verifies all the modules of a program before its execution
+internal/format/   canonical format of the source code, for loch fmt
 internal/stdlib/   standard library modules (std/os, std/strings, std/json, ...)
 testdata/          Loch test scripts with expected output
 ```
@@ -52,7 +53,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1 to 5 completed; stage 6 in progress (union types, generics, iterator functions and metamethods done, `loch fmt` is next). Update this line as stages are completed.
+**Current status:** stages 1 to 6 completed. Update this line as stages are completed.
 
 ## Key design decisions
 
@@ -71,7 +72,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 - **Durations** are `float` numbers of seconds, with units in `std/time` (`5 * time.minute`); there is no duration type.
 - **Modules**: one file is one module; `import "std/..."` and `import "./file"`; top-level `export`; top-level statements run on first import.
 - **Syntax**: braces with automatic semicolon insertion, as in Go; one keyword per concept (`fn`, `bool`, `string`): `type A T` creates a new type, `alias A = T` gives another name to a type. Keywords can be the names of fields and map entries.
-- **Formatting**: Loch code (examples, test scripts, `loch fmt` output) is indented with two spaces, and `case` clauses are indented inside `switch` and `select`. Other indentation is legal, but `loch fmt` has no options and never changes the content of string literals. This does not apply to the Go sources, which follow `gofmt`.
+- **Formatting**: Loch code (examples, test scripts, `loch fmt` output) is indented with two spaces, and `case` clauses are indented inside `switch` and `select`. `loch fmt` works on tokens, not on the syntax tree: it only changes white space and redundant semicolons, never splits or joins lines, and never changes comments and literals. The format has no options; `--check` only lists the files to format. This does not apply to the Go sources, which follow `gofmt`.
 
 Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, `WaitGroup` (an array of tasks is enough), methods with their own type parameters (use a function), generic declarations inside functions, `__lt` and `__le`, the method `sort` of arrays (algorithms belong to the standard library), the built-in functions `make` and `close`, truthiness, `when`.
 
@@ -82,13 +83,14 @@ Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` e
 - Language behavior is tested with Loch scripts in `testdata/`, run by a Go test that executes each script and compares its output with expectations written as comments in the script itself:
 
 ```
-println("hello")            // expect: hello
-println(1 / 0)              // expect runtime error: DivisionError
-var x int = "a"             // expect check error: cannot use
+println("hello") // expect: hello
+println(1 / 0)   // expect runtime error: DivisionError
+var x int = "a"  // expect check error: cannot use
 ```
 
   `// expect: TEXT` matches one line of standard output, in order. `// expect runtime error: TEXT` and `// expect check error: TEXT` match a substring of the error message, and the error must occur on that line. A script can expect several check errors, one for each line, and must then expect all of them. Modules that are only imported by other scripts go in directories named `lib`, which the test does not execute. Scripts in directories named `strict` are checked in strict mode.
-- Every new language feature comes with test scripts, including the error cases.
+- Every new language feature comes with test scripts, including the error cases. A Go test verifies that all the scripts are in the canonical format: run `loch fmt` on them.
+- New syntax must also be formatted correctly: add it to the tests of `internal/format`.
 
 ## Error messages
 

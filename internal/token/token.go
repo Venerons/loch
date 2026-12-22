@@ -41,6 +41,10 @@ type Token struct {
 	// For the other kinds it is empty, since the kind says it all.
 	Text string
 	Pos  Position
+	// Start and End delimit the token in the source, as byte offsets that do not
+	// count the byte order mark. They coincide in a semicolon inserted
+	// automatically.
+	Start, End int
 }
 
 // String describes the token for error messages.
@@ -75,6 +79,10 @@ const (
 	StringHead
 	StringMiddle
 	StringTail
+
+	// A comment. Its text is the one written in the source. Only lexer.Scan
+	// returns comments, separately from the other tokens.
+	Comment
 
 	// Operators and punctuation.
 	Plus          // +
@@ -165,6 +173,7 @@ var kindNames = [...]string{
 	StringHead:   "string",
 	StringMiddle: "} in string",
 	StringTail:   "} in string",
+	Comment:      "comment",
 
 	Plus:          "+",
 	Minus:         "-",

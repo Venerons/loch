@@ -37,6 +37,9 @@ type parser struct {
 
 	// function describes the function being parsed, or the top level.
 	function *functionContext
+
+	// roles is only used by Roles, and nil otherwise.
+	roles map[int]Role
 }
 
 // functionContext is the information that does not cross function boundaries.
@@ -65,12 +68,15 @@ func ParseEntry(name, source string) (*ast.File, error) {
 	return parse(name, source, true)
 }
 
-func parse(file, source string, interactive bool) (tree *ast.File, err error) {
+func parse(file, source string, interactive bool) (*ast.File, error) {
 	tokens, err := lexer.Tokenize(file, source)
 	if err != nil {
 		return nil, err
 	}
+	return parseTokens(file, &parser{tokens: tokens, interactive: interactive})
+}
 
+func parseTokens(file string, p *parser) (tree *ast.File, err error) {
 	// As in the lexer, fail reports errors with a panic, recovered here.
 	defer func() {
 		if r := recover(); r != nil {
@@ -82,7 +88,7 @@ func parse(file, source string, interactive bool) (tree *ast.File, err error) {
 		}
 	}()
 
-	p := &parser{tokens: tokens, interactive: interactive, function: &functionContext{topLevel: true}}
+	p.function = &functionContext{topLevel: true}
 	tree = &ast.File{Name: file}
 	for !p.at(token.EOF) {
 		switch {
