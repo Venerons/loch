@@ -360,7 +360,8 @@ func (t *Type) CanBeKey() bool {
 	case Any, Bool, Int, Float, Byte, String, Enum, Struct, Error:
 		return true
 	case Parameter:
-		return t.Constraint.Kind == Constraint && t.Constraint != Comparable || t.everyVariant((*Type).CanBeKey)
+		// Not those of ordered types, which include the ones with __compare.
+		return t.Constraint == Hashable || t.Constraint == Number || t.everyVariant((*Type).CanBeKey)
 	case Union:
 		return !slices.ContainsFunc(t.Members, func(member *Type) bool { return !member.CanBeKey() })
 	}

@@ -118,7 +118,8 @@ func TestSatisfies(t *testing.T) {
 
 		{parameter("T", Number), Ordered, true},
 		{parameter("T", Ordered), Number, false},
-		{parameter("T", Ordered), Hashable, true},
+		{parameter("T", Ordered), Hashable, false},
+		{parameter("T", Number), Hashable, true},
 		{parameter("T", Comparable), Hashable, false},
 		{parameter("T", AnyType), Comparable, false},
 		{parameter("T", number), Number, true},

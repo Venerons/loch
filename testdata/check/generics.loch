@@ -36,6 +36,7 @@ fn no_add[T any](a T, b T) T { return a + b }                      // expect che
 fn no_equal[T any](a T, b T) bool { return a == b }                // expect check error: cannot compare T and T: the constraint of T is any
 fn no_order[T comparable](a T, b T) bool { return a < b }          // expect check error: cannot compare T and T with <: the constraint of T is comparable
 fn no_key[T comparable](a T) { var m map[T]int = {} }              // expect check error: T cannot be the type of the keys of a map
+fn no_key2[T ordered](a T) { var m map[T]int = {} }                // expect check error: T cannot be the type of the keys of a map
 fn no_rest[T number](a T, b T) T { return a % b }                  // expect check error: cannot apply % to T and T: the constraint of T is number
 fn no_member[T any](a T) { println(a.name) }                       // expect check error: T has no member name: its constraint is any
 fn no_member2[T Shape](a T) { println(a.area() + 1, a.side) }      // expect check error: T has no member side: its constraint is Shape

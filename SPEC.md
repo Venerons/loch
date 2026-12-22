@@ -419,7 +419,7 @@ MapType = "map" "[" KeyType "]" ElementType .
 KeyType = Type .
 ```
 
-The key type must be `bool`, a numeric type, `string`, an enum type, a struct type (compared by identity), a [union](#union-types) of these types, a [type parameter](#constraints) that can only stand for these types, or `any` (in which case keys are checked at run time). A floating-point NaN cannot be used as a key.
+The key type must be `bool`, a numeric type, `string`, an enum type, a struct type (compared by identity, and without the metamethods [`__eq` and `__compare`](#metamethods)), a [union](#union-types) of these types, a [type parameter](#constraints) that can only stand for these types, or `any` (in which case keys are checked at run time). A floating-point NaN cannot be used as a key.
 
 ```
 var ages map[string]int = { "ada": 36, "alan": 41 }
@@ -799,9 +799,9 @@ Constraint | Type arguments | Operations on the values
 --- | --- | ---
 `any` | all | only those possible with every type, listed below
 `comparable` | the types that support `==`: all but functions | `==`, `!=`
-`hashable` | the types that can be the [key of a map](#map-types-and-objects) | `==`, `!=`; `T` can be the type of the keys of a map
-`ordered` | numeric types, `string` and enum types | those of `hashable`, `<`, `<=`, `>`, `>=`, `min` and `max`
-`number` | numeric types | those of `ordered`, `+`, `-`, `*`, `/`, `++` and `--`
+`hashable` | the types that can be the [key of a map](#map-types-and-objects), which excludes those with `__eq` or `__compare` | `==`, `!=`; `T` can be the type of the keys of a map
+`ordered` | numeric types, `string`, enum types, and the types with the metamethod [`__compare`](#metamethods) | `==`, `!=`, `<`, `<=`, `>`, `>=`, `min` and `max`
+`number` | numeric types | those of `ordered` and `hashable`, `+`, `-`, `*`, `/`, `++` and `--`
 an interface | the types that implement it | its methods
 a union | exactly its members | those that all the members allow, as explained below
 
@@ -915,7 +915,7 @@ The operators `==` and `!=` compare two values; `<`, `<=`, `>` and `>=` order th
 
 Comparing two values whose static types are unrelated, such as an `int` and a `string`, is a check-time error, because they can never be equal. A value of an interface type can be compared with the values of the types that implement it, and a value of a union type with the values that can be compared with one of its members.
 
-Types that define the [metamethods](#metamethods) `__eq`, `__lt` or `__le` use them for the corresponding operators. Comparing a value with `nil` is allowed only for optional types and `any`.
+The values of the types that define the [metamethods](#metamethods) `__eq` or `__compare` are compared by calling them, also when their static type is another one, such as `any` or `?T`. The metamethod is called only if both values are of the type that defines it. Comparing a value with `nil` is allowed only for optional types and `any`.
 
 # Modules
 
@@ -1098,19 +1098,18 @@ A method whose name begins with `__` is a *metamethod*: it lets a type participa
 
 Metamethod | Signature | Used by
 --- | --- | ---
-`__add` `__sub` `__mul` `__div` `__mod` | `(other U) R` | `a + b`, `a - b`, `a * b`, `a / b`, `a % b`
+`__add` `__sub` `__mul` `__div` `__mod` | `(other U) R` | `a + b`, `a - b`, `a * b`, `a / b`, `a % b`, and `a += b`, `a -= b`, …
 `__neg` | `() R` | `-a`
 `__eq` | `(other T) bool` | `a == b`, `a != b`
-`__lt` | `(other T) bool` | `a < b`, `a > b`
-`__le` | `(other T) bool` | `a <= b`, `a >= b`
+`__compare` | `(other T) int` | `a < b`, `a <= b`, `a > b`, `a >= b`, `a == b`, `a != b`
 `__index` | `(key K) V` | `a[key]`
 `__setindex` | `(key K, value V)` | `a[key] = value`
 `__call` | any signature | `a(args)`
 `__length` | `() int` | `a.length`
 `__iter` | `() iter[…]` | `for … in a`
-`__tostring` | `() string` | `tostring(a)`, `print(a)`
+`__tostring` | `() string` | `tostring(a)`, `print(a)`, `"${a}"`
 
-For a binary operator, the metamethod of the left operand is used; for `+` and `*`, if only the right operand defines it, it is used with the operands swapped.
+`T` is the type that declares the metamethod; the other types can be chosen freely.
 
 ```
 type Vec2 struct { x, y float }
@@ -1119,6 +1118,39 @@ fn (a Vec2) __add(b Vec2) Vec2 { return Vec2{x: a.x + b.x, y: a.y + b.y} }
 fn (a Vec2) __tostring() string { return "(${a.x}, ${a.y})" }
 
 println(Vec2{x: 1, y: 2} + Vec2{x: 3, y: 4})     // (4, 6)
+```
+
+For a binary operator, the metamethod of the left operand is used; for `+` and `*`, if only the right operand defines it, it is used with the operands swapped.
+
+`__compare` returns a negative number if the receiver comes before the other value, zero if they are equal, and a positive number if it comes after. It defines all the comparisons, so that they always agree with each other. `__eq` is for the types whose values can be equal, but have no order: a type can declare only one of the two.
+
+```
+type Version struct { major, minor int }
+
+fn (a Version) __compare(b Version) int {
+  if a.major != b.major { return a.major - b.major }
+  return a.minor - b.minor
+}
+
+Version{major: 1, minor: 2} < Version{major: 1, minor: 10}      // true
+```
+
+The values of a type that declares `__eq` or `__compare` cannot be the keys of a map: keys are compared by identity, and two equal values would be different keys.
+
+A metamethod cannot change the meaning of an operation that the type already has: with `type Meters float`, declaring `__add` is a check-time error. The exceptions are `__tostring`, which can be declared for every type, and the equality of structs, arrays and maps, which without metamethods are compared by identity.
+
+A type only uses the metamethods that it declares, and not those of the types [embedded](#struct-types) in it: otherwise, for example, a struct would be printed as if it were one of its parts. They can still be called by name, like any promoted method.
+
+An interface can require metamethods, and the corresponding operations are then possible on its values. In particular, it can be the [constraint](#constraints) of a type parameter:
+
+```
+type Addable[T any] interface { __add(other T) T }
+
+fn total[T Addable[T]](first T, rest []T) T {
+  var result = first
+  for x in rest { result = result + x }
+  return result
+}
 ```
 
 ## Iterator functions
