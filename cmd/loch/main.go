@@ -28,7 +28,8 @@ Usage:
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("the interactive session is not implemented yet")
+		interact(os.Stdin, os.Stdout)
+		return
 	}
 
 	switch command := os.Args[1]; command {

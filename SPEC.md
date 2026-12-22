@@ -1766,7 +1766,7 @@ switch status {
 
 ## Interactive session
 
-Started without arguments, `loch` reads declarations and statements from the terminal, and checks and executes each of them as soon as it is complete, in a single module that persists for the whole session. When an entry is an expression, its value is printed. Uncaught exceptions are reported, and the session continues.
+Started without arguments, `loch` reads declarations and statements from the terminal, and checks and executes each of them as soon as it is complete, in a single module that persists for the whole session. When an entry is an expression, its value is printed, with strings in quotes. Uncaught exceptions are reported, and the session continues. If an entry is not complete, for instance because a brace has not been closed, it continues in the next line. Unlike in a file, a name that has already been declared can be declared again: the new declaration replaces the previous one.
 
 ```
 > var xs = [1, 2, 3]
