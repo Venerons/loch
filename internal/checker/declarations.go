@@ -40,7 +40,7 @@ func (c *Checker) declareAll(statements []ast.Stmt) {
 }
 
 func (c *Checker) declareFunction(n *ast.FunctionDecl, s *scope) {
-	t := c.signature(n.Function.Signature, n.Function.ReturnsValue, nil, s)
+	t := c.functionType(n.Function, nil, s)
 	c.declare(n.Pos(), n.Name, &symbol{kind: constantSymbol, typ: t}, s)
 	c.checkBody(n.Function, c.functionScope(n.Function, t, s))
 }
@@ -144,7 +144,7 @@ func (c *Checker) resolve(typ ast.Type, s *scope) *types.Type {
 	case *ast.OptionalType:
 		return types.OptionalOf(c.resolve(n.Base, s))
 	case *ast.FunctionType:
-		return c.signature(n.Signature, false, nil, s)
+		return c.signature(n.Signature, nil, s)
 	case *ast.StructType:
 		t := &types.Type{Kind: types.Struct}
 		for _, field := range n.Fields {
@@ -158,7 +158,7 @@ func (c *Checker) resolve(typ ast.Type, s *scope) *types.Type {
 	default:
 		t := &types.Type{Kind: types.Enum}
 		for _, member := range typ.(*ast.EnumType).Members {
-			t.Enumerators = append(t.Enumerators, member.Name)
+			t.Enumerators = append(t.Enumerators, types.Enumerator{Name: member.Name, Value: member.Value})
 		}
 		return t
 	}
@@ -186,7 +186,7 @@ func (c *Checker) resolveInterface(n *ast.InterfaceType, s *scope) *types.Type {
 		}
 	}
 	for _, method := range n.Methods {
-		add(method.Pos(), method.Name, c.signature(method.Signature, false, nil, s))
+		add(method.Pos(), method.Name, c.signature(method.Signature, nil, s))
 	}
 	return t
 }
@@ -246,10 +246,23 @@ func (c *Checker) typeOf(pos token.Position, name string, sym *symbol, s *scope)
 	return sym.typ
 }
 
-// signature returns the type of a function. If the function is a literal used
-// where a function of type expected is required, the types that it does not
-// specify are taken from there; otherwise, expected is nil.
-func (c *Checker) signature(n ast.Signature, returnsValue bool, expected *types.Type, s *scope) *types.Type {
+// functionType returns the type of a function, given the type required by the
+// context or nil: see signature.
+func (c *Checker) functionType(n *ast.FunctionLit, expected *types.Type, s *scope) *types.Type {
+	t := c.signature(n.Signature, expected, s)
+	if n.ReturnsValue && len(t.Results) == 0 {
+		c.implicitAny(n.Pos(), "the function returns a value, but does not declare its type")
+		t.Results = []*types.Type{types.AnyType}
+	}
+	n.Static = t
+	return t
+}
+
+// signature returns the function type with the given parameters and results. If
+// it belongs to a literal used where a function of type expected is required,
+// the types that it does not specify are taken from there; otherwise, expected
+// is nil.
+func (c *Checker) signature(n ast.Signature, expected *types.Type, s *scope) *types.Type {
 	t := &types.Type{Kind: types.Function, Variadic: n.Variadic()}
 	if expected != nil && (len(expected.Parameters) != len(n.Parameters) || expected.Variadic != t.Variadic) {
 		expected = nil
@@ -261,25 +274,23 @@ func (c *Checker) signature(n ast.Signature, returnsValue bool, expected *types.
 		case expected != nil:
 			t.Parameters = append(t.Parameters, expected.Parameters[i])
 		default:
+			c.implicitAny(parameter.Pos(), "the parameter %s has no type", parameter.Name)
 			t.Parameters = append(t.Parameters, types.AnyType)
 		}
 	}
-	switch {
-	case n.Results != nil:
-		for _, result := range n.Results {
-			t.Results = append(t.Results, c.resolve(result, s))
-		}
-	case expected != nil && len(expected.Results) > 0:
+	for _, result := range n.Results {
+		t.Results = append(t.Results, c.resolve(result, s))
+	}
+	if n.Results == nil && expected != nil {
 		t.Results = expected.Results
-	case returnsValue:
-		t.Results = []*types.Type{types.AnyType}
 	}
 	return t
 }
 
 func (c *Checker) declareMethod(n *ast.MethodDecl, s *scope) {
 	receiver := c.resolve(n.Receiver.Type, s)
-	t := c.signature(n.Function.Signature, n.Function.ReturnsValue, nil, s)
+	n.Static = receiver
+	t := c.functionType(n.Function, nil, s)
 	body := c.functionScope(n.Function, t, s)
 	c.declareVariable(&ast.Ident{At: n.Receiver.At, Name: n.Receiver.Name}, receiver, body)
 	c.checkBody(n.Function, body)

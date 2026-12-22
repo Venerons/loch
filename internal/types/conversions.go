@@ -15,9 +15,11 @@ func Convertible(from, to *Type) bool {
 		return to.Kind == String || to.Kind == Int || to.Kind == Float ||
 			to.Kind == Array && to.Element.Kind == Byte
 	case from.Kind == Array && to.Kind == String:
-		return from.Element.Kind == Byte || from.Element.Kind == Any
+		return from.Element.Kind == Byte
 	case from.Kind == Array && to.Kind == Array:
 		return Convertible(from.Element, to.Element)
+	case from.Kind == Map && to.Kind == Map:
+		return Convertible(from.Key, to.Key) && Convertible(from.Element, to.Element)
 	case from.IsInteger() && to.Kind == Enum, from.Kind == Enum && to.Kind == Int:
 		return true
 	case from.Kind == Map && to.Kind == Struct:

@@ -8,7 +8,7 @@ var (
 	feet   = &Type{Kind: Float, Name: "Feet"}
 	small  = &Type{Kind: Byte, Name: "Small"}
 	id     = &Type{Kind: String, Name: "Id"}
-	color  = &Type{Kind: Enum, Name: "Color", Enumerators: []string{"Red"}}
+	color  = &Type{Kind: Enum, Name: "Color", Enumerators: []Enumerator{{Name: "Red"}}}
 	point  = &Type{Kind: Struct, Name: "Point", Fields: []Field{{Name: "x", Type: FloatType}}}
 	vector = &Type{Kind: Struct, Name: "Vector", Fields: []Field{{Name: "x", Type: FloatType}}}
 
@@ -141,6 +141,8 @@ func TestConvertible(t *testing.T) {
 		{point, failure, false},
 		{ArrayOf(StringType), ArrayOf(IntType), true},
 		{ArrayOf(BoolType), ArrayOf(IntType), false},
+		{ObjectType, MapOf(StringType, IntType), true},
+		{MapOf(IntType, IntType), MapOf(BoolType, IntType), false},
 		{AnyType, point, true},
 		{NilType, IntType, false},
 		{NilType, OptionalOf(IntType), true},

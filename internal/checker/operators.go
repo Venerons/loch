@@ -35,7 +35,8 @@ func (c *Checker) binary(n *ast.Binary, s *scope) *types.Type {
 	left := c.expression(n.Left, s)
 	switch n.Operator {
 	case token.Coalesce:
-		return c.coalesce(n, left, s)
+		n.Static = c.coalesce(n, left, s)
+		return n.Static
 	}
 	right := c.expression(n.Right, s)
 	left, right = c.present(n.Left, left, s), c.present(n.Right, right, s)

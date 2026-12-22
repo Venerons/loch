@@ -39,7 +39,7 @@ type Type struct {
 	Element *Type // of arrays and maps; for ?T, it is T
 
 	Fields      []Field
-	Enumerators []string
+	Enumerators []Enumerator
 
 	// Methods contains the types of the methods declared for this type or, for
 	// interfaces, those of the methods that a type must have to implement it.
@@ -50,6 +50,10 @@ type Type struct {
 	Parameters []*Type
 	Variadic   bool
 	Results    []*Type
+
+	// builtin contains the results of BuiltinMember, which is often called for
+	// the same types.
+	builtin map[string]*Type
 }
 
 // Field is a field of a struct.
@@ -57,6 +61,12 @@ type Field struct {
 	Name     string
 	Type     *Type
 	Embedded bool
+}
+
+// Enumerator is one of the values of an enum.
+type Enumerator struct {
+	Name  string
+	Value int64
 }
 
 // The predeclared types.

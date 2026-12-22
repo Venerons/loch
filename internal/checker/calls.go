@@ -59,6 +59,7 @@ func (c *Checker) call(n *ast.Call, s *scope) results {
 // useful for clone, whose result has the type of its argument.
 func (c *Checker) callFor(n *ast.Call, wanted *types.Type, s *scope) results {
 	if t, isType := c.typeName(n.Function, s); isType {
+		n.Static = t
 		return oneResult(c.conversion(n, t, s))
 	}
 
@@ -373,9 +374,10 @@ func (c *Checker) enumerator(n *ast.Selector, t *types.Type) *types.Type {
 	case t.Kind != types.Enum:
 		c.fail(n.Pos(), "%v is a type, not a value", t)
 		return types.AnyType
-	case !t.HasEnumerator(n.Name):
+	case t.Enumerator(n.Name) == nil:
 		c.fail(n.Pos(), "%v has no enumerator %s", t, n.Name)
 	}
+	n.Static = t
 	return t
 }
 

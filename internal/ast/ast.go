@@ -3,12 +3,18 @@
 //
 // Only the constructs supported so far have a node: see the implementation
 // stages in CLAUDE.md.
+//
+// Some nodes have a field Static, which is not set by the parser but by the
+// checker: it contains the static types that the interpreter needs to execute
+// the node. In this way type annotations and inferred types are only examined
+// once, and the interpreter sees no difference between them.
 package ast
 
 import (
 	"strings"
 
 	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
 )
 
 // Node is an element of the syntax tree.
@@ -91,14 +97,18 @@ type (
 		Name string
 	}
 
+	// IntLit is an integer literal. Its type is not always int: in
+	// "var x float = 1" it is float. The same goes for FloatLit.
 	IntLit struct {
 		At
-		Value int64
+		Value  int64
+		Static *types.Type
 	}
 
 	FloatLit struct {
 		At
-		Value float64
+		Value  float64
+		Static *types.Type
 	}
 
 	StringLit struct {
@@ -118,12 +128,14 @@ type (
 	ArrayLit struct {
 		At
 		Elements []Expr
+		Static   *types.Type
 	}
 
 	// MapLit is a map or object literal.
 	MapLit struct {
 		At
 		Entries []MapEntry
+		Static  *types.Type
 	}
 
 	// FunctionLit is a function: a literal, or the function of a FunctionDecl.
@@ -134,6 +146,7 @@ type (
 		// ReturnsValue reports whether the body contains a return statement
 		// with values, not counting those of nested functions.
 		ReturnsValue bool
+		Static       *types.Type
 	}
 
 	// StructLit creates a struct. Type is the name of its type, which is an
@@ -142,6 +155,7 @@ type (
 		At
 		Type   Expr
 		Fields []FieldValue
+		Static *types.Type
 	}
 
 	// TypeExpr is a type literal used as an expression, to convert a value as
@@ -164,6 +178,7 @@ type (
 		At
 		Operator    token.Kind
 		Left, Right Expr
+		Static      *types.Type // of the result, only for ??
 	}
 
 	// Selector is x.name.
@@ -171,6 +186,7 @@ type (
 		At
 		Object Expr
 		Name   string
+		Static *types.Type // of the enum, if this is one of its enumerators
 	}
 
 	// Index is x[key].
@@ -193,11 +209,13 @@ type (
 		At
 		Object Expr
 		Type   Type
+		Static *types.Type // the required type
 	}
 
-	// Call is function(arguments).
+	// Call is function(arguments), or a conversion.
 	Call struct {
 		At
+		Static    *types.Type // the T of a conversion T(x), nil for the other calls
 		Function  Expr
 		Arguments []Expr
 		Spread    bool // the last argument is followed by "..."
@@ -260,6 +278,7 @@ type (
 		Values   []Expr
 		Short    bool
 		Exported bool
+		Static   []*types.Type // of the variables
 	}
 
 	// VarGroup is "var ( ... )".
@@ -281,6 +300,7 @@ type (
 		Receiver Parameter // its type is a *NamedType
 		Name     string
 		Function *FunctionLit
+		Static   *types.Type // of the receiver
 	}
 
 	// TypeDecl is "type name type", or "type name = type" for an alias.
@@ -367,10 +387,11 @@ type (
 	// ForIn is "for names in value", with one or two names.
 	ForIn struct {
 		At
-		Label string
-		Names []*Ident
-		Value Expr
-		Body  *Block
+		Label  string
+		Names  []*Ident
+		Value  Expr
+		Body   *Block
+		Static []*types.Type // of the variables
 	}
 
 	// Break ends the statement with the given label, or the innermost one if
@@ -412,9 +433,10 @@ type (
 // Catch is a clause of a try statement. Name and Type may be missing.
 type Catch struct {
 	At
-	Name string
-	Type Type
-	Body *Block
+	Name   string
+	Type   Type
+	Body   *Block
+	Static *types.Type // the type of the errors to catch
 }
 
 // Case is a clause of a switch statement.
@@ -431,6 +453,9 @@ type TypeCase struct {
 	Default bool
 	Types   []Type // the case nil is a *NamedType with name "nil"
 	Body    *Block
+
+	Static   []*types.Type // the types to compare with
+	Variable *types.Type   // the type of the variable in this clause
 }
 
 func (*VarDecl) stmt()      {}

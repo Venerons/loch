@@ -83,9 +83,11 @@ func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *ty
 		}
 		return c.value(n.Pos(), n.Name, sym)
 	case *ast.IntLit:
-		return types.IntType
+		n.Static = types.IntType
+		return n.Static
 	case *ast.FloatLit:
-		return types.FloatType
+		n.Static = types.FloatType
+		return n.Static
 	case *ast.StringLit:
 		return types.StringType
 	case *ast.Interpolation:
@@ -94,21 +96,24 @@ func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *ty
 		}
 		return types.StringType
 	case *ast.ArrayLit:
-		return c.arrayLiteral(n, wanted, s)
+		n.Static = c.arrayLiteral(n, wanted, s)
+		return n.Static
 	case *ast.MapLit:
-		return c.mapLiteral(n, wanted, s)
+		n.Static = c.mapLiteral(n, wanted, s)
+		return n.Static
 	case *ast.FunctionLit:
 		if wanted != nil && wanted.Kind != types.Function {
 			wanted = nil
 		}
-		t := c.signature(n.Signature, n.ReturnsValue, wanted, s)
+		t := c.functionType(n, wanted, s)
 		c.checkBody(n, c.functionScope(n, t, s))
 		if wanted != nil && types.SameStructure(t, wanted) {
-			return wanted // which may be a declared type
+			n.Static = wanted // which may be a declared type
 		}
-		return t
+		return n.Static
 	case *ast.StructLit:
-		return c.structLiteral(n, s)
+		n.Static = c.structLiteral(n, s)
+		return n.Static
 	case *ast.TypeAssertion:
 		return c.typeAssertion(n, s)
 	case *ast.Unary:
@@ -152,7 +157,7 @@ func (c *Checker) value(pos token.Position, name string, sym *symbol) *types.Typ
 
 // literalType returns the type taken by a numeric literal where a value of the
 // given type is required. It is nil if the expression is not a numeric literal,
-// or if it cannot have that type.
+// or if it cannot have that type; otherwise, the type is recorded in the tree.
 func literalType(expr ast.Expr, wanted *types.Type) *types.Type {
 	negative := false
 	if n, ok := expr.(*ast.Unary); ok && n.Operator == token.Minus {
@@ -160,14 +165,17 @@ func literalType(expr ast.Expr, wanted *types.Type) *types.Type {
 		expr = n.Operand
 	}
 	var fits bool
+	var static **types.Type
 	switch n := expr.(type) {
 	case *ast.IntLit:
+		static = &n.Static
 		value := n.Value
 		if negative {
 			value = -value
 		}
 		fits = wanted.IsNumeric() && (wanted.Kind != types.Byte || 0 <= value && value <= 255)
 	case *ast.FloatLit:
+		static = &n.Static
 		value := n.Value
 		if negative {
 			value = -value
@@ -184,6 +192,7 @@ func literalType(expr ast.Expr, wanted *types.Type) *types.Type {
 	if !fits {
 		return nil
 	}
+	*static = wanted
 	return wanted
 }
 
@@ -367,6 +376,7 @@ func (c *Checker) possibleType(pos token.Position, value, t *types.Type) {
 
 func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
 	value, t := c.expression(n.Object, s), c.resolve(n.Type, s)
+	n.Static = t
 	if !hasDynamicType(value) {
 		c.fail(n.Pos(), "a type assertion requires a value of type any or of an interface type, not %v", value)
 		return t

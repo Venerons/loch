@@ -19,29 +19,12 @@ func newUniverse() *scope {
 		symbols[t.Name] = &symbol{kind: typeSymbol, typ: t}
 	}
 
-	values := types.VariadicOf([]*types.Type{types.AnyType})
-	toString := types.FunctionOf([]*types.Type{types.AnyType}, types.StringType)
-	symbols["print"] = &symbol{kind: constantSymbol, typ: values}
-	symbols["println"] = &symbol{kind: constantSymbol, typ: values}
-	symbols["tostring"] = &symbol{kind: constantSymbol, typ: toString}
-	symbols["typeof"] = &symbol{kind: constantSymbol, typ: toString}
-	symbols["assert"] = &symbol{
-		kind: constantSymbol,
-		typ:  types.VariadicOf([]*types.Type{types.BoolType, types.AnyType}),
-	}
-
-	// These types are used when the functions are not called directly.
-	symbols["clone"] = &symbol{
-		kind:    constantSymbol,
-		typ:     types.FunctionOf([]*types.Type{types.AnyType}, types.AnyType),
-		builtin: "clone",
-	}
-	for _, name := range []string{"min", "max"} {
-		symbols[name] = &symbol{
-			kind:    constantSymbol,
-			typ:     types.VariadicOf([]*types.Type{types.AnyType, types.AnyType}, types.AnyType),
-			builtin: name,
+	for name, t := range types.Functions {
+		sym := &symbol{kind: constantSymbol, typ: t}
+		if name == "clone" || name == "min" || name == "max" {
+			sym.builtin = name
 		}
+		symbols[name] = sym
 	}
 	return &scope{symbols: symbols}
 }
@@ -51,23 +34,11 @@ var standardModules = map[string]*module{"std/errors": newErrorsModule()}
 
 func newErrorsModule() *module {
 	exports := make(map[string]*symbol)
-	for _, name := range []string{
-		"Error", "TypeError", "NilError", "IndexError", "DivisionError", "ConversionError",
-		"ChannelError", "StackOverflowError", "TimeoutError", "AssertionError",
-	} {
-		exports[name] = &symbol{kind: typeSymbol, typ: &types.Type{
-			Kind:    types.Error,
-			Name:    name,
-			Methods: map[string]*types.Type{"message": types.FunctionOf(nil, types.StringType)},
-		}}
+	for _, t := range types.ErrorTypes {
+		exports[t.Name] = &symbol{kind: typeSymbol, typ: t}
 	}
-
-	function := func(name string, result *types.Type, parameters ...*types.Type) {
-		exports[name] = &symbol{kind: constantSymbol, typ: types.FunctionOf(parameters, result)}
+	for name, t := range types.ErrorFunctions {
+		exports[name] = &symbol{kind: constantSymbol, typ: t}
 	}
-	function("new", types.ErrorType, types.StringType)
-	function("wrap", types.ErrorType, types.ErrorType, types.StringType)
-	function("cause", types.OptionalOf(types.ErrorType), types.ErrorType)
-	function("stack", types.StringType, types.ErrorType)
 	return &module{exports: exports}
 }

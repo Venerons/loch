@@ -1,0 +1,48 @@
+package types
+
+// The types of the errors defined in std/errors (SPEC.md, "Run-time errors").
+var (
+	GenericError       = newErrorType("Error")
+	TypeError          = newErrorType("TypeError")
+	NilError           = newErrorType("NilError")
+	IndexError         = newErrorType("IndexError")
+	DivisionError      = newErrorType("DivisionError")
+	ConversionError    = newErrorType("ConversionError")
+	ChannelError       = newErrorType("ChannelError")
+	StackOverflowError = newErrorType("StackOverflowError")
+	TimeoutError       = newErrorType("TimeoutError")
+	AssertionError     = newErrorType("AssertionError")
+
+	ErrorTypes = []*Type{
+		GenericError, TypeError, NilError, IndexError, DivisionError, ConversionError,
+		ChannelError, StackOverflowError, TimeoutError, AssertionError,
+	}
+)
+
+func newErrorType(name string) *Type {
+	return &Type{Kind: Error, Name: name, Methods: ErrorType.Methods}
+}
+
+// Functions contains the types of the predeclared functions.
+//
+// The results of clone, min and max have the type of their arguments, which
+// cannot be described by a function type. The types given here are used when
+// these functions are not called directly.
+var Functions = map[string]*Type{
+	"print":    VariadicOf([]*Type{AnyType}),
+	"println":  VariadicOf([]*Type{AnyType}),
+	"tostring": FunctionOf([]*Type{AnyType}, StringType),
+	"typeof":   FunctionOf([]*Type{AnyType}, StringType),
+	"assert":   VariadicOf([]*Type{BoolType, AnyType}),
+	"clone":    FunctionOf([]*Type{AnyType}, AnyType),
+	"min":      VariadicOf([]*Type{AnyType, AnyType}, AnyType),
+	"max":      VariadicOf([]*Type{AnyType, AnyType}, AnyType),
+}
+
+// ErrorFunctions contains the types of the functions of std/errors.
+var ErrorFunctions = map[string]*Type{
+	"new":   FunctionOf([]*Type{StringType}, ErrorType),
+	"wrap":  FunctionOf([]*Type{ErrorType, StringType}, ErrorType),
+	"cause": FunctionOf([]*Type{ErrorType}, OptionalOf(ErrorType)),
+	"stack": FunctionOf([]*Type{ErrorType}, StringType),
+}

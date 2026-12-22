@@ -5,6 +5,9 @@
 // An expression whose type is not known has type any, and nearly everything is
 // allowed on it: the interpreter will verify it when the program runs.
 //
+// The types that the interpreter needs are recorded in the syntax tree, in the
+// fields called Static: a program must be checked before it is executed.
+//
 // The checker also follows the paths that the execution can take, to know which
 // variables have a value and which ones are not nil at each point: see flow.
 package checker
@@ -24,6 +27,10 @@ import (
 // Checker checks the modules of a program. All the mistakes are collected, so
 // that they can be reported together.
 type Checker struct {
+	// Strict enables strict mode, which reports the use of the type any where
+	// it is not written explicitly.
+	Strict bool
+
 	universe *scope // the predeclared names
 	modules  map[*loader.Module]*module
 	session  *module // the module of the interactive session, if there is one
@@ -225,6 +232,14 @@ func (c *Checker) importModule(spec *ast.Import, source *loader.Module) {
 // expression gives it the type any, so that it does not cause other errors.
 func (c *Checker) fail(pos token.Position, format string, args ...any) {
 	c.errors = append(c.errors, &token.Error{Pos: pos, Message: fmt.Sprintf(format, args...)})
+}
+
+// implicitAny reports a type any that is not written in the program, if the
+// checker is in strict mode.
+func (c *Checker) implicitAny(pos token.Position, format string, args ...any) {
+	if c.Strict {
+		c.fail(pos, "strict mode: "+format, args...)
+	}
 }
 
 // later schedules a check for when all the top level has been examined.

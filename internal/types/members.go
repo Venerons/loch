@@ -9,6 +9,9 @@ import (
 type Member struct {
 	Type    *Type // for methods, a function type
 	IsField bool
+	// Path contains the positions of the embedded fields to go through in order
+	// to reach the member. It is empty if the member is not promoted.
+	Path []int
 }
 
 // own returns a member declared by the type itself, not considering embedded
@@ -34,8 +37,14 @@ func (t *Type) Field(name string) *Field {
 	return nil
 }
 
-func (t *Type) HasEnumerator(name string) bool {
-	return slices.Contains(t.Enumerators, name)
+// Enumerator returns the enumerator with the given name of an enum type, or nil.
+func (t *Type) Enumerator(name string) *Enumerator {
+	for i := range t.Enumerators {
+		if t.Enumerators[i].Name == name {
+			return &t.Enumerators[i]
+		}
+	}
+	return nil
 }
 
 // Member returns the field or method with the given name, or nil. It may be
@@ -45,18 +54,27 @@ func (t *Type) HasEnumerator(name string) bool {
 // in it, then those embedded in them, and so on, so that the nearest member is
 // found first.
 func (t *Type) Member(name string) *Member {
-	level := []*Type{t}
+	if member := t.own(name); member != nil {
+		return member // the most common case
+	}
+	type candidate struct {
+		typ  *Type
+		path []int
+	}
+	level := []candidate{{typ: t}}
 	visited := map[*Type]bool{t: true}
 	for len(level) > 0 {
-		var next []*Type
-		for _, candidate := range level {
-			if member := candidate.own(name); member != nil {
+		var next []candidate
+		for _, c := range level {
+			if member := c.typ.own(name); member != nil {
+				member.Path = c.path
 				return member
 			}
-			for _, field := range candidate.Fields {
+			for i, field := range c.typ.Fields {
 				if field.Embedded && !visited[field.Type] {
 					visited[field.Type] = true
-					next = append(next, field.Type)
+					// The path is cloned, because several fields extend it.
+					next = append(next, candidate{field.Type, append(slices.Clone(c.path), i)})
 				}
 			}
 		}
@@ -82,6 +100,20 @@ func MissingMethod(t, interfaceType *Type) string {
 // BuiltinMember returns the type of a member that all the strings, arrays or
 // maps have, or nil if there is none with the given name.
 func (t *Type) BuiltinMember(name string) *Type {
+	if member, ok := t.builtin[name]; ok {
+		return member
+	}
+	member := t.newBuiltinMember(name)
+	if member != nil {
+		if t.builtin == nil {
+			t.builtin = make(map[string]*Type)
+		}
+		t.builtin[name] = member
+	}
+	return member
+}
+
+func (t *Type) newBuiltinMember(name string) *Type {
 	switch t.Kind {
 	case String:
 		if name == "length" {

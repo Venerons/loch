@@ -80,6 +80,9 @@ func (c *Checker) statement(statement ast.Stmt, s *scope) {
 		c.try(n, s)
 	case *ast.Defer:
 		c.call(n.Call, s)
+		if n.Call.Static != nil {
+			c.fail(n.Pos(), "defer requires a function call, not a conversion")
+		}
 	}
 }
 
@@ -114,14 +117,18 @@ func (c *Checker) declareVariables(n *ast.VarDecl, s *scope) {
 	}
 	// The variables are declared at the end: in "var x = x", the second x is a
 	// different variable.
+	n.Static = make([]*types.Type, len(n.Names))
 	for i, name := range n.Names {
 		t := wanted[i]
 		if t == nil {
 			t = types.AnyType // also if the initial value is nil
 			if values != nil && values[i] != types.NilType {
 				t = values[i]
+			} else if name.Name != "_" {
+				c.implicitAny(name.Pos(), "the variable %s has neither a type nor a value from which to infer it", name.Name)
 			}
 		}
+		n.Static[i] = t
 		if !exists[i] {
 			c.declareVariable(name, t, s)
 		}
@@ -379,9 +386,9 @@ func (c *Checker) typeSwitch(n *ast.TypeSwitch, s *scope) {
 		for _, clause := range n.Cases {
 			hasDefault = hasDefault || clause.Default
 			body := newScope(s)
-			variable := c.typeCase(clause, value, s)
+			c.typeCase(clause, value, s)
 			if n.Name != "" {
-				c.declareVariable(&ast.Ident{At: clause.At, Name: n.Name}, variable, body)
+				c.declareVariable(&ast.Ident{At: clause.At, Name: n.Name}, clause.Variable, body)
 			}
 			c.flow = start
 			c.statement(clause.Body, body)
@@ -394,21 +401,23 @@ func (c *Checker) typeSwitch(n *ast.TypeSwitch, s *scope) {
 	c.flow = join(end, target.breaks)
 }
 
-// typeCase checks the types of a clause of a type switch, and returns the type
-// of the variable in the clause.
-func (c *Checker) typeCase(clause *ast.TypeCase, value *types.Type, s *scope) *types.Type {
-	variable := value
+// typeCase checks the types of a clause of a type switch, and finds the type of
+// the variable in the clause.
+func (c *Checker) typeCase(clause *ast.TypeCase, value *types.Type, s *scope) {
+	clause.Static = nil
+	clause.Variable = value
 	for _, typ := range clause.Types {
 		if named, ok := typ.(*ast.NamedType); ok && named.Module == "" && named.Name == "nil" {
+			clause.Static = append(clause.Static, types.NilType)
 			continue
 		}
 		t := c.resolve(typ, s)
 		c.possibleType(typ.Pos(), value, t)
+		clause.Static = append(clause.Static, t)
 		if len(clause.Types) == 1 {
-			variable = t
+			clause.Variable = t
 		}
 	}
-	return variable
 }
 
 func (c *Checker) forStatement(n *ast.For, s *scope) {
@@ -460,11 +469,12 @@ func (c *Checker) forIn(n *ast.ForIn, s *scope) {
 	}
 
 	s = newScope(s)
-	if len(n.Names) == 1 {
-		c.declareVariable(n.Names[0], single, s)
-	} else {
-		c.declareVariable(n.Names[0], first, s)
-		c.declareVariable(n.Names[1], second, s)
+	n.Static = []*types.Type{single}
+	if len(n.Names) == 2 {
+		n.Static = []*types.Type{first, second}
+	}
+	for i, name := range n.Names {
+		c.declareVariable(name, n.Static[i], s)
 	}
 	c.forgetAssigned(s, n.Body)
 	start := c.flow // the loop can end before any iteration
@@ -502,6 +512,7 @@ func (c *Checker) try(n *ast.Try, s *scope) {
 				t = types.AnyType
 			}
 		}
+		clause.Static = t
 		body := newScope(s)
 		if clause.Name != "" {
 			c.declareVariable(&ast.Ident{At: clause.At, Name: clause.Name}, t, body)
