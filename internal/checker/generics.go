@@ -293,9 +293,12 @@ func (c *Checker) infer(i *inference, n *ast.Call, arguments []argument, s *scop
 		// What is not known yet, and the literal does not say, is any.
 		expected := i.generic.Instantiate(i.arguments()).Actual(t)
 		if literal.Signature.Results == nil {
-			for _, result := range t.Results {
-				if slices.Contains(i.generic.Parameters, result) && i.found[result] == nil {
-					c.implicitAny(literal.Pos(), "the function does not declare its result, so the type %s is any", result.Name)
+			for _, parameter := range i.generic.Parameters {
+				inResult := slices.ContainsFunc(t.Results, func(result *types.Type) bool {
+					return slices.Contains(result.Mentioned(), parameter)
+				})
+				if inResult && i.found[parameter] == nil {
+					c.implicitAny(literal.Pos(), "the function does not declare its result, so the type %s is any", parameter.Name)
 				}
 			}
 		}

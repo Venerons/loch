@@ -283,7 +283,7 @@ func (g *Generic) growsForever() bool {
 			queue = append(queue, other)
 		}
 		for i, argument := range t.Instance.Arguments {
-			for _, parameter := range argument.mentioned() {
+			for _, parameter := range argument.Mentioned() {
 				links = append(links, link{parameter, other.Parameters[i], argument != parameter})
 			}
 			visit(argument)
@@ -310,8 +310,9 @@ func (g *Generic) growsForever() bool {
 	return slices.ContainsFunc(links, func(l link) bool { return l.grows && reaches(l.to, l.from) })
 }
 
-// mentioned returns the type parameters that appear in a type.
-func (t *Type) mentioned() []*Type {
+// Mentioned returns the type parameters that appear in a type, once for each time
+// they do.
+func (t *Type) Mentioned() []*Type {
 	var list []*Type
 	var visit func(t *Type) *Type
 	visit = func(t *Type) *Type {
