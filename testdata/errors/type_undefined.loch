@@ -1,1 +1,1 @@
-type P struct { x Missing }   // expect check error: undefined: Missing
+type P struct { x Missing } // expect check error: undefined: Missing

@@ -1,4 +1,4 @@
 {
   x := 1
-  x := 2   // expect check error: no new variables on the left of :=
+  x := 2 // expect check error: no new variables on the left of :=
 }

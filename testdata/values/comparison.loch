@@ -1,16 +1,16 @@
-println(1 == 1.0, 1 != 2, "a" == "a")       // expect: true true true
-println(1 < 2, 2.5 >= 2, "a" < "b")         // expect: true true true
-println("Z" < "a", "a" < "ab", "b" <= "a")  // expect: true true false
-println("a"[0] == 97)                       // expect: true
+println(1 == 1.0, 1 != 2, "a" == "a")      // expect: true true true
+println(1 < 2, 2.5 >= 2, "a" < "b")        // expect: true true true
+println("Z" < "a", "a" < "ab", "b" <= "a") // expect: true true false
+println("a"[0] == 97)                      // expect: true
 var one, no, nothing any = 1, false, nil
-println(one == "1", nothing == no, nil == nil)  // expect: false false true
-println(0.0 / 0 == 0.0 / 0, -0.0 == 0)      // expect: false true
+println(one == "1", nothing == no, nil == nil) // expect: false false true
+println(0.0 / 0 == 0.0 / 0, -0.0 == 0)         // expect: false true
 
 // Arrays and maps are compared by identity.
 var a = [1]
 var b = a
-println(a == b, a == [1], {} == {})         // expect: true false false
+println(a == b, a == [1], {} == {}) // expect: true false false
 
 fn f() { }
 var g any = f
-println(g == nil, g != nil)                 // expect: false true
+println(g == nil, g != nil) // expect: false true

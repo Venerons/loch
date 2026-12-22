@@ -1,29 +1,29 @@
-var number int                // expect check error: number must have an initial value, because it is a module variable of type int
-var maybe ?int                // expect check error: maybe must have an initial value
+var number int // expect check error: number must have an initial value, because it is a module variable of type int
+var maybe ?int // expect check error: maybe must have an initial value
 var anything
 var dynamic any
 
 fn sign(x int) string {
   var s string
-  println(s)                  // expect check error: s may not have a value
+  println(s) // expect check error: s may not have a value
   if x < 0 { s = "negative" }
   return s
 }
 fn one_path(x int) string {
   var s string
   if x < 0 { s = "negative" }
-  return s                    // expect check error: s may not have a value
+  return s // expect check error: s may not have a value
 }
 fn both_paths(x int) string {
   var s string
   if x < 0 { s = "negative" } else if x > 0 { s = "positive" } else { throw_it() }
-  return s                    // expect check error: s may not have a value
+  return s // expect check error: s may not have a value
 }
 fn throw_it() { }
 fn in_loop(list []int) {
   var last int
   for x in list { last = x }
-  println(last)               // expect check error: last may not have a value
+  println(last) // expect check error: last may not have a value
 }
 fn in_switch(x int) {
   var s string
@@ -31,24 +31,24 @@ fn in_switch(x int) {
     case 1: s = "one"
     case 2: s = "two"
   }
-  println(s)                  // expect check error: s may not have a value
+  println(s) // expect check error: s may not have a value
 }
 fn in_try() {
   var s string
   try { s = "a" } catch { println("failed") }
-  println(s)                  // expect check error: s may not have a value
+  println(s) // expect check error: s may not have a value
 }
 fn updated() {
   var n int
-  n++                         // expect check error: n may not have a value
+  n++ // expect check error: n may not have a value
 }
 fn in_function() {
   var n int
-  var f = fn () { println(n) }    // expect check error: n may not have a value
+  var f = fn () { println(n) } // expect check error: n may not have a value
   n = 1
   f()
 }
 {
   var local ?int
-  println(local)              // expect check error: local may not have a value
+  println(local) // expect check error: local may not have a value
 }

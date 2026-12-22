@@ -1,18 +1,18 @@
-println(missing)          // expect check error: undefined: missing
-fn f() { return later + unknown }   // expect check error: undefined: unknown
+println(missing)                  // expect check error: undefined: missing
+fn f() { return later + unknown } // expect check error: undefined: unknown
 var later = 1
 
-var x = int               // expect check error: int is a type, not a value
-f = f                     // expect check error: cannot assign to f: it is not a variable
-_ = _                     // expect check error: _ cannot be used as a value
+var x = int // expect check error: int is a type, not a value
+f = f       // expect check error: cannot assign to f: it is not a variable
+_ = _       // expect check error: _ cannot be used as a value
 
 // The names declared after a function in the same block are not visible in it.
 {
-  var g = fn () { return y }   // expect check error: undefined: y
+  var g = fn () { return y } // expect check error: undefined: y
   var y = 1
   println(g(), y)
 }
 
 fn twice(a) {
-  var a = 1               // expect check error: a is already declared in this block
+  var a = 1 // expect check error: a is already declared in this block
 }

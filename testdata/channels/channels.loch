@@ -18,7 +18,7 @@ for n in numbers { println("received", n) }
 // expect: received 2
 // expect: send 3
 // expect: received 3
-println(typeof(numbers), numbers, numbers.receive())   // expect: channel[int] channel nil
+println(typeof(numbers), numbers, numbers.receive()) // expect: channel[int] channel nil
 
 // With a buffer, it waits only if the buffer is full.
 var buffered = channel[string](2)
@@ -26,13 +26,13 @@ buffered.send("a")
 buffered.send("b")
 var third = spawn fn () { buffered.send("c"); println("sent c") }()
 time.sleep(0)
-println(buffered.receive(), buffered.receive(), buffered.receive())   // expect: a b c
-third.wait()                              // expect: sent c
+println(buffered.receive(), buffered.receive(), buffered.receive()) // expect: a b c
+third.wait()                                                        // expect: sent c
 
 // The values in the buffer can be received after the channel has been closed.
 buffered.send("d")
 buffered.close()
-println(buffered.receive(), buffered.receive())        // expect: d nil
+println(buffered.receive(), buffered.receive()) // expect: d nil
 
 // Closing wakes up those who wait.
 var empty = channel[int]()
@@ -41,23 +41,23 @@ var receivers = [spawn wait_value(), spawn wait_value()]
 fn send_one() { empty.send(1) }
 time.sleep(0)
 empty.close()
-println(receivers[0].wait(), receivers[1].wait())      // expect: nil nil
+println(receivers[0].wait(), receivers[1].wait()) // expect: nil nil
 var full = channel[int]()
 fn send_to_full() { full.send(1) }
 var sender = spawn send_to_full()
 time.sleep(0)
 full.close()
-try { sender.wait() } catch e errors.ChannelError { println(e) }   // expect: ChannelError: cannot send on a closed channel
-try { full.send(1) } catch e { println(e) }            // expect: ChannelError: cannot send on a closed channel
-try { full.close() } catch e { println(e) }            // expect: ChannelError: the channel is already closed
-try { _ = channel[int](-1) } catch e { println(e) }    // expect: ChannelError: the capacity -1 is negative
+try { sender.wait() } catch e errors.ChannelError { println(e) } // expect: ChannelError: cannot send on a closed channel
+try { full.send(1) } catch e { println(e) }                      // expect: ChannelError: cannot send on a closed channel
+try { full.close() } catch e { println(e) }                      // expect: ChannelError: the channel is already closed
+try { _ = channel[int](-1) } catch e { println(e) }              // expect: ChannelError: the capacity -1 is negative
 
 // Any type can be the one of the elements, and nil can be a value.
 alias Lists = channel[[]int]
 type Jobs channel[?string]
 var lists = Lists(1)
 lists.send([1, 2])
-println((lists.receive() ?? []).length, typeof(lists))  // expect: 2 channel[[]int]
+println((lists.receive() ?? []).length, typeof(lists)) // expect: 2 channel[[]int]
 var jobs = Jobs(3)
 jobs.send(nil)
 jobs.send("job")
@@ -69,14 +69,14 @@ println(typeof(jobs), typeof(channel[map[string]int]()), typeof(channel[fn(int) 
 // expect: Jobs channel[map[string]int] channel[fn(int) int] channel[channel[int]]
 var floats = channel[float](1)
 floats.send(1)
-println((floats.receive() ?? 0) / 2)                   // expect: 0.5
+println((floats.receive() ?? 0) / 2) // expect: 0.5
 
 // Through dynamic values, the types are checked at run time.
 var d any = channel[int](1)
-try { d.send("a") } catch e { println(e) }  // expect: TypeError: cannot use string as int in argument 1 of send
+try { d.send("a") } catch e { println(e) } // expect: TypeError: cannot use string as int in argument 1 of send
 d.send(7)
-println(d.receive(), d == numbers, d == d)             // expect: 7 false true
-try { for a, b in d { } } catch e { println(e) }       // expect: TypeError: a channel gives only one value for each iteration
+println(d.receive(), d == numbers, d == d)       // expect: 7 false true
+try { for a, b in d { } } catch e { println(e) } // expect: TypeError: a channel gives only one value for each iteration
 
 // Many producers and consumers: each value is received exactly once.
 var work = channel[int](4)
@@ -93,4 +93,4 @@ for p in producers { p.wait() }
 work.close()
 var total = 0
 for _ in 1..5 { total += totals.receive() ?? 0 }
-println(total)                                         // expect: 44850
+println(total) // expect: 44850

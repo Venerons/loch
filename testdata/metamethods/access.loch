@@ -22,24 +22,24 @@ var g = grid(2, 2)
 g[Cell{x: 1, y: 0}] = 5
 g[Cell{x: 1, y: 0}] += 2
 g[Cell{x: 0, y: 1}]++
-println(g[Cell{x: 1, y: 0}], g.cells, g.length)    // expect: 7 [0, 7, 1, 0] 4
+println(g[Cell{x: 1, y: 0}], g.cells, g.length) // expect: 7 [0, 7, 1, 0] 4
 for cell, value in g { if value > 0 { println(cell.x, cell.y, value) } }
 // expect: 1 0 7
 // expect: 0 1 1
-println(g(10), g(10, 1, 2), g(1, [4, 5]...))    // expect: 10 12 3
-try { g[Cell{x: 9, y: 9}] = 1 } catch e { println(typeof(e)) }    // expect: IndexError
+println(g(10), g(10, 1, 2), g(1, [4, 5]...))                   // expect: 10 12 3
+try { g[Cell{x: 9, y: 9}] = 1 } catch e { println(typeof(e)) } // expect: IndexError
 
 // Dynamic values.
 var d any = g
 d[Cell{x: 0, y: 0}] = 3
-println(d[Cell{x: 0, y: 0}], d.length, d(1, 2))    // expect: 3 4 2
+println(d[Cell{x: 0, y: 0}], d.length, d(1, 2)) // expect: 3 4 2
 for cell, value in d { print(value, "") }
-println()                                    // expect: 3 7 1 0 
-try { d["a"] = 1 } catch e { println(e.message()) }    // expect: cannot use string as Cell in argument 1 of Grid.__setindex
-try { d.length = 1 } catch e { println(e.message()) }    // expect: cannot assign to length: its value is computed by a metamethod
-try { d() } catch e { println(e.message()) }    // expect: Grid.__call expects at least 1 arguments, not 0
+println()                                             // expect: 3 7 1 0
+try { d["a"] = 1 } catch e { println(e.message()) }   // expect: cannot use string as Cell in argument 1 of Grid.__setindex
+try { d.length = 1 } catch e { println(e.message()) } // expect: cannot assign to length: its value is computed by a metamethod
+try { d() } catch e { println(e.message()) }          // expect: Grid.__call expects at least 1 arguments, not 0
 var task = spawn g(3)
-println(task.wait())                         // expect: 3
+println(task.wait()) // expect: 3
 fn deferred() { defer g(1) }
 deferred()
 
@@ -48,9 +48,9 @@ type Scale struct { factor float }
 fn (s Scale) __call(x float) float { return x * s.factor }
 fn (s Scale) __index(x float) string { return typeof(x) }
 var double = Scale{factor: 2}
-println(double(4), double[1], [Scale{factor: 1}][0](3))    // expect: 8 float 3
+println(double(4), double[1], [Scale{factor: 1}][0](3)) // expect: 8 float 3
 type Holder struct { apply Scale }
-println(Holder{apply: double}.apply(5))      // expect: 10
+println(Holder{apply: double}.apply(5)) // expect: 10
 
 // A tree that can be visited with a loop.
 type Tree struct {
@@ -65,7 +65,7 @@ fn (t Tree) __iter() iter[int] {
 }
 fn leaf(n int) Tree { return Tree{left: nil, right: nil, value: n} }
 for x in (Tree{left: leaf(1), right: leaf(3), value: 2}) { print(x, "") }
-println()                                    // expect: 1 2 3 
+println() // expect: 1 2 3
 // The iterator is closed as usual.
 type Resource struct { name string }
 fn (r Resource) __iter() iter[int] {
@@ -73,10 +73,10 @@ fn (r Resource) __iter() iter[int] {
   yield 1
   yield 2
 }
-for x in (Resource{name: "r"}) { break }       // expect: close r
+for x in (Resource{name: "r"}) { break } // expect: close r
 // The metamethod can also return an iterator created by another function.
 type Evens struct { limit int }
 fn evens(limit int) iter[int] { for i in 0..<limit { if i % 2 == 0 { yield i } } }
 fn (e Evens) __iter() iter[int] { return evens(e.limit) }
 for x in (Evens{limit: 5}) { print(x, "") }
-println()                                    // expect: 0 2 4 
+println() // expect: 0 2 4

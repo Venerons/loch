@@ -1,6 +1,6 @@
 // The exception of a task that nobody has waited for is reported at the end.
 import "std/time"
-fn fails(n) { return 1 / n }   // expect runtime error: DivisionError
+fn fails(n) { return 1 / n } // expect runtime error: DivisionError
 var kept = spawn fails(0)
 time.sleep(0)
-println("end")                 // expect: end
+println("end") // expect: end

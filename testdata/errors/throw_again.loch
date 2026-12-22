@@ -1,4 +1,4 @@
 fn f() {
-  return 1 / 0   // expect runtime error: DivisionError: division by zero
+  return 1 / 0 // expect runtime error: DivisionError: division by zero
 }
 try { f() } catch e { throw e }

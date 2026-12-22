@@ -1,1 +1,1 @@
-import "std/nothing"   // expect check error: there is no module "std/nothing"
+import "std/nothing" // expect check error: there is no module "std/nothing"

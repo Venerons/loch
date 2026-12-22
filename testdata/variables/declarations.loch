@@ -5,28 +5,28 @@ var (
   e = 5
   f, g float = 6, 7.5
 )
-println(a, b, c, d, e, f, g)    // expect: 1 2 three nil 5 6 7.5
+println(a, b, c, d, e, f, g) // expect: 1 2 three nil 5 6 7.5
 
 // All the values are evaluated before the assignment.
 a, b = b, a
-println(a, b)                   // expect: 2 1
+println(a, b) // expect: 2 1
 var list = [0, 1]
 var i = 0
 i, list[i] = 1, 9
-println(i, list)                // expect: 1 [9, 1]
+println(i, list) // expect: 1 [9, 1]
 _, c = 1, 2
-println(c)                      // expect: 2
+println(c) // expect: 2
 
 a += 5; a -= 1; a *= 4; a /= 3; a %= 5
-println(a)                      // expect: 3
+println(a) // expect: 3
 a <<= 4; a |= 1; a &= 0x11; a ^= 3; a >>= 1
-println(a)                      // expect: 9
+println(a) // expect: 9
 a++
 b--
-println(a, b)                   // expect: 10 0
+println(a, b) // expect: 10 0
 
 // The target of an update is evaluated only once.
 var calls = 0
 fn next() { calls++; return 0 }
 list[next()] += 1
-println(list, calls)            // expect: [10, 1] 1
+println(list, calls) // expect: [10, 1] 1

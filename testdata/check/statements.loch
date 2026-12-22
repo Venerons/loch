@@ -1,21 +1,21 @@
-if 1 { }                  // expect check error: a condition must be a bool, not int
-for "a" { }               // expect check error: a condition must be a bool, not string
-for x in 5 { }            // expect check error: cannot iterate over int
-for i in 1.."a" { }       // expect check error: the end of a range must be an int, not string
+if 1 { }            // expect check error: a condition must be a bool, not int
+for "a" { }         // expect check error: a condition must be a bool, not string
+for x in 5 { }      // expect check error: cannot iterate over int
+for i in 1.."a" { } // expect check error: the end of a range must be an int, not string
 for name in ["ada"] {
-  println(name + 1)       // expect check error: cannot add string and int
+  println(name + 1) // expect check error: cannot add string and int
 }
 for key, value in ({a: 1}) {
-  println(key + 1, value + 1)   // expect check error: cannot add string and int
+  println(key + 1, value + 1) // expect check error: cannot add string and int
 }
 switch 1 {
-  case "a":               // expect check error: cannot compare int and string
-  case 1..2.5:            // expect check error: the end of a range must be an int, not float
+  case "a":    // expect check error: cannot compare int and string
+  case 1..2.5: // expect check error: the end of a range must be an int, not float
 }
 switch "a" {
-  case 1..2:              // expect check error: a range contains integers, and cannot match string
+  case 1..2: // expect check error: a range contains integers, and cannot match string
 }
 switch {
-  case 1:                 // expect check error: a condition must be a bool, not int
-  case 1..2:              // expect check error: a condition must be a bool, not a range
+  case 1:    // expect check error: a condition must be a bool, not int
+  case 1..2: // expect check error: a condition must be a bool, not a range
 }

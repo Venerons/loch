@@ -1,1 +1,1 @@
-var p = int{x: 1}   // expect check error: a struct literal must begin with the name of a struct type
+var p = int{x: 1} // expect check error: a struct literal must begin with the name of a struct type

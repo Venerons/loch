@@ -1,2 +1,2 @@
 var x
-println(int(x))   // expect runtime error: NilError: cannot convert nil to int
+println(int(x)) // expect runtime error: NilError: cannot convert nil to int

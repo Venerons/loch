@@ -1,4 +1,4 @@
 type A int
 type B int
 var a any = A(1)
-println(a + B(1))   // expect runtime error: TypeError: cannot add A and B
+println(a + B(1)) // expect runtime error: TypeError: cannot add A and B

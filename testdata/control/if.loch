@@ -7,11 +7,11 @@ fn sign(x) {
     return "zero"
   }
 }
-println(sign(-1), sign(1), sign(0))     // expect: negative positive zero
+println(sign(-1), sign(1), sign(0)) // expect: negative positive zero
 
 if n := 3; n > 5 {
   println("no")
 } else if m := n * 2; m > 5 {
-  println(n, m)                         // expect: 3 6
+  println(n, m) // expect: 3 6
 }
-if ({a: 1}).a == 1 { println("map") }   // expect: map
+if ({a: 1}).a == 1 { println("map") } // expect: map

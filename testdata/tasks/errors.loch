@@ -25,10 +25,10 @@ fn slow() string { time.sleep(0.03); return "result" }
 var s = spawn slow()
 try { s.wait(0.001) } catch e errors.TimeoutError { println(e) }
 // expect: TimeoutError: the task has not ended within 0.001 seconds
-try { s.wait(0) } catch e errors.TimeoutError { println("not yet") }   // expect: not yet
-println(s.wait(10))                  // expect: result
+try { s.wait(0) } catch e errors.TimeoutError { println("not yet") } // expect: not yet
+println(s.wait(10))                                                  // expect: result
 
 // If the task ends in time, the rest of the timeout is ignored.
 var quick = spawn divide(6, 3)
-println(quick.wait(0))               // expect: 2
+println(quick.wait(0)) // expect: 2
 time.sleep(0.001)

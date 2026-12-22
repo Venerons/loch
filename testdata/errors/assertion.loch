@@ -1,2 +1,2 @@
 var x any = "a"
-println(x.(int))   // expect runtime error: TypeError: the value is string, not int
+println(x.(int)) // expect runtime error: TypeError: the value is string, not int

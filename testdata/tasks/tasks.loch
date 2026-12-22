@@ -12,7 +12,7 @@ fn work(name string, steps int) int {
 // A task starts when the current one waits, and tasks proceed in turn.
 var a = spawn work("a", 3)
 var b task[int] = spawn work("b", 2)
-println("main", typeof(a), a)        // expect: main task[int] task
+println("main", typeof(a), a) // expect: main task[int] task
 println(a.wait() + b.wait())
 // expect: a 1
 // expect: b 1
@@ -20,57 +20,57 @@ println(a.wait() + b.wait())
 // expect: b 2
 // expect: a 3
 // expect: 50
-println(a.wait(), a.wait(1))         // expect: 30 30
+println(a.wait(), a.wait(1)) // expect: 30 30
 
 // The function and its arguments are evaluated immediately.
 var word = "before"
 fn show(s string) { println("show", s) }
 var shown = spawn show(word)
 word = "after"
-shown.wait()                         // expect: show before
+shown.wait() // expect: show before
 
 // Several results, or none.
 fn pair() (int, string) { return 1, "x" }
 var p = spawn pair()
 var n, s = p.wait()
-println(typeof(p), n + 1, s)         // expect: task[int, string] 2 x
+println(typeof(p), n + 1, s) // expect: task[int, string] 2 x
 var none task = spawn show("none")
-none.wait()                          // expect: show none
+none.wait() // expect: show none
 
 // What follows spawn is a whole call, also of a method.
 type Counter struct { count int }
 fn (c Counter) next() int { c.count++; return c.count }
 fn counter() Counter { return Counter{count: 5} }
 println((spawn counter().next()).wait())     // expect: 6
-println((spawn clone([1, 2])).wait().length)  // expect: 2
+println((spawn clone([1, 2])).wait().length) // expect: 2
 
 // Dynamic functions and tasks.
 fn double(x) { return x * 2 }
 var f any = double
 var d = spawn f(4)
-println(typeof(d), d.wait() + 1)     // expect: task[any] 9
-try { d.wait(1, 2) } catch e { println(e) }    // expect: TypeError: wait expects at most 1 arguments, not 2
-try { d.wait("a") } catch e { println(e) }     // expect: TypeError: cannot use string as float in argument 1 of wait
-try { var t task[int] = d } catch e { println(e) }   // expect: TypeError: cannot use task[any] as task[int] in the variable t
+println(typeof(d), d.wait() + 1)                   // expect: task[any] 9
+try { d.wait(1, 2) } catch e { println(e) }        // expect: TypeError: wait expects at most 1 arguments, not 2
+try { d.wait("a") } catch e { println(e) }         // expect: TypeError: cannot use string as float in argument 1 of wait
+try { var t task[int] = d } catch e { println(e) } // expect: TypeError: cannot use task[any] as task[int] in the variable t
 
 // Tasks are compared by identity.
 var same = a
-println(same == a, a == b)           // expect: true false
+println(same == a, a == b) // expect: true false
 
 // The results are not shared by those who wait.
 fn list() []int { return [1] }
 fn change(x float) { x += 1 }
 var one = spawn work("one", 1)
-change(one.wait())                   // expect: one 1
-println(one.wait())                  // expect: 10
+change(one.wait())  // expect: one 1
+println(one.wait()) // expect: 10
 
 // Many tasks waiting for the same one, and tasks started by tasks.
 fn wait_for(t task[int], i int) int { return t.wait() + i }
 var slow = spawn fn () int { time.sleep(0.01); return 100 }()
 var waiting = [spawn wait_for(slow, 1), spawn wait_for(slow, 2)]
-println(waiting[1].wait(), waiting[0].wait())  // expect: 102 101
+println(waiting[1].wait(), waiting[0].wait()) // expect: 102 101
 fn sum(n int) int {
   if n == 0 { return 0 }
   return n + (spawn sum(n - 1)).wait()
 }
-println(sum(500))                    // expect: 125250
+println(sum(500)) // expect: 125250

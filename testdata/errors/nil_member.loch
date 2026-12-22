@@ -1,2 +1,2 @@
 var user = {}
-println(user.address.city)   // expect runtime error: NilError: cannot access city: the value is nil
+println(user.address.city) // expect runtime error: NilError: cannot access city: the value is nil

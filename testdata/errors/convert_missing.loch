@@ -1,2 +1,2 @@
 type P struct { x int; tags []string }
-println(P({x: 1}))   // expect runtime error: ConversionError: cannot convert the object to P: there is no entry tags
+println(P({x: 1})) // expect runtime error: ConversionError: cannot convert the object to P: there is no entry tags

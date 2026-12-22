@@ -1,5 +1,5 @@
 // The variable hides the predeclared function also before its declaration.
-fn f() { return min + 1 }   // expect runtime error: min is used before its declaration is executed
-println(min(1, 2))          // expect: 1
+fn f() { return min + 1 } // expect runtime error: min is used before its declaration is executed
+println(min(1, 2))        // expect: 1
 f()
 var min = 1

@@ -1,3 +1,3 @@
 type P struct { x int; tags []string }
 var p any = P{x: 1, tags: []}
-p.x = "a"   // expect runtime error: TypeError: cannot use string as int in field x
+p.x = "a" // expect runtime error: TypeError: cannot use string as int in field x

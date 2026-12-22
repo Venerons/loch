@@ -1,1 +1,1 @@
-alias A = []A   // expect check error: the type A is defined in terms of itself
+alias A = []A // expect check error: the type A is defined in terms of itself

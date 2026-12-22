@@ -12,12 +12,12 @@ println(1 == nil)         // expect check error: a value of type int is never ni
 println(println == print) // expect check error: functions cannot be compared
 println(min(1, "a"))      // expect check error: cannot compare string and int with <
 var name ?string = nil
-println((name ?? 5))      // expect check error: cannot use 5 (int) as string
+println((name ?? 5)) // expect check error: cannot use 5 (int) as string
 
 type Meters float
 type Feet float
-println(Meters(1) + Feet(1))    // expect check error: cannot add Meters and Feet
+println(Meters(1) + Feet(1)) // expect check error: cannot add Meters and Feet
 type Color enum { Red }
-println(Color.Red + 1)    // expect check error: cannot add Color and int
-println(Color.Red == 0)   // expect check error: cannot compare Color and int
-println(Color.Blue)       // expect check error: Color has no enumerator Blue
+println(Color.Red + 1)  // expect check error: cannot add Color and int
+println(Color.Red == 0) // expect check error: cannot compare Color and int
+println(Color.Blue)     // expect check error: Color has no enumerator Blue

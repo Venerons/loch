@@ -5,16 +5,16 @@ fn outer() {
   var f = fn () { return x }
   var before = f()
   var x = "local"
-  println(before, f(), x)                      // expect: module module local
+  println(before, f(), x) // expect: module module local
   var g = fn () { return fn () { return x } }
-  println(g()())                               // expect: local
+  println(g()()) // expect: local
 }
 outer()
 
 // The variables of the module are visible also if declared later.
 fn read() { return later }
 var later = "declared"
-println(read())                                // expect: declared
+println(read()) // expect: declared
 
 // The copies of the loop variables keep their place.
 var fs = []
@@ -22,4 +22,4 @@ for i := 0; i < 2; i++ {
   var i = i * 10
   fs.push(fn () { return i })
 }
-println(fs[0](), fs[1]())                      // expect: 0 10
+println(fs[0](), fs[1]()) // expect: 0 10

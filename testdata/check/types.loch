@@ -1,11 +1,11 @@
-type Tree struct { left Tree }        // expect check error: the type Tree contains itself
-type A struct { b B }                 // expect check error: the type A contains itself
-type B struct { A }                   // expect check error: the type B contains itself
+type Tree struct { left Tree } // expect check error: the type Tree contains itself
+type A struct { b B }          // expect check error: the type A contains itself
+type B struct { A }            // expect check error: the type B contains itself
 type List struct { next ?List; others []List }
-type Keys map[[]int]int               // expect check error: []int cannot be the type of the keys of a map
+type Keys map[[]int]int // expect check error: []int cannot be the type of the keys of a map
 type I interface { m() int }
-type J interface { I; m() string }    // expect check error: the method m is declared twice, with different types
-var x Missing = 1                     // expect check error: undefined: Missing
+type J interface { I; m() string } // expect check error: the method m is declared twice, with different types
+var x Missing = 1                  // expect check error: undefined: Missing
 var number = 1
-var y number.Name = 1                 // expect check error: number is not a module
-var z nil = nil                       // expect check error: nil is not a type
+var y number.Name = 1 // expect check error: number is not a module
+var z nil = nil       // expect check error: nil is not a type

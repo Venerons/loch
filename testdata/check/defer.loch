@@ -1,1 +1,1 @@
-defer int("1")   // expect check error: defer requires a function call, not a conversion
+defer int("1") // expect check error: defer requires a function call, not a conversion

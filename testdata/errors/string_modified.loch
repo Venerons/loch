@@ -1,2 +1,2 @@
 var s any = "abc"
-s[0] = "x"   // expect runtime error: TypeError: strings cannot be modified
+s[0] = "x" // expect runtime error: TypeError: strings cannot be modified

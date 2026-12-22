@@ -1,28 +1,28 @@
 for i in 1..5 { print(i, "") }
-println()                               // expect: 1 2 3 4 5
+println() // expect: 1 2 3 4 5
 for i in 0..<3 { print(i, "") }
-println()                               // expect: 0 1 2
+println() // expect: 0 1 2
 for i in 3..1 { println("never") }
 for i in 5..<5 { println("never") }
 for i in 9223372036854775806..9223372036854775807 { print(i, "") }
-println()                               // expect: 9223372036854775806 9223372036854775807
+println() // expect: 9223372036854775806 9223372036854775807
 
 var n = 3
 for n > 0 { print(n, ""); n-- }
-println()                               // expect: 3 2 1
+println() // expect: 3 2 1
 for { n++; if n == 5 { break } }
-println(n)                              // expect: 5
+println(n) // expect: 5
 
 for name in ["ada", "alan"] { print(name, "") }
-println()                               // expect: ada alan
+println() // expect: ada alan
 for i, name in ["ada", "alan"] { print(i, name, "") }
-println()                               // expect: 0 ada 1 alan
+println() // expect: 0 ada 1 alan
 for key in ({a: 1, b: 2}) { print(key, "") }
-println()                               // expect: a b
+println() // expect: a b
 for key, value in ({a: 1, b: 2}) { print(key, value, "") }
-println()                               // expect: a 1 b 2
+println() // expect: a 1 b 2
 for _, value in [7, 8] { print(value, "") }
-println()                               // expect: 7 8
+println() // expect: 7 8
 
 // The body may modify what is being iterated.
 var list = [1, 2, 3]
@@ -30,7 +30,7 @@ for x in list {
   if x < 3 { list.push(x + 10) }
   print(x, "")
 }
-println()                               // expect: 1 2 3 11 12
+println() // expect: 1 2 3 11 12
 var m = {a: 1, b: 2, c: 3}
 for key in m {
   m.delete(key)
@@ -38,7 +38,7 @@ for key in m {
   if key == "c" { m.d = 4 }
   print(key, "")
 }
-println(m)                              // expect: a c d {}
+println(m) // expect: a c d {}
 
 outer:
 for i in 1..3 {
@@ -48,7 +48,7 @@ for i in 1..3 {
     print(i, j, "")
   }
 }
-println()                               // expect: 1 1 2 1
+println() // expect: 1 1 2 1
 
 fn find(items, wanted) {
   for i, item in items {
@@ -56,4 +56,4 @@ fn find(items, wanted) {
   }
   return nil
 }
-println(find([5, 6, 7], 6), find([], 1))   // expect: 1 nil
+println(find([5, 6, 7], 6), find([], 1)) // expect: 1 nil

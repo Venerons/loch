@@ -225,11 +225,11 @@ escape                 = `\` ( "a" | "b" | "f" | "n" | "r" | "t" | "v" | `\` | `
 ```
 
 ```
-`raw\n string`       // contains a backslash and an n
+`raw\n string` // contains a backslash and an n
 "Hello, world!\n"
 "日本語"
 "\u65e5本\U00008a9e"
-"\xff"               // a single byte 0xFF
+"\xff" // a single byte 0xFF
 ```
 
 # The typing model
@@ -245,12 +245,12 @@ Operations on values whose static type is known are verified at check time: call
 Operations on values of static type `any` are allowed by the checker and verified at run time. If such an operation is not valid for the actual value, a [`TypeError` or `NilError`](#run-time-errors) exception is thrown.
 
 ```
-fn add(a int, b int) int { return a + b }   // fully typed: checked before execution
-fn join(a, b) { return a + b }              // a and b are dynamic: checked at run time
+fn add(a int, b int) int { return a + b } // fully typed: checked before execution
+fn join(a, b) { return a + b }            // a and b are dynamic: checked at run time
 
-add(1, "two")        // check-time error
-join(1, "two")       // TypeError at run time: cannot add int and string
-join("a", "b")       // "ab"
+add(1, "two")  // check-time error
+join(1, "two") // TypeError at run time: cannot add int and string
+join("a", "b") // "ab"
 ```
 
 ## Boundaries between dynamic and typed code
@@ -258,8 +258,8 @@ join("a", "b")       // "ab"
 A value of static type `any` may be used wherever a value of a more specific type is expected: assigned to a typed variable, passed to a typed parameter, returned from a function with a typed result, stored in a field, in an array or in a map. At that point, the run time checks that the value *conforms* to the expected type, and throws a `TypeError` if it does not. In this way a typed variable always holds a value of its type, even when that value comes from dynamic code.
 
 ```
-var x = parse_something()     // x has static type any
-var n int = x                 // checked at run time: x must hold an int
+var x = parse_something() // x has static type any
+var n int = x             // checked at run time: x must hold an int
 ```
 
 A number is converted to a wider type, as in any assignment: an `int` held by a value of type `any` can be assigned to a `float` variable, but not to a `byte` one, whatever its value.
@@ -284,12 +284,12 @@ A variable is a storage location holding a value. A variable is introduced by a 
 The static type of a variable is the type given in its declaration, the type of its initial value if no type is given, or `any` if neither is given. A variable of type `any` may hold any value, including `nil`, and the type of the value it holds may change over time.
 
 ```
-var x any = 42       // static type any, currently holding an int
-x = "hello"          // now holding a string
-var y                // static type any, value nil
-var z = 42           // static type int, inferred
+var x any = 42 // static type any, currently holding an int
+x = "hello"    // now holding a string
+var y          // static type any, value nil
+var z = 42     // static type int, inferred
 var name string = "ada"
-var age ?int = nil   // optional: may hold nil
+var age ?int = nil // optional: may hold nil
 ```
 
 ## Initialization
@@ -309,7 +309,7 @@ fn sign(x int) string {
   } else {
     s = "non-negative"
   }
-  return s         // ok: s is assigned on both paths
+  return s // ok: s is assigned on both paths
 }
 ```
 
@@ -347,13 +347,13 @@ Integer literals have type `int` by default, and floating-point literals have ty
 Numeric values are implicitly converted to a wider type when needed: `byte` to `int` or `float`, and `int` to `float`. When the operands of an arithmetic or comparison operator have different numeric types, the narrower one is converted to the wider one first. All other conversions are [explicit](#conversions).
 
 ```
-var i = 10           // int
-var f = 2.5          // float
-var r = i * f        // float: i is converted to float
+var i = 10    // int
+var f = 2.5   // float
+var r = i * f // float: i is converted to float
 var b byte = 255
-var c = b + 1        // int: b is converted to int
-var n int = 2.5      // illegal: float does not convert implicitly to int
-var m = int(2.5)     // 2
+var c = b + 1    // int: b is converted to int
+var n int = 2.5  // illegal: float does not convert implicitly to int
+var m = int(2.5) // 2
 ```
 
 Integer arithmetic wraps around on overflow, using two's complement for `int` and modulo 256 for `byte`.
@@ -370,10 +370,10 @@ A string is an immutable sequence of bytes, by convention the UTF-8 encoding of 
 
 ```
 var s = "héllo"
-s.length             // 6: "é" takes two bytes
-s[0]                 // 104, the byte 'h'
-s[1:3]               // "é"
-for c in s { print(c, " ") }   // h é l l o
+s.length                     // 6: "é" takes two bytes
+s[0]                         // 104, the byte 'h'
+s[1:3]                       // "é"
+for c in s { print(c, " ") } // h é l l o
 ```
 
 More operations on strings are provided by the standard module `std/strings`.
@@ -388,15 +388,15 @@ ElementType = Type .
 ```
 
 ```
-var my_array = [1, 2, 3, 4, 5]   // []int
-my_array[0]                      // 1
-my_array.length                  // 5
+var my_array = [1, 2, 3, 4, 5] // []int
+my_array[0]                    // 1
+my_array.length                // 5
 my_array.push(6)
-my_array.length                  // 6
+my_array.length // 6
 
 var bytes []byte = [1, 2, 3]
 var empty []string = []
-var mixed = [1, "two", 3.0]      // []any
+var mixed = [1, "two", 3.0] // []any
 ```
 
 Indexing outside the valid range throws an `IndexError`. An array remembers its element type at run time: an array of type `[]int` only accepts `int` elements, even when it is used from dynamic code.
@@ -422,12 +422,12 @@ KeyType = Type .
 The key type must be `bool`, a numeric type, `string`, an enum type, a struct type (compared by identity, and without the metamethods [`__eq` and `__compare`](#metamethods)), a [union](#union-types) of these types, a [type parameter](#constraints) that can only stand for these types, or `any` (in which case keys are checked at run time). A floating-point NaN cannot be used as a key.
 
 ```
-var ages map[string]int = { "ada": 36, "alan": 41 }
+var ages map[string]int = {"ada": 36, "alan": 41}
 
-ages["ada"]              // 36, of type ?int
-ages["grace"]            // nil: no such key
+ages["ada"]   // 36, of type ?int
+ages["grace"] // nil: no such key
 ages["grace"] = 85
-ages.length              // 3
+ages.length // 3
 ages.delete("alan")
 ```
 
@@ -449,10 +449,10 @@ Member | Description
 The predeclared type `object` is an alias for `map[string]any`: a map from names to values of any type. Objects are Loch's *dynamic objects*, the equivalent of JavaScript objects and Lua tables. They are written with map literals whose keys are plain names, and, in addition to indexing, their entries can be accessed with the dot notation:
 
 ```
-var user = { name: "ada", age: 36 }    // object
-user.name                               // "ada", same as user["name"]
-user.email = "ada@example.com"          // adds a new entry
-user.phone                              // nil: no such entry
+var user = {name: "ada", age: 36} // object
+user.name                         // "ada", same as user["name"]
+user.email = "ada@example.com"    // adds a new entry
+user.phone                        // nil: no such entry
 for key, value in user { println(key, value) }
 ```
 
@@ -484,7 +484,7 @@ type User struct {
 
 var p = Point{x: 1, y: 2}
 p.x = 10
-p.z = 3              // check-time error: Point has no field z
+p.z = 3 // check-time error: Point has no field z
 ```
 
 Every field must have a type, which may be `any`. A struct literal must give a value to every field, except the fields of type `any`, which are `nil` if omitted. Accessing a field that does not exist is an error at check time, or a `TypeError` at run time if the struct is used through a value of type `any`.
@@ -496,7 +496,7 @@ A struct type may refer to itself through a field of optional type (or an array 
 ```
 type Node struct {
   value int
-  next ?Node       // nil at the end of the list
+  next ?Node // nil at the end of the list
 }
 ```
 
@@ -512,8 +512,8 @@ type Dog struct {
 }
 
 var d = Dog{Animal: Animal{name: "rex"}, breed: "beagle"}
-d.name               // "rex", promoted from Animal
-d.describe()         // "I am rex"
+d.name       // "rex", promoted from Animal
+d.describe() // "I am rex"
 ```
 
 ## Function types
@@ -596,9 +596,9 @@ Enumerators are referred to through their type, as in `Color.Red`. Each enumerat
 
 ```
 var c = Color.Green
-int(c)               // 1
-Color(2)             // Color.Blue
-tostring(c)          // "Green"
+int(c)      // 1
+Color(2)    // Color.Blue
+tostring(c) // "Green"
 ```
 
 ## Task types
@@ -614,8 +614,8 @@ A channel lets [tasks](#tasks) communicate by sending and receiving values of a 
 A channel is created by calling its type like a function: `channel[T]()` creates an unbuffered channel, and `channel[T](capacity)` a channel with a buffer for `capacity` values, an `int`. The element type cannot be omitted; use `channel[any]` for a channel of values of any type. A negative capacity throws a `ChannelError`. Like that of an array, the type of the elements is fixed: a `channel[int]` is not a `channel[any]`.
 
 ```
-var ch = channel[int]()          // unbuffered
-var jobs = channel[Job](100)     // buffered, capacity 100
+var ch = channel[int]()      // unbuffered
+var jobs = channel[Job](100) // buffered, capacity 100
 ```
 
 The operations on channels are described in [Concurrency](#channels).
@@ -646,12 +646,12 @@ fn find(users []User, name string) ?User {
   return nil
 }
 
-var u = find(users, "ada")       // ?User
-u.name                           // check-time error: u may be nil
+var u = find(users, "ada") // ?User
+u.name                     // check-time error: u may be nil
 if u != nil {
-  println(u.name)                // ok: here u is a User
+  println(u.name) // ok: here u is a User
 }
-println((u ?? guest).name)       // ok
+println((u ?? guest).name) // ok
 ```
 
 ### Narrowing
@@ -675,9 +675,9 @@ var current ?User = nil
 fn login(u User) { current = u }
 
 fn show() {
-  if current != nil { println(current.name) }     // check-time error: current may be nil
+  if current != nil { println(current.name) } // check-time error: current may be nil
   var user = current
-  if user != nil { println(user.name) }           // ok
+  if user != nil { println(user.name) } // ok
 }
 ```
 
@@ -689,7 +689,7 @@ fn greet(name ?string) {
     println("hello, stranger")
     return
   }
-  println("hello, ${name}")    // name is a string here
+  println("hello, ${name}") // name is a string here
 }
 
 if next := node.next; next != nil {
@@ -704,14 +704,14 @@ The *union type* `A | B` contains all the values of `A` and all the values of `B
 ```
 fn show(x float | string) string {
   switch v := x.(type) {
-    case float:  return "number ${v}"
+    case float: return "number ${v}"
     case string: return "text " + v
   }
 }
 
-show(2.5)            // "number 2.5"
-show(1)              // "number 1": 1 is converted to float
-show(true)           // check-time error: a bool is neither a float nor a string
+show(2.5)  // "number 2.5"
+show(1)    // "number 1": 1 is converted to float
+show(true) // check-time error: a bool is neither a float nor a string
 ```
 
 The `|` binds less tightly than the other type operators: `[]int | string` is an array or a string, while an array of both is written `[](int | string)`. The result type of a function type extends as far as possible: `fn() int | string` returns a union.
@@ -728,13 +728,13 @@ A literal is treated as a value of the type that it would have without a context
 type Meters float
 type Feet float
 
-var a float | string = 1               // a float
-var b Meters | string = 1              // a Meters
-var c Meters | Feet = 1                // check-time error: it could be either
-var d Meters | Feet = Feet(1)          // ok
-var e []int | []string = [1, 2]        // a []int
-var f []int | []string = []            // check-time error: it could be either
-var g []int | string = []              // a []int
+var a float | string = 1        // a float
+var b Meters | string = 1       // a Meters
+var c Meters | Feet = 1         // check-time error: it could be either
+var d Meters | Feet = Feet(1)   // ok
+var e []int | []string = [1, 2] // a []int
+var f []int | []string = []     // check-time error: it could be either
+var g []int | string = []       // a []int
 ```
 
 Only the following operations are possible on a value of union type:
@@ -755,7 +755,7 @@ A union is never inferred from the values: `[1, "a"]` has type `[]any`. In an ex
 
 ```
 var data any = json.decode(text)
-println(data.users[0].name)          // checked at run time
+println(data.users[0].name) // checked at run time
 ```
 
 The built-in function [`typeof`](#built-in-functions) returns the name of the actual type of a value.
@@ -783,7 +783,7 @@ type Stack[T any] struct {
 fn (s Stack[T]) push(v T) { s.items.push(v) }
 
 var s = Stack[string]{items: []}
-var m = max_of(3, 7)             // T is inferred as int
+var m = max_of(3, 7) // T is inferred as int
 var f = max_of[float](1, 2.5)
 ```
 
@@ -817,7 +817,7 @@ fn sum[T number](list []T) T {
 }
 
 fn add[T any](a T, b T) T {
-  return a + b                   // check-time error: not every type has a sum
+  return a + b // check-time error: not every type has a sum
 }
 ```
 
@@ -863,11 +863,11 @@ fn map_all[T, U any](list []T, f fn(T) U) []U {
 
 fn pick[T any](a T, b T) T { return a }
 
-map_all(["a", "bc"], fn (s) int { return s.length })    // T is string, U is int
-["a", "bc"].map_all(fn (s) int { return s.length })     // the same
-pick(1, 2.5)                                            // T is float
-pick(circle, square)                                    // check-time error
-pick[Shape](circle, square)                             // ok
+map_all(["a", "bc"], fn (s) int { return s.length }) // T is string, U is int
+["a", "bc"].map_all(fn (s) int { return s.length })  // the same
+pick(1, 2.5)                                         // T is float
+pick(circle, square)                                 // check-time error
+pick[Shape](circle, square)                          // ok
 ```
 
 A call with [uniform function call syntax](#uniform-function-call-syntax) always infers the type arguments: to write them, use the ordinary syntax.
@@ -877,8 +877,8 @@ A call with [uniform function call syntax](#uniform-function-call-syntax) always
 A generic type can refer to itself, as in `type Tree[T ordered] struct { left, right ?Tree[T] }`. It is a check-time error if completing an instance requires a larger one, without end:
 
 ```
-type Node[T any] struct { next ?Node[[]T] }    // check-time error: Node[int] needs
-                                               // Node[[]int], which needs Node[[][]int], ...
+type Node[T any] struct { next ?Node[[]T] } // check-time error: Node[int] needs
+                                            // Node[[]int], which needs Node[[][]int], ...
 ```
 
 A generic function, instead, can call itself with larger types, because the instances are created when they are needed.
@@ -943,10 +943,10 @@ The import path identifies the module:
 The imported module is bound to a name, by default the last element of its path, through which its exported names are accessed. An explicit name may be given instead, and must be if the last element is not a valid identifier, as in `import utils "./my-utils"`. With a period `.` instead of a name, the exported names are imported directly into the file, without qualification; they must not conflict with the other names declared at the top level of the module.
 
 ```
-import "std/math"            // math.sqrt(2.0)
-import m "std/math"          // m.sqrt(2.0)
-import . "std/math"          // sqrt(2.0)
-import "./geometry"          // geometry.area(shape)
+import "std/math"   // math.sqrt(2.0)
+import m "std/math" // m.sqrt(2.0)
+import . "std/math" // sqrt(2.0)
+import "./geometry" // geometry.area(shape)
 import (
   "std/os"
   "std/json"
@@ -967,7 +967,7 @@ The top-level declarations of a module are private to it, unless they are preced
 export var version = "1.0"
 export type Point struct { x, y float }
 export fn distance(a Point, b Point) float { … }
-fn helper() { … }            // private to this module
+fn helper() { … } // private to this module
 ```
 
 The fields and methods of a type are accessible wherever its values are, so method declarations cannot be preceded by `export`. Modules that import an exported variable always see its current value, but cannot assign to it; they can, however, modify the object it refers to.
@@ -1030,9 +1030,9 @@ AliasDecl = "alias" identifier [ TypeParameters ] "=" Type .
 ```
 
 ```
-alias Bytes = []byte         // another name for []byte
+alias Bytes = []byte // another name for []byte
 alias Table[V any] = map[string]V
-type Meters float            // a new type, distinct from float
+type Meters float // a new type, distinct from float
 type Tree[T ordered] struct {
   left, right ?Tree[T]
   value T
@@ -1052,7 +1052,7 @@ fn add(a int, b int) int {
   return a + b
 }
 
-fn greet(name) {                  // name has type any
+fn greet(name) { // name has type any
   println("hello, ${name}")
 }
 
@@ -1079,13 +1079,13 @@ fn (r Rect) area() float {
 }
 
 fn (r Rect) scale(k float) {
-  r.width *= k                  // modifies the caller's struct
+  r.width *= k // modifies the caller's struct
   r.height *= k
 }
 
 var r = Rect{width: 2, height: 3}
 r.scale(2)
-r.area()                          // 24
+r.area() // 24
 ```
 
 Methods can only be declared at the top level of a module. The receiver type must be a named type declared in the same module, and must not be an interface, optional or union type. Since structs, arrays and maps are references, a method can modify the receiver; for value types, such as `type Meters float`, the receiver is a copy. The *method set* of a type is the set of methods declared for it, plus those promoted from embedded fields.
@@ -1117,7 +1117,7 @@ type Vec2 struct { x, y float }
 fn (a Vec2) __add(b Vec2) Vec2 { return Vec2{x: a.x + b.x, y: a.y + b.y} }
 fn (a Vec2) __tostring() string { return "(${a.x}, ${a.y})" }
 
-println(Vec2{x: 1, y: 2} + Vec2{x: 3, y: 4})     // (4, 6)
+println(Vec2{x: 1, y: 2} + Vec2{x: 3, y: 4}) // (4, 6)
 ```
 
 For a binary operator, the metamethod of the left operand is used; for `+` and `*`, if only the right operand defines it, it is used with the operands swapped: with `fn (a Vec2) __mul(k float) Vec2`, both `v * 2` and `2 * v` are possible. This requires a left operand whose static type tells exactly which values it has, or `any`: not an interface, a union or a type parameter, whose values could have a metamethod of their own. The statements `++` and `--` can only be applied to numbers.
@@ -1132,7 +1132,7 @@ fn (a Version) __compare(b Version) int {
   return a.minor - b.minor
 }
 
-Version{major: 1, minor: 2} < Version{major: 1, minor: 10}      // true
+Version{major: 1, minor: 2} < Version{major: 1, minor: 10} // true
 ```
 
 The values of a type that declares `__eq` or `__compare` cannot be the keys of a map: keys are compared by identity, and two equal values would be different keys.
@@ -1166,7 +1166,7 @@ fn evens(limit int) iter[int] {
   }
 }
 
-for e in evens(10) { print(e, " ") }    // 0 2 4 6 8
+for e in evens(10) { print(e, " ") } // 0 2 4 6 8
 ```
 
 A function without `yield` whose result is an iterator is an ordinary function, which returns an iterator created by another one.
@@ -1181,7 +1181,7 @@ fn numbers_in(path string) iter[int] {
 }
 
 for n in numbers_in("data.txt") {
-  if n < 0 { break }                    // the file is closed here
+  if n < 0 { break } // the file is closed here
 }
 ```
 
@@ -1219,10 +1219,10 @@ FieldValue   = MemberName ":" Expression .
 An array literal lists the elements of a new array. Its type is taken from the context, if the literal is assigned to a variable, passed to a parameter or returned as a result of known array type. Otherwise, its element type is the common type of its elements, or `any` if they have different types or there are none. The context may also require a declared type: with `type Names []string`, the literal in `var n Names = ["ada"]` has type `Names`. The same applies to map and function literals.
 
 ```
-var a = [1, 2, 3]            // []int
-var b []float = [1, 2, 3]    // []float
-var c = [1, "two"]           // []any
-var d = []                   // []any
+var a = [1, 2, 3]         // []int
+var b []float = [1, 2, 3] // []float
+var c = [1, "two"]        // []any
+var d = []                // []any
 ```
 
 ### Map and object literals
@@ -1232,11 +1232,11 @@ A map literal lists the entries of a new map. A key written as a plain name stan
 The type of a map literal is taken from the context, if it is assigned to a variable, passed to a parameter or returned as a result of known map type. Otherwise, it is an [`object`](#objects), and its keys must be strings.
 
 ```
-var user = { name: "ada", age: 36 }                  // object
-var ages map[string]int = { ada: 36, alan: 41 }      // map[string]int
-var squares map[int]int = { 1: 1, 2: 4, 3: 9 }
+var user = {name: "ada", age: 36}             // object
+var ages map[string]int = {ada: 36, alan: 41} // map[string]int
+var squares map[int]int = {1: 1, 2: 4, 3: 9}
 var field = "email"
-var entry = { [field]: "ada@example.com" }           // { email: … }
+var entry = {[field]: "ada@example.com"} // { email: … }
 ```
 
 An expression statement cannot begin with `{`. In the header of an `if`, `for` or `switch` statement, map literals and [struct literals](#struct-literals) must be enclosed in parentheses, because the brace would otherwise start the block.
@@ -1258,11 +1258,11 @@ An interpreted string literal may contain *interpolations*: an expression enclos
 ```
 var name = "ada"
 var items = [1, 2, 3]
-println("hello, ${name}!")                       // hello, ada!
-println("${items.length} items: ${items}")       // 3 items: [1, 2, 3]
+println("hello, ${name}!")                 // hello, ada!
+println("${items.length} items: ${items}") // 3 items: [1, 2, 3]
 println("total: ${price * quantity} EUR")
-println("user: ${user.name ?? "anonymous"}")     // string literals may be nested
-println("cost: \${price}")                       // cost: ${price}
+println("user: ${user.name ?? "anonymous"}") // string literals may be nested
+println("cost: \${price}")                   // cost: ${price}
 ```
 
 The expression may be any expression, including function calls and string literals, but it may not contain newlines. A `$` that is not followed by `{` is an ordinary character. Raw string literals do not support interpolation. To control the formatting of numbers, such as the number of decimal places, use the functions of the module `std/fmt`.
@@ -1284,7 +1284,7 @@ fn count(list []int, accept fn(int) bool) int {
 
 var square = fn (x float) float { return x * x }
 var numbers = [3, 1, 2]
-count(numbers, fn (n) { return n > 1 })        // 2
+count(numbers, fn (n) { return n > 1 }) // 2
 ```
 
 When a function literal is used where a function of known type is expected, as in the call to `count` above, its parameters without a type take the types of the expected function, and its result type is inferred likewise. In the example, `n` has type `int`.
@@ -1298,8 +1298,8 @@ fn counter() fn() int {
 }
 
 var next_id = counter()
-next_id()            // 1
-next_id()            // 2
+next_id() // 1
+next_id() // 2
 ```
 
 ## Primary expressions
@@ -1337,11 +1337,11 @@ If a function `f` is in scope and its first parameter accepts `x`, then `x.f(arg
 fn double(x int) int { return x * 2 }
 
 var n = 21
-n.double()                // double(n)
-n.double().double()       // double(double(n))
+n.double()          // double(n)
+n.double().double() // double(double(n))
 
 import . "std/strings"
-"hello".upper()           // upper("hello")
+"hello".upper() // upper("hello")
 ```
 
 Only functions that can be named without a module prefix are considered: to use the functions of a module in this way, import it with `import .`.
@@ -1358,9 +1358,9 @@ Only functions that can be named without a module prefix are considered: to use 
 
 ```
 var a = [1, 2, 3, 4, 5]
-a[1:4]               // [2, 3, 4], a new array
-a[:2]                // [1, 2]
-"hello"[1:]          // "ello"
+a[1:4]      // [2, 3, 4], a new array
+a[:2]       // [1, 2]
+"hello"[1:] // "ello"
 ```
 
 ## Type assertions
@@ -1371,8 +1371,8 @@ In the form `v, ok := x.(T)`, a failed assertion does not throw: `ok` is `false`
 
 ```
 var x any = "hello"
-var s = x.(string)           // "hello"
-var n, ok = x.(int)          // nil, false
+var s = x.(string)  // "hello"
+var n, ok = x.(int) // nil, false
 ```
 
 ## Calls
@@ -1592,14 +1592,14 @@ switch value {
 
 switch status {
   case 200..299: println("success")
-  case 404:      println("not found")
-  default:       println("error")
+  case 404: println("not found")
+  default: println("error")
 }
 
 switch {
   case x < 0: return -1
   case x > 0: return 1
-  default:    return 0
+  default: return 0
 }
 ```
 
@@ -1620,11 +1620,11 @@ A type switch on a union does not have to consider all the members. If it does, 
 ```
 fn describe(x any) string {
   switch v := x.(type) {
-    case nil:    return "nothing"
-    case int:    return "the number ${v}"
+    case nil: return "nothing"
+    case int: return "the number ${v}"
     case string: return "a string of length ${v.length}"
-    case User:   return "the user " + v.name
-    default:     return "a " + typeof(v)
+    case User: return "the user " + v.name
+    default: return "a " + typeof(v)
   }
 }
 ```
@@ -1640,10 +1640,10 @@ InClause  = IdentifierList "in" ( Expression | RangeExpr ) .
 ```
 
 ```
-for { … }                        // forever, until break or return
-for x < 100 { x *= 2 }           // while the condition is true
-for i := 0; i < 10; i++ { … }    // with init, condition and post statements
-for item in items { … }          // over the values of an expression
+for { … }                     // forever, until break or return
+for x < 100 { x *= 2 }        // while the condition is true
+for i := 0; i < 10; i++ { … } // with init, condition and post statements
+for item in items { … }       // over the values of an expression
 ```
 
 The `in` form iterates over:
@@ -1666,7 +1666,7 @@ The iteration variables are new for each iteration, so closures created in the l
 ```
 for i in 1..10 { print(i, " ") }
 for i, name in ["ada", "alan"] { println(i, name) }
-for key, value in ({ a: 1, b: 2 }) { println(key, value) }
+for key, value in ({a: 1, b: 2}) { println(key, value) }
 ```
 
 ## Break and continue
@@ -1772,7 +1772,7 @@ fn copy_file(src string, dst string) {
   defer output.close()
 
   io.copy(output, input)
-}   // output is closed first, then input, even if io.copy throws
+} // output is closed first, then input, even if io.copy throws
 ```
 
 Because `defer` is bound to the block, a `defer` inside a loop body is executed at the end of each iteration. A `defer` at the top level of a module is executed when all the statements of the module have been executed.
@@ -1841,9 +1841,9 @@ The standard library throws further error types, such as `errors.NotFound` when 
 A [`spawn` expression](#spawn-expressions) starts a function call in a new *task*, a lightweight thread of execution managed by the runtime, and yields a value that represents the task. The caller does not wait for the call to complete. The method `wait` waits for the task to end and returns the result of the function:
 
 ```
-var user = spawn fetch_user(id)          // task[User]
-var posts = spawn fetch_posts(id)        // task[[]Post]
-show(user.wait(), posts.wait())          // the two requests run concurrently
+var user = spawn fetch_user(id)   // task[User]
+var posts = spawn fetch_posts(id) // task[[]Post]
+show(user.wait(), posts.wait())   // the two requests run concurrently
 ```
 
 Method | Description
@@ -1904,9 +1904,9 @@ Durations are numbers of seconds, of type `float`. This applies to `t.wait(timeo
 ```
 import "std/time"
 
-time.sleep(2)                            // 2 seconds: the int is converted to float
-time.sleep(200 * time.millisecond)       // 0.2 seconds
-report.wait(5 * time.minute)             // report is a task; waits at most 300 seconds
+time.sleep(2)                      // 2 seconds: the int is converted to float
+time.sleep(200 * time.millisecond) // 0.2 seconds
+report.wait(5 * time.minute)       // report is a task; waits at most 300 seconds
 ```
 
 ## Channels
@@ -1929,7 +1929,7 @@ fn produce(numbers channel[int]) {
 
 var numbers = channel[int]()
 spawn produce(numbers)
-for n in numbers { println(n) }      // 1, 2, 3
+for n in numbers { println(n) } // 1, 2, 3
 ```
 
 ## Waiting on several channels
@@ -1959,7 +1959,7 @@ A *deadlock* occurs when the main program and all the tasks that have not ended 
 
 ```
 var ch = channel[int]()
-ch.send(1)           // deadlock: no other task can receive the value
+ch.send(1) // deadlock: no other task can receive the value
 ```
 
 A call to `t.wait(timeout)` ends when the time expires, so it never causes a deadlock. If only some tasks are blocked forever while others can proceed, the program continues, and no error is reported.
@@ -1985,8 +1985,8 @@ var mutex = sync.Mutex()
 fn increment() {
   mutex.lock()
   defer mutex.unlock()
-  var value = load()             // other tasks may run here...
-  save(value + 1)                // ...but none can call load before this ends
+  var value = load() // other tasks may run here...
+  save(value + 1)    // ...but none can call load before this ends
 }
 ```
 
@@ -2098,10 +2098,10 @@ fn count_adults(items) int {
 }
 
 fn load_users(path string) []User {
-  var data = json.decode(os.read_file(path))   // any: arrays and objects
+  var data = json.decode(os.read_file(path)) // any: arrays and objects
   var users []User = []
   for item in data {
-    users.push(User(item))                     // object -> struct, checked
+    users.push(User(item)) // object -> struct, checked
   }
   return users
 }
@@ -2120,7 +2120,7 @@ for u in users { println(u.greet()) }
 println("adults:", count_adults(users))
 
 // A dynamic object, built on the fly.
-var report = { total: users.length }
+var report = {total: users.length}
 report.generated_by = "loch"
 println(json.encode(report))
 
@@ -2130,7 +2130,7 @@ fn square(n int) int { return n * n }
 var tasks = [spawn square(1), spawn square(2), spawn square(3)]
 var total = 0
 for t in tasks { total += t.wait() }
-println("sum of squares:", total)           // 14
+println("sum of squares:", total) // 14
 ```
 
 # Appendix B: implementation stages

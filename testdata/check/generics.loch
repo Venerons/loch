@@ -12,69 +12,69 @@ type Tile struct { side int }
 fn (t Tile) area() int { return 1 }
 
 // Calls and type arguments.
-println(max_of([1], [2]))                                          // expect check error: []int does not satisfy ordered, the constraint of T
-println(max_of(1, "a"))                                            // expect check error: the type T could be string or int: write it explicitly, as in max_of[...]
-println(max_of(1))                                                 // expect check error: max_of expects 2 arguments, not 1
-println(max_of())                                                  // expect check error: max_of expects 2 arguments, not 0
-println(max_of[int, int](1, 2))                                    // expect check error: wrong number of type arguments for max_of: 2 instead of 1
-println(max_of[bool](true, false))                                 // expect check error: bool does not satisfy ordered, the constraint of T
-println(max_of[int](1, 2.5))                                       // expect check error: cannot use 2.5 (float) as int
-println(max_of[3](1, 2))                                           // expect check error: expected a type between the brackets of max_of
-var f = max_of                                                     // expect check error: the type arguments of max_of are missing: write them in brackets, as in max_of[...]
-var s Stack = Stack[int]{items: []}                                // expect check error: the type arguments of Stack are missing: write them in brackets, as in Stack[...]
-var s2 = Stack{items: [1]}                                         // expect check error: the type arguments of Stack are missing: write them in brackets, as in Stack[...]
-var s3 Stack[int, string] = Stack[int]{items: []}                  // expect check error: wrong number of type arguments for Stack: 2 instead of 1
-var s4 Stack[string] = Stack[int]{items: []}                       // expect check error: cannot use Stack[int] as Stack[string]
-var s5 = Cache[[]int, int]{entries: {}}                            // expect check error: []int does not satisfy hashable, the constraint of K
-var s6 int[string] = 1                                             // expect check error: int has no type parameters
-var s7 ordered = 1                                                 // expect check error: ordered is not a type: it can only be the constraint of a type parameter
-println(ordered(1))                                                // expect check error: ordered is not a type: it can only be the constraint of a type parameter
-var s8 = [1][2, 3]                                                 // expect check error: only one value is expected between the brackets
+println(max_of([1], [2]))                         // expect check error: []int does not satisfy ordered, the constraint of T
+println(max_of(1, "a"))                           // expect check error: the type T could be string or int: write it explicitly, as in max_of[...]
+println(max_of(1))                                // expect check error: max_of expects 2 arguments, not 1
+println(max_of())                                 // expect check error: max_of expects 2 arguments, not 0
+println(max_of[int, int](1, 2))                   // expect check error: wrong number of type arguments for max_of: 2 instead of 1
+println(max_of[bool](true, false))                // expect check error: bool does not satisfy ordered, the constraint of T
+println(max_of[int](1, 2.5))                      // expect check error: cannot use 2.5 (float) as int
+println(max_of[3](1, 2))                          // expect check error: expected a type between the brackets of max_of
+var f = max_of                                    // expect check error: the type arguments of max_of are missing: write them in brackets, as in max_of[...]
+var s Stack = Stack[int]{items: []}               // expect check error: the type arguments of Stack are missing: write them in brackets, as in Stack[...]
+var s2 = Stack{items: [1]}                        // expect check error: the type arguments of Stack are missing: write them in brackets, as in Stack[...]
+var s3 Stack[int, string] = Stack[int]{items: []} // expect check error: wrong number of type arguments for Stack: 2 instead of 1
+var s4 Stack[string] = Stack[int]{items: []}      // expect check error: cannot use Stack[int] as Stack[string]
+var s5 = Cache[[]int, int]{entries: {}}           // expect check error: []int does not satisfy hashable, the constraint of K
+var s6 int[string] = 1                            // expect check error: int has no type parameters
+var s7 ordered = 1                                // expect check error: ordered is not a type: it can only be the constraint of a type parameter
+println(ordered(1))                               // expect check error: ordered is not a type: it can only be the constraint of a type parameter
+var s8 = [1][2, 3]                                // expect check error: only one value is expected between the brackets
 
 // In the body, only what the constraint allows is possible.
-fn no_add[T any](a T, b T) T { return a + b }                      // expect check error: cannot add T and T: the constraint of T is any
-fn no_equal[T any](a T, b T) bool { return a == b }                // expect check error: cannot compare T and T: the constraint of T is any
-fn no_order[T comparable](a T, b T) bool { return a < b }          // expect check error: cannot compare T and T with <: the constraint of T is comparable
-fn no_key[T comparable](a T) { var m map[T]int = {} }              // expect check error: T cannot be the type of the keys of a map
-fn no_key2[T ordered](a T) { var m map[T]int = {} }                // expect check error: T cannot be the type of the keys of a map
-fn no_rest[T number](a T, b T) T { return a % b }                  // expect check error: cannot apply % to T and T: the constraint of T is number
-fn no_member[T any](a T) { println(a.name) }                       // expect check error: T has no member name: its constraint is any
-fn no_member2[T Shape](a T) { println(a.area() + 1, a.side) }      // expect check error: T has no member side: its constraint is Shape
+fn no_add[T any](a T, b T) T { return a + b }                 // expect check error: cannot add T and T: the constraint of T is any
+fn no_equal[T any](a T, b T) bool { return a == b }           // expect check error: cannot compare T and T: the constraint of T is any
+fn no_order[T comparable](a T, b T) bool { return a < b }     // expect check error: cannot compare T and T with <: the constraint of T is comparable
+fn no_key[T comparable](a T) { var m map[T]int = {} }         // expect check error: T cannot be the type of the keys of a map
+fn no_key2[T ordered](a T) { var m map[T]int = {} }           // expect check error: T cannot be the type of the keys of a map
+fn no_rest[T number](a T, b T) T { return a % b }             // expect check error: cannot apply % to T and T: the constraint of T is number
+fn no_member[T any](a T) { println(a.name) }                  // expect check error: T has no member name: its constraint is any
+fn no_member2[T Shape](a T) { println(a.area() + 1, a.side) } // expect check error: T has no member side: its constraint is Shape
 fn no_nil[T any](a T) T {
-  if a == nil { println("nil") }                                   // expect check error: a value of type T cannot be compared with nil: use the type ?T
-  return nil                                                       // expect check error: cannot use nil as T
+  if a == nil { println("nil") } // expect check error: a value of type T cannot be compared with nil: use the type ?T
+  return nil                     // expect check error: cannot use nil as T
 }
-fn no_literal[T number](a T) T { return 2.5 }                      // expect check error: cannot use 2.5 (float) as T
-fn no_literal2[T number](a T) T { return 300 }                     // expect check error: cannot use 300 (int) as T
-fn no_literal3[T any](a T) T { return 1 }                          // expect check error: cannot use 1 (int) as T
-fn no_mix[T number](a T, n int) T { return a + n }                 // expect check error: cannot add T and int
-fn no_convert[T any](a T) int { return int(a) }                    // expect check error: cannot convert a (T) to int
-fn no_assign[T, U any](a T) U { return a }                         // expect check error: cannot use a (T) as U
+fn no_literal[T number](a T) T { return 2.5 }      // expect check error: cannot use 2.5 (float) as T
+fn no_literal2[T number](a T) T { return 300 }     // expect check error: cannot use 300 (int) as T
+fn no_literal3[T any](a T) T { return 1 }          // expect check error: cannot use 1 (int) as T
+fn no_mix[T number](a T, n int) T { return a + n } // expect check error: cannot add T and int
+fn no_convert[T any](a T) int { return int(a) }    // expect check error: cannot convert a (T) to int
+fn no_assign[T, U any](a T) U { return a }         // expect check error: cannot use a (T) as U
 
 // Inference.
 fn infer_result[T any]() T { throw errors.new("x") }
-println(infer_result())                                            // expect check error: cannot infer the type T: write it explicitly, as in infer_result[...]
+println(infer_result()) // expect check error: cannot infer the type T: write it explicitly, as in infer_result[...]
 fn total[T Shape](list []T) int { return list.length }
-println(total([Tile{side: 1}]), total([1]))                        // expect check error: int does not satisfy Shape, the constraint of T: int has no method area
+println(total([Tile{side: 1}]), total([1])) // expect check error: int does not satisfy Shape, the constraint of T: int has no method area
 println(total([]Shape([Tile{side: 1}])))
 fn pick[T any](a T, b T) T { return a }
 type Disc struct { r int }
-println(pick(Tile{side: 1}, Disc{r: 1}))                           // expect check error: the type T could be Tile or Disc: write it explicitly, as in pick[...]
+println(pick(Tile{side: 1}, Disc{r: 1})) // expect check error: the type T could be Tile or Disc: write it explicitly, as in pick[...]
 
 // Declarations.
-fn (s Stack[int]) bad() { }                                        // expect check error: the receiver must have the same type parameters as in the declaration of the type: Stack[T]
-fn (s Stack) bad2() { }                                            // expect check error: the receiver must have the same type parameters as in the declaration of the type: Stack[T]
-fn (s Stack[T, U]) bad3() { }                                      // expect check error: the receiver must have the same type parameters as in the declaration of the type: Stack[T]
-type Endless[T any] struct { next ?Endless[[]T] }                  // expect check error: the type Endless[T] is infinite: to define each of its instances, a larger one is needed
+fn (s Stack[int]) bad() { }                       // expect check error: the receiver must have the same type parameters as in the declaration of the type: Stack[T]
+fn (s Stack) bad2() { }                           // expect check error: the receiver must have the same type parameters as in the declaration of the type: Stack[T]
+fn (s Stack[T, U]) bad3() { }                     // expect check error: the receiver must have the same type parameters as in the declaration of the type: Stack[T]
+type Endless[T any] struct { next ?Endless[[]T] } // expect check error: the type Endless[T] is infinite: to define each of its instances, a larger one is needed
 type Ping[T any] struct { pong ?Pong[T] }
-type Pong[T any] struct { ping ?Ping[?T] }                         // expect check error: the type Pong[T] is infinite: to define each of its instances, a larger one is needed
-type Self[T any] struct { self Self[T] }                           // expect check error: the type Self[T] contains itself: use an optional type for the field
-type Direct[T any] T                                               // expect check error: type cannot create a new type from the type parameter T
-alias Loop[T any] = []Loop[T]                                      // expect check error: the type Loop is defined in terms of itself
-type Weird[T int] struct { v T }                                   // expect check error: int cannot be a constraint: use an interface, a union, or one of any, comparable, hashable, ordered and number
-type Weird2[T missing] struct { v T }                              // expect check error: undefined: missing
+type Pong[T any] struct { ping ?Ping[?T] } // expect check error: the type Pong[T] is infinite: to define each of its instances, a larger one is needed
+type Self[T any] struct { self Self[T] }   // expect check error: the type Self[T] contains itself: use an optional type for the field
+type Direct[T any] T                       // expect check error: type cannot create a new type from the type parameter T
+alias Loop[T any] = []Loop[T]              // expect check error: the type Loop is defined in terms of itself
+type Weird[T int] struct { v T }           // expect check error: int cannot be a constraint: use an interface, a union, or one of any, comparable, hashable, ordered and number
+type Weird2[T missing] struct { v T }      // expect check error: undefined: missing
 fn local[T any](x T) {
-  type Inner struct { v T }                                        // expect check error: a type declared in a function cannot mention the type parameters of the function
+  type Inner struct { v T } // expect check error: a type declared in a function cannot mention the type parameters of the function
   alias Good = []T
   type Fine struct { v int }
   var g Good = [x]
@@ -85,15 +85,15 @@ fn narrow[T Shape | int](x T) string {
   switch x.(type) {
     case int: return "int"
   }
-}                                                                  // expect check error: missing return: the function can end without returning a value
+} // expect check error: missing return: the function can end without returning a value
 fn narrow2[T int | string](x T) {
   switch x.(type) {
-    case bool: println("never")                                    // expect check error: a value of type T cannot be bool
+    case bool: println("never") // expect check error: a value of type T cannot be bool
   }
 }
 
 // Other mistakes.
-println(Stack[int].items)                                          // expect check error: Stack[int] is a type, not a value
+println(Stack[int].items) // expect check error: Stack[int] is a type, not a value
 fn spread[T number](xs ...T) T { return xs[0] }
-println(spread(["a"]...))                                          // expect check error: string does not satisfy number, the constraint of T
-println(spread(1, "a"))                                            // expect check error: the type T could be string or int: write it explicitly, as in spread[...]
+println(spread(["a"]...)) // expect check error: string does not satisfy number, the constraint of T
+println(spread(1, "a"))   // expect check error: the type T could be string or int: write it explicitly, as in spread[...]

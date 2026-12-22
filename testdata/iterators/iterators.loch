@@ -8,8 +8,8 @@ fn evens(limit int) iter[int] {
   }
 }
 for e in evens(10) { print(e, "") }
-println()                                    // expect: 0 2 4 6 8 
-println(typeof(evens(1)), evens(1))          // expect: iter[int] iter
+println()                           // expect: 0 2 4 6 8
+println(typeof(evens(1)), evens(1)) // expect: iter[int] iter
 
 // The body is executed only when a value is needed.
 fn noisy() iter[string] {
@@ -20,14 +20,14 @@ fn noisy() iter[string] {
   println("end")
 }
 var it = noisy()
-println("created")                           // expect: created
-println(next(it))                            // expect: start
-                                             // expect: a true
-println(it.next())                           // expect: middle
-                                             // expect: b true
-println(next(it))                            // expect: end
-                                             // expect: nil false
-println(next(it))                            // expect: nil false
+println("created") // expect: created
+println(next(it))  // expect: start
+                   // expect: a true
+println(it.next()) // expect: middle
+                   // expect: b true
+println(next(it))  // expect: end
+                   // expect: nil false
+println(next(it))  // expect: nil false
 for x in it { println("never", x) }
 
 // Pairs.
@@ -39,17 +39,17 @@ fn enumerate[T any](list []T, start int) iter[int, T] {
   }
 }
 for i, x in enumerate(["a", "b"], 1) { print("${i}=${x} ") }
-println()                                    // expect: 1=a 2=b 
-for _, x in enumerate([1.5], 0) { println(x) }    // expect: 1.5
-println(next(enumerate(["z"], 7)))           // expect: 7 z true
-println(typeof(enumerate(["z"], 7)))         // expect: iter[int, string]
+println()                                      // expect: 1=a 2=b
+for _, x in enumerate([1.5], 0) { println(x) } // expect: 1.5
+println(next(enumerate(["z"], 7)))             // expect: 7 z true
+println(typeof(enumerate(["z"], 7)))           // expect: iter[int, string]
 var none = enumerate([]int([]), 0)
 var k, v, ok = next(none)
-println(k, v, ok)                            // expect: nil nil false
+println(k, v, ok) // expect: nil nil false
 
 // An infinite sequence, and a pipeline of iterators.
 fn naturals() iter[int] {
-  for n := 0;; n++ { yield n }
+  for n := 0; ; n++ { yield n }
 }
 fn map_each[T, U any](source iter[T], f fn(T) U) iter[U] {
   for x in source { yield f(x) }
@@ -68,8 +68,8 @@ fn collect[T any](source iter[T]) []T {
   for x in source { list.push(x) }
   return list
 }
-println(naturals().map_each(fn (n) int { return n * n }).take(5).collect())    // expect: [0, 1, 4, 9, 16]
-println(typeof(collect(map_each(naturals().take(1), fn (n) { return n }))))    // expect: []any
+println(naturals().map_each(fn (n) int { return n * n }).take(5).collect()) // expect: [0, 1, 4, 9, 16]
+println(typeof(collect(map_each(naturals().take(1), fn (n) { return n })))) // expect: []any
 
 // Numbers are converted to the declared type.
 fn numbers() iter[float] {
@@ -77,7 +77,7 @@ fn numbers() iter[float] {
   var b = byte(2)
   yield b
 }
-println(typeof(collect(numbers())), collect(numbers()))    // expect: []float [1, 2]
+println(typeof(collect(numbers())), collect(numbers())) // expect: []float [1, 2]
 
 // Leaving a loop closes the iterator: the deferred calls are executed.
 fn resource(name string) iter[int] {
@@ -166,18 +166,18 @@ fn failing() iter[int] {
   throw errors.new("from the body")
 }
 var f = failing()
-println(next(f))                             // expect: 1 true
+println(next(f)) // expect: 1 true
 try { next(f) } catch e { println(e.message()) }
 // expect: deferred
 // expect: from the body
-println(next(f))                             // expect: nil false
+println(next(f)) // expect: nil false
 fn failing_close() iter[int] {
   defer fn () { throw errors.new("from defer") }()
   yield 1
 }
 try {
   for x in failing_close() { throw errors.new("lost") }
-} catch e { println(e.message()) }           // expect: from defer
+} catch e { println(e.message()) } // expect: from defer
 
 // A try block continues to work after a yield, wherever the iterator is
 // advanced.
@@ -196,14 +196,14 @@ fn deep(n int) string {
   var x, _ = next(c)
   return x ?? "nothing"
 }
-println(deep(5))                             // expect: one
-println(deep(0))                             // expect: caught inside
-println(deep(9), deep(1))                    // expect: last nothing
+println(deep(5))          // expect: one
+println(deep(0))          // expect: caught inside
+println(deep(9), deep(1)) // expect: last nothing
 var c2 = careful()
-println(deep(0))                             // expect: nothing
-println(next(c2))                            // expect: one true
-println(next(c2))                            // expect: caught inside true
-println(next(c2))                            // expect: last true
+println(deep(0))  // expect: nothing
+println(next(c2)) // expect: one true
+println(next(c2)) // expect: caught inside true
+println(next(c2)) // expect: last true
 
 // An iterator cannot advance itself.
 var self ?iter[int] = nil
@@ -215,7 +215,7 @@ self = selfish()
 try {
   next(self)
 } catch e errors.IteratorError {
-  println(e.message())                       // expect: the iterator is already running
+  println(e.message()) // expect: the iterator is already running
 }
 
 // Recursive iterators.
@@ -231,40 +231,40 @@ fn (t Tree) walk() iter[int] {
 }
 fn leaf(n int) Tree { return Tree{left: nil, right: nil, value: n} }
 var tree = Tree{left: leaf(1), right: Tree{left: leaf(3), right: nil, value: 4}, value: 2}
-println(collect(tree.walk()))                // expect: [1, 2, 3, 4]
+println(collect(tree.walk())) // expect: [1, 2, 3, 4]
 
 // Function literals, closures and dynamic code.
 var countdown = fn (n) {
   for n > 0 { yield n; n-- }
 }
-println(typeof(countdown), typeof(countdown(1)))    // expect: fn(any) iter[any] iter[any]
+println(typeof(countdown), typeof(countdown(1))) // expect: fn(any) iter[any] iter[any]
 for x in countdown(3) { print(x, "") }
-println()                                    // expect: 3 2 1 
+println() // expect: 3 2 1
 fn pairs() { yield 1, "a" }
 var d any = pairs()
-println(typeof(d))                           // expect: iter[any, any]
-for a, b in d { println(a, b) }              // expect: 1 a
-println(d.next())                            // expect: nil nil false
+println(typeof(d))              // expect: iter[any, any]
+for a, b in d { println(a, b) } // expect: 1 a
+println(d.next())               // expect: nil nil false
 d = evens(3)
 d.close()
-try { for a, b in d { } } catch e { println(e.message()) }    // expect: the iterator gives only one value for each iteration
+try { for a, b in d { } } catch e { println(e.message()) } // expect: the iterator gives only one value for each iteration
 d = pairs()
-try { for a in d { } } catch e { println(e.message()) }    // expect: the iterator gives two values for each iteration
+try { for a in d { } } catch e { println(e.message()) } // expect: the iterator gives two values for each iteration
 d = 3
-try { next(d) } catch e { println(e.message()) }    // expect: next requires an iterator, not int
+try { next(d) } catch e { println(e.message()) } // expect: next requires an iterator, not int
 d = evens(3)
 try {
   var strings iter[string] = d
-} catch e { println(e.message()) }           // expect: cannot use iter[int] as iter[string] in the variable strings
+} catch e { println(e.message()) } // expect: cannot use iter[int] as iter[string] in the variable strings
 fn wrong(x any) iter[int] { yield x }
-try { next(wrong("a")) } catch e { println(e.message()) }    // expect: cannot use string as int in the iterator
+try { next(wrong("a")) } catch e { println(e.message()) } // expect: cannot use string as int in the iterator
 fn call(f fn() iter[float]) { for x in f() { println(typeof(x)) } }
-call(fn () { yield 1 })                      // expect: float
+call(fn () { yield 1 }) // expect: float
 
 // A function that contains no yield can return an iterator.
 fn first_evens() iter[int] { return evens(3) }
-println(collect(first_evens()))              // expect: [0, 2]
+println(collect(first_evens())) // expect: [0, 2]
 fn two() (int, string) { return 1, "x" }
 fn from_call() iter[int, string] { yield two() }
-for a, b in from_call() { println(a, b) }    // expect: 1 x
-println(it == it, it == noisy(), typeof([it]))    // expect: true false []iter[string]
+for a, b in from_call() { println(a, b) }      // expect: 1 x
+println(it == it, it == noisy(), typeof([it])) // expect: true false []iter[string]

@@ -1,2 +1,2 @@
 var x any = "text"
-throw x   // expect runtime error: TypeError: cannot throw string: it is not an error
+throw x // expect runtime error: TypeError: cannot throw string: it is not an error

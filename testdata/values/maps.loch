@@ -4,13 +4,13 @@ var user = {
   "full name": "Ada Lovelace",
   [field]: nil,
 }
-println(user)                       // expect: {name: "ada", "full name": "Ada Lovelace", email: nil}
+println(user) // expect: {name: "ada", "full name": "Ada Lovelace", email: nil}
 user.age = 36
 user["age"] += 1
 user.tags = ["x\n\"\${"]
-println(user.age, user["name"])     // expect: 37 ada
-println(user.tags, user.phone)      // expect: ["x\n\"\${"] nil
-println(user.has("email"), user.has("phone"), user.length)  // expect: true false 5
+println(user.age, user["name"])                            // expect: 37 ada
+println(user.tags, user.phone)                             // expect: ["x\n\"\${"] nil
+println(user.has("email"), user.has("phone"), user.length) // expect: true false 5
 
 // Insertion order is kept; replacing a value does not change it.
 var ages map[string]int = {ada: 36, alan: 41, grace: 85}
@@ -18,22 +18,22 @@ ages["ada"] = 37
 ages.delete("alan")
 ages.delete("nobody")
 ages.set("alan", 42)
-println(ages)                       // expect: {ada: 37, grace: 85, alan: 42}
-println(ages.keys(), ages.values()) // expect: ["ada", "grace", "alan"] [37, 85, 42]
-println(ages.get("ada"), ages.get("x"))   // expect: 37 nil
+println(ages)                           // expect: {ada: 37, grace: 85, alan: 42}
+println(ages.keys(), ages.values())     // expect: ["ada", "grace", "alan"] [37, 85, 42]
+println(ages.get("ada"), ages.get("x")) // expect: 37 nil
 
 // Equal numbers are the same key.
 var m map[any]any = {1: "int", 2.5: "float", true: "bool"}
 m[1.0] = "same"
-println(m, m["a"[0] - 96])          // expect: {1: "same", 2.5: "float", true: "bool"} same
+println(m, m["a"[0] - 96]) // expect: {1: "same", 2.5: "float", true: "bool"} same
 
 var counts = {}
 for word in ["a", "b", "a"] { counts[word] = (counts[word] ?? 0) + 1 }
-println(counts)                     // expect: {a: 2, b: 1}
+println(counts) // expect: {a: 2, b: 1}
 
 // Built-in members take precedence over entries.
 var clash = {length: 10}
-println(clash.length, clash["length"])    // expect: 1 10
+println(clash.length, clash["length"]) // expect: 1 10
 
 ages.clear()
-println(ages, ages.length)          // expect: {} 0
+println(ages, ages.length) // expect: {} 0

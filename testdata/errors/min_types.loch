@@ -1,2 +1,2 @@
 var x any = "a"
-println(min(1, x))   // expect runtime error: TypeError: cannot compare string and int
+println(min(1, x)) // expect runtime error: TypeError: cannot compare string and int

@@ -1,6 +1,6 @@
 import . "std/time"
 
-println(millisecond, second, minute, hour)     // expect: 0.001 1 60 3600
+println(millisecond, second, minute, hour) // expect: 0.001 1 60 3600
 
 // The order depends on the durations.
 fn after(duration float, name string) {
@@ -21,5 +21,5 @@ for t in tasks { t.wait() }
 var done = false
 spawn fn () { sleep(0.01); done = true }()
 for !done { sleep(0) }
-println("done")                                // expect: done
+println("done") // expect: done
 sleep(-1)

@@ -1,6 +1,6 @@
 // The first test script: printing literals.
 
-println("hello, world")     // expect: hello, world
-println(42)                 // expect: 42
-println(1 + 2 * 3)          // expect: 7
-println("a", "b", 3)        // expect: a b 3
+println("hello, world") // expect: hello, world
+println(42)             // expect: 42
+println(1 + 2 * 3)      // expect: 7
+println("a", "b", 3)    // expect: a b 3

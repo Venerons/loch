@@ -1,8 +1,8 @@
 // The type any can be used if it is explicit, and is still checked at run time.
 fn show(x any) string { return "<${x}>" }
 var x any = nil
-println(show(x), show(1))            // expect: <nil> <1>
+println(show(x), show(1)) // expect: <nil> <1>
 var double fn(int) int = fn (n) { return n * 2 }
-println(double(4))                   // expect: 8
+println(double(4)) // expect: 8
 x = "a"
-var n int = x                        // expect runtime error: TypeError: cannot use string as int
+var n int = x // expect runtime error: TypeError: cannot use string as int

@@ -1,3 +1,3 @@
 type P struct { x int; tags []string }
 var x
-var p = P{x: x, tags: []}   // expect runtime error: TypeError: cannot use nil as int in field x
+var p = P{x: x, tags: []} // expect runtime error: TypeError: cannot use nil as int in field x

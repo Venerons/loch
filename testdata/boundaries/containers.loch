@@ -5,10 +5,10 @@ var text any = "a"
 var number any = 2
 
 var xs = [1, 2]
-try { xs[0] = text } catch e { println(e) }          // expect: TypeError: cannot use string as int in the array
-try { xs.push(3, text) } catch e { println(e) }      // expect: TypeError: cannot use string as int in argument 2 of push
-try { var ys []int = [1, text] } catch e { println(e) }  // expect: TypeError: cannot use string as int in the array
-println(xs)                                          // expect: [1, 2]
+try { xs[0] = text } catch e { println(e) }             // expect: TypeError: cannot use string as int in the array
+try { xs.push(3, text) } catch e { println(e) }         // expect: TypeError: cannot use string as int in argument 2 of push
+try { var ys []int = [1, text] } catch e { println(e) } // expect: TypeError: cannot use string as int in the array
+println(xs)                                             // expect: [1, 2]
 
 var ages map[string]int = {ada: 36}
 try { ages["bob"] = text } catch e { println(e) }    // expect: TypeError: cannot use string as int in the map
@@ -17,19 +17,19 @@ try { println(ages[number]) } catch e { println(e) } // expect: TypeError: canno
 println(ages)                                        // expect: {ada: 36}
 
 var p = Point{x: 1, y: number}
-println(p.y / 4, p.label)                            // expect: 0.5 nil
-try { p.x = text } catch e { println(e) }            // expect: TypeError: cannot use string as int in field x
-try { p = Point{x: text, y: 1} } catch e { println(e) }  // expect: TypeError: cannot use string as int in field x
+println(p.y / 4, p.label)                               // expect: 0.5 nil
+try { p.x = text } catch e { println(e) }               // expect: TypeError: cannot use string as int in field x
+try { p = Point{x: text, y: 1} } catch e { println(e) } // expect: TypeError: cannot use string as int in field x
 var d any = p
 d.y = 3
-println(d.y / 2)                                     // expect: 1.5
-try { d.y = "b" } catch e { println(e) }             // expect: TypeError: cannot use string as float in field y
+println(d.y / 2)                         // expect: 1.5
+try { d.y = "b" } catch e { println(e) } // expect: TypeError: cannot use string as float in field y
 
 // The check is shallow: the type of the array counts, not its elements.
 var mixed any = []any([1, 2])
-try { xs = mixed } catch e { println(e) }            // expect: TypeError: cannot use []any as []int in the variable xs
+try { xs = mixed } catch e { println(e) } // expect: TypeError: cannot use []any as []int in the variable xs
 xs = []int(mixed)
-println(xs)                                          // expect: [1, 2]
+println(xs) // expect: [1, 2]
 var same any = [5]
 xs = same
-println(xs)                                          // expect: [5]
+println(xs) // expect: [5]

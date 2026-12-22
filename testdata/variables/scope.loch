@@ -1,25 +1,25 @@
 var x = "module"
 {
-  println(x)            // expect: module
+  println(x) // expect: module
   var x = "block"
-  println(x)            // expect: block
+  println(x) // expect: block
   {
     x = "changed"
   }
-  println(x)            // expect: changed
+  println(x) // expect: changed
 
   // At least one of the variables is new; the other is assigned.
   x, y := "again", 1
-  println(x, y)         // expect: again 1
+  println(x, y) // expect: again 1
 }
-println(x)              // expect: module
+println(x) // expect: module
 
 // Functions are visible before their declaration, and see module variables.
-println(later())        // expect: module
+println(later()) // expect: module
 fn later() { return x }
 
 if x := 5; x > 3 {
-  println(x)            // expect: 5
+  println(x) // expect: 5
 } else {
   println(-x)
 }

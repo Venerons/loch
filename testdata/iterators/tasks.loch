@@ -39,16 +39,16 @@ time.sleep(0)
 try {
   next(shared)
 } catch e errors.IteratorError {
-  println(e.message())                       // expect: the iterator is already running
+  println(e.message()) // expect: the iterator is already running
 }
 try {
   shared.close()
 } catch e errors.IteratorError {
-  println(e.message())                       // expect: the iterator is already running
+  println(e.message()) // expect: the iterator is already running
 }
 ch.send(5)
-println(first.wait())                        // expect: 5 true
-println(typeof(first))                       // expect: task[?int, bool]
+println(first.wait())  // expect: 5 true
+println(typeof(first)) // expect: task[?int, bool]
 
 // Between two steps it can: here each task takes a value at a time. A try block
 // that contains the yield works also if it continues in another task.
@@ -66,11 +66,11 @@ fn take(depth int) ?int {
   var job, _ = next(queue)
   return job
 }
-println(take(4))                             // expect: 1
-println((spawn take(0)).wait())              // expect: 2
-println((spawn take(7)).wait())              // expect: caught job 2
-                                             // expect: 3
-println(take(0))                             // expect: nil
+println(take(4))                // expect: 1
+println((spawn take(0)).wait()) // expect: 2
+println((spawn take(7)).wait()) // expect: caught job 2
+                                // expect: 3
+println(take(0))                // expect: nil
 
 // The deferred calls can wait too.
 var m = sync.Mutex()
@@ -86,8 +86,8 @@ fn use(name string) {
 }
 var t1 = spawn use("x")
 var t2 = spawn use("y")
-t1.wait()                                    // expect: x 1
-t2.wait()                                    // expect: y 1
+t1.wait() // expect: x 1
+t2.wait() // expect: y 1
 
 // An iterator over the values of a channel, produced by a task.
 fn produce(out channel[int]) {
@@ -100,4 +100,4 @@ fn stream() iter[int] {
   for x in out { yield x }
 }
 for x in stream() { print(x, "") }
-println()                                    // expect: 1 2 3 
+println() // expect: 1 2 3

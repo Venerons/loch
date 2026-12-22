@@ -1,2 +1,2 @@
 type I interface { }
-fn (i I) m() { }   // expect check error: methods cannot be declared for I
+fn (i I) m() { } // expect check error: methods cannot be declared for I

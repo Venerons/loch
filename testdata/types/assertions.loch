@@ -4,33 +4,33 @@ type Meters float
 
 fn describe(x any) string {
   switch v := x.(type) {
-    case nil:         return "nothing"
-    case int, float:  return "the number ${v}"
-    case string:      return "a string of length ${v.length}"
-    case User:        return "the user " + v.name
-    case error:       return "an error: " + v.message()
-    case object:      return "an object"
-    default:          return "a " + typeof(v)
+    case nil: return "nothing"
+    case int, float: return "the number ${v}"
+    case string: return "a string of length ${v.length}"
+    case User: return "the user " + v.name
+    case error: return "an error: " + v.message()
+    case object: return "an object"
+    default: return "a " + typeof(v)
   }
 }
-println(describe(nil), "-", describe(5), "-", describe("abc"))  // expect: nothing - the number 5 - a string of length 3
-println(describe(User{name: "ada"}), "-", describe(true))       // expect: the user ada - a bool
-println(describe({}), "-", describe(Meters(1)))                 // expect: an object - a Meters
-try { [].pop() } catch e { println(describe(e)) }               // expect: an error: pop on an empty array
+println(describe(nil), "-", describe(5), "-", describe("abc")) // expect: nothing - the number 5 - a string of length 3
+println(describe(User{name: "ada"}), "-", describe(true))      // expect: the user ada - a bool
+println(describe({}), "-", describe(Meters(1)))                // expect: an object - a Meters
+try { [].pop() } catch e { println(describe(e)) }              // expect: an error: pop on an empty array
 
 var x any = "hello"
-println(x.(string).length)          // expect: 5
+println(x.(string).length) // expect: 5
 var n, ok = x.(int)
-println(n, ok)                      // expect: nil false
+println(n, ok) // expect: nil false
 var five any = 5
 n, ok = five.(Id)
-println(n, ok)                      // expect: 5 true
+println(n, ok) // expect: 5 true
 var nothing
-println(five.(any), nothing.(?int), five.(?int))  // expect: 5 nil 5
+println(five.(any), nothing.(?int), five.(?int)) // expect: 5 nil 5
 
 // An assertion does not convert the value.
 _, ok = five.(float)
-println(ok)                         // expect: false
+println(ok) // expect: false
 
 loop:
 for value in [1, "a", 2.5] {
@@ -38,5 +38,5 @@ for value in [1, "a", 2.5] {
     case int: continue
     case float: break loop
   }
-  println(value)                    // expect: a
+  println(value) // expect: a
 }

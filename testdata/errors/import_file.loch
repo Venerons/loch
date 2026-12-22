@@ -1,1 +1,1 @@
-import "./missing"   // expect check error: missing.loch does not exist
+import "./missing" // expect check error: missing.loch does not exist

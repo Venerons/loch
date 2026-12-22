@@ -9,18 +9,18 @@ fn (b Box) show() { return "method" }
 fn show(b) { return "function" }
 
 var n = 21
-println(n.double(), n.double().double(), n.add(1).double())    // expect: 42 84 44
-println("ab".double_text(), [1].typeof())       // expect: abab []int
+println(n.double(), n.double().double(), n.add(1).double()) // expect: 42 84 44
+println("ab".double_text(), [1].typeof())                   // expect: abab []int
 fn double_text(s) { return s + s }
-println(1.0.total(2, 3), 1.0.total([2, 3]...))  // expect: 6 6
+println(1.0.total(2, 3), 1.0.total([2, 3]...)) // expect: 6 6
 
 // Methods and members take precedence over functions.
-println(Box{value: 1}.show(), (5).show())         // expect: method function
+println(Box{value: 1}.show(), (5).show()) // expect: method function
 var object_with_entry = {show: fn () { return "entry" }}
-println(object_with_entry.show(), {}.show())    // expect: entry function
+println(object_with_entry.show(), {}.show()) // expect: entry function
 {
   var local = fn (x) { return "local ${x}" }
-  println((5).local())                            // expect: local 5
+  println((5).local()) // expect: local 5
 }
 
 // What counts is the static type: an interface hides the methods that it does not
@@ -32,4 +32,4 @@ fn (t Tile) describe() int { return -1 }
 fn describe(s Shape) string { return "area ${s.area()}" }
 var tile = Tile{side: 2}
 var shape Shape = tile
-println(tile.describe(), shape.describe())      // expect: -1 area 4
+println(tile.describe(), shape.describe()) // expect: -1 area 4

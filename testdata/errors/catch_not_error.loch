@@ -1,1 +1,1 @@
-try { [].pop() } catch e int { }   // expect check error: int is not a type of error
+try { [].pop() } catch e int { } // expect check error: int is not a type of error

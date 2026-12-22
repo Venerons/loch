@@ -1,1 +1,1 @@
-[].pop()   // expect runtime error: IndexError: pop on an empty array
+[].pop() // expect runtime error: IndexError: pop on an empty array

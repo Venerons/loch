@@ -8,17 +8,17 @@ type Status enum {
 fn (s Status) isError() bool { return s >= Status.NotFound }
 
 var c = Color.Green
-println(c, [c], "${c}", typeof(c))          // expect: Green [Green] Green Color
-println(int(c), Color(2), Color(int(c)) == c)   // expect: 1 Blue true
-println(int(Status.Unknown), int(Status.Created))   // expect: -1 201
+println(c, [c], "${c}", typeof(c))                      // expect: Green [Green] Green Color
+println(int(c), Color(2), Color(int(c)) == c)           // expect: 1 Blue true
+println(int(Status.Unknown), int(Status.Created))       // expect: -1 201
 println(c == Color.Red, c != Color.Red, c < Color.Blue) // expect: false true true
 var one, ok any = 1, Status.Ok
-println(c == one, Color.Red == ok)          // expect: false false
-println(Status.Ok.isError(), Status.NotFound.isError())  // expect: false true
+println(c == one, Color.Red == ok)                      // expect: false false
+println(Status.Ok.isError(), Status.NotFound.isError()) // expect: false true
 
 switch c {
   case Color.Red: println("red")
-  case Color.Green, Color.Blue: println("cold")     // expect: cold
+  case Color.Green, Color.Blue: println("cold") // expect: cold
 }
 var names map[Color]string = {[Color.Red]: "rosso", [Color.Green]: "verde"}
-println(names[c], names)                    // expect: verde {Red: "rosso", Green: "verde"}
+println(names[c], names) // expect: verde {Red: "rosso", Green: "verde"}

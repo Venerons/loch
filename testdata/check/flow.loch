@@ -6,7 +6,7 @@ fn sign(x int) string {
   if x < 0 { s = "negative" } else { s = "non-negative" }
   return s
 }
-println(sign(1))                    // expect: non-negative
+println(sign(1)) // expect: non-negative
 
 fn choose(x int) int {
   var result int
@@ -19,7 +19,7 @@ fn choose(x int) int {
   }
   return result
 }
-println(choose(1), choose(2), choose(3))    // expect: 10 20 0
+println(choose(1), choose(2), choose(3)) // expect: 10 20 0
 
 // All the ways to end without reaching the closing brace.
 fn forever() int {
@@ -39,7 +39,7 @@ fn from_labels(x int) int {
   }
   return 1
 }
-println(forever(), from_try(), from_labels(1))    // expect: 3 -1 1
+println(forever(), from_try(), from_labels(1)) // expect: 3 -1 1
 
 // Narrowing in loops.
 type Node struct { value int; next ?Node }
@@ -49,7 +49,7 @@ for list != nil {
   sum += list.value
   list = list.next
 }
-println(sum, list == nil)           // expect: 3 true
+println(sum, list == nil) // expect: 3 true
 
 fn largest(numbers []int) ?int {
   var best ?int = nil
@@ -58,7 +58,7 @@ fn largest(numbers []int) ?int {
   }
   return best
 }
-println(largest([3, 7, 5]), largest([]))    // expect: 7 nil
+println(largest([3, 7, 5]), largest([])) // expect: 7 nil
 
 fn skip(items []?int) int {
   var total = 0
@@ -68,7 +68,7 @@ fn skip(items []?int) int {
   }
   return total
 }
-println(skip([1, nil, 3]))          // expect: 4
+println(skip([1, nil, 3])) // expect: 4
 
 fn wait_for(x ?int) int {
   for x == nil { x = 5 }
@@ -80,24 +80,24 @@ println(wait_for(nil), wait_for(1)) // expect: 5 1
 fn describe(x ?int) string {
   switch {
     case x == nil: return "nothing"
-    case x > 9:    return "many"
-    default:       return "few: ${x + 1}"
+    case x > 9: return "many"
+    default: return "few: ${x + 1}"
   }
 }
 fn length(s ?string) int {
   switch s {
     case nil: return 0
-    default:  return s.length
+    default: return s.length
   }
 }
-println(describe(nil), describe(10), describe(1), length(nil), length("abc"))  // expect: nothing many few: 2 0 3
+println(describe(nil), describe(10), describe(1), length(nil), length("abc")) // expect: nothing many few: 2 0 3
 
 // A variable that is given a value that is not nil.
 fn or_default(name ?string) string {
   if name == nil { name = "anonymous" }
   return name
 }
-println(or_default(nil), or_default("ada"))     // expect: anonymous ada
+println(or_default(nil), or_default("ada")) // expect: anonymous ada
 
 // A function can narrow a variable that nobody assigns.
 var config ?Node = Node{value: 8, next: nil}
@@ -105,12 +105,12 @@ fn from_config() int {
   if config == nil { return 0 }
   return config.value
 }
-println(from_config())              // expect: 8
+println(from_config()) // expect: 8
 
 fn attempt() int {
   var n int
   try { n = choose(9) } catch { n = -1 }
   return n
 }
-println(attempt())                  // expect: -1
+println(attempt()) // expect: -1
 var fails fn() int = fn () { throw errors.new("never called") }

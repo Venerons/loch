@@ -3,4 +3,4 @@ type V struct { x int }
 fn (a V) __eq(b) { return a.x == b.x }
 fn (a V) __tostring() { return "v" }
 fn (a V) __length() { return a.x }
-fn (a V) __add(b) V { return a }                // expect check error: strict mode: the parameter b has no type
+fn (a V) __add(b) V { return a } // expect check error: strict mode: the parameter b has no type

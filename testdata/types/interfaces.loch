@@ -14,16 +14,16 @@ fn (c Circle) area() float { return 3 * c.radius * c.radius }
 
 type Holder struct { shape Shape }
 var h = Holder{shape: Square{side: 2}}
-println(h.shape.area())             // expect: 4
+println(h.shape.area()) // expect: 4
 h.shape = Circle{radius: 1}
-println(h.shape.area())             // expect: 3
+println(h.shape.area()) // expect: 3
 
 fn check(x) {
   var _, isShape = x.(Shape)
   var _, isBoth = x.(NamedShape)
   println(isShape, isBoth)
 }
-check(Square{side: 1})              // expect: true true
-check(Circle{radius: 1})            // expect: true false
-check(5)                            // expect: false false
-check(nil)                          // expect: false false
+check(Square{side: 1})   // expect: true true
+check(Circle{radius: 1}) // expect: true false
+check(5)                 // expect: false false
+check(nil)               // expect: false false

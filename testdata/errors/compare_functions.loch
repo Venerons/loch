@@ -1,3 +1,3 @@
 fn f() { }
 var x any = f
-println(x == x)   // expect runtime error: TypeError: functions cannot be compared
+println(x == x) // expect runtime error: TypeError: functions cannot be compared

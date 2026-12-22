@@ -1,1 +1,1 @@
-type I interface { int }   // expect check error: int is not an interface
+type I interface { int } // expect check error: int is not an interface

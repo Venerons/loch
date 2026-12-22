@@ -1,2 +1,2 @@
 type E enum { A }
-println(E.B)   // expect check error: E has no enumerator B
+println(E.B) // expect check error: E has no enumerator B

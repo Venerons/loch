@@ -1,2 +1,2 @@
 import "../modules/lib/log"
-log.lines = []   // expect check error: cannot assign to lines: it belongs to another module
+log.lines = [] // expect check error: cannot assign to lines: it belongs to another module

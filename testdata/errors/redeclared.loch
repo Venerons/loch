@@ -1,2 +1,2 @@
 var x = 1
-var x = 2   // expect check error: x is already declared in this block
+var x = 2 // expect check error: x is already declared in this block

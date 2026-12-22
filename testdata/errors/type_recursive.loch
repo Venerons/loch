@@ -1,2 +1,2 @@
 type A B
-type B A   // expect check error: is defined in terms of itself
+type B A // expect check error: is defined in terms of itself

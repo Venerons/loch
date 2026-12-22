@@ -2,26 +2,26 @@ fn add(a, b int) int { return a + b }
 fn log(level string, values ...int) { }
 fn pair() (int, string) { return 1, "a" }
 
-add(1, "two")             // expect check error: cannot use "two" (string) as int
-add(1)                    // expect check error: add expects 2 arguments, not 1
-add(pair())               // expect check error: cannot use string as int
-add(log("a"))             // expect check error: the function does not return a value
-log()                     // expect check error: log expects at least 1 arguments, not 0
-log("a", 1, "b")          // expect check error: cannot use "b" (string) as int
-log("a", ["b"]...)        // expect check error: cannot use "b" (string) as int
+add(1, "two")      // expect check error: cannot use "two" (string) as int
+add(1)             // expect check error: add expects 2 arguments, not 1
+add(pair())        // expect check error: cannot use string as int
+add(log("a"))      // expect check error: the function does not return a value
+log()              // expect check error: log expects at least 1 arguments, not 0
+log("a", 1, "b")   // expect check error: cannot use "b" (string) as int
+log("a", ["b"]...) // expect check error: cannot use "b" (string) as int
 var names = ["b"]
-log("a", names...)        // expect check error: cannot use names ([]string) as []int
-log("a", 1...)            // expect check error: the argument followed by ... must be an array, not int
-add([1, 2]...)            // expect check error: ... can only be used for the variadic parameter
-var s string = add(1, 2)  // expect check error: cannot use int as string
-println(log("a"))         // expect check error: the function does not return a value
-"text"()                  // expect check error: cannot call string
-defer add(true, 1)        // expect check error: cannot use true (bool) as int
+log("a", names...)       // expect check error: cannot use names ([]string) as []int
+log("a", 1...)           // expect check error: the argument followed by ... must be an array, not int
+add([1, 2]...)           // expect check error: ... can only be used for the variadic parameter
+var s string = add(1, 2) // expect check error: cannot use int as string
+println(log("a"))        // expect check error: the function does not return a value
+"text"()                 // expect check error: cannot call string
+defer add(true, 1)       // expect check error: cannot use true (bool) as int
 
 // Uniform function call syntax.
-"a".add(1)                // expect check error: cannot use "a" (string) as int
-(1).add("b")              // expect check error: cannot use "b" (string) as int
-(1).missing()             // expect check error: int has no member missing
+"a".add(1)    // expect check error: cannot use "a" (string) as int
+(1).add("b")  // expect check error: cannot use "b" (string) as int
+(1).missing() // expect check error: int has no member missing
 
 fn f() int { return "a" }           // expect check error: cannot use "a" (string) as int
 fn g() int { return }               // expect check error: the function must return 1 values

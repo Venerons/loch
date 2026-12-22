@@ -1,4 +1,4 @@
 import "std/errors"
 try {
-  throw errors.new("no")   // expect runtime error: Error: no
+  throw errors.new("no") // expect runtime error: Error: no
 } catch e errors.TypeError { }

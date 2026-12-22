@@ -1,20 +1,20 @@
-println(7 / 2, -7 / 2, -7 % 3)          // expect: 3 -3 -1
-println(7.0 / 2, 1 + 2.5)               // expect: 3.5 3.5
-println(1_000 + 0xff + 0b11 + 0o17)     // expect: 1273
-println(1 + 2 * 3 - 4, (1 + 2) * 3)     // expect: 3 9
-println(6 & 3, 6 | 3, 6 ^ 3, ^0)        // expect: 2 7 5 -1
-println(1 << 10, -8 >> 1, 1 << 64)      // expect: 1024 -4 0
-println(-3, +3, - -3)                   // expect: -3 3 3
+println(7 / 2, -7 / 2, -7 % 3)      // expect: 3 -3 -1
+println(7.0 / 2, 1 + 2.5)           // expect: 3.5 3.5
+println(1_000 + 0xff + 0b11 + 0o17) // expect: 1273
+println(1 + 2 * 3 - 4, (1 + 2) * 3) // expect: 3 9
+println(6 & 3, 6 | 3, 6 ^ 3, ^0)    // expect: 2 7 5 -1
+println(1 << 10, -8 >> 1, 1 << 64)  // expect: 1024 -4 0
+println(-3, +3, - -3)               // expect: -3 3 3
 
 // Integers wrap around.
-println(9223372036854775807 + 1)        // expect: -9223372036854775808
-println(-9223372036854775808 - 1)       // expect: 9223372036854775807
-println(-9223372036854775808 / -1)      // expect: -9223372036854775808
+println(9223372036854775807 + 1)   // expect: -9223372036854775808
+println(-9223372036854775808 - 1)  // expect: 9223372036854775807
+println(-9223372036854775808 / -1) // expect: -9223372036854775808
 
 // The bytes of a string are of type byte, whose arithmetic is modulo 256.
 var b = "\xff"[0]
-println(b, b + b, b + 1, -b, ^b)        // expect: 255 254 256 1 0
+println(b, b + b, b + 1, -b, ^b) // expect: 255 254 256 1 0
 
 // Floats.
-println(4.0, 0.1 + 0.2, 1e21, 1e-7)     // expect: 4 0.30000000000000004 1e+21 1e-07
-println(1.0 / 0, -1.0 / 0, 0.0 / 0)     // expect: inf -inf nan
+println(4.0, 0.1 + 0.2, 1e21, 1e-7) // expect: 4 0.30000000000000004 1e+21 1e-07
+println(1.0 / 0, -1.0 / 0, 0.0 / 0) // expect: inf -inf nan

@@ -1,4 +1,4 @@
 type A int
 fn (a A) m(x) { }
 var a any = A(1)
-a.m()   // expect runtime error: TypeError: A.m expects 1 arguments, not 0
+a.m() // expect runtime error: TypeError: A.m expects 1 arguments, not 0

@@ -1,2 +1,2 @@
 type P struct { x int; tags []string }
-var p = P{x: 1}   // expect check error: the field tags of P has no value
+var p = P{x: 1} // expect check error: the field tags of P has no value

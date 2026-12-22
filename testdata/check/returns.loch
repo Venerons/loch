@@ -1,26 +1,26 @@
-fn empty() int { }            // expect check error: missing return: the function can end without returning a value
+fn empty() int { } // expect check error: missing return: the function can end without returning a value
 fn one_path(x int) int {
   if x > 0 { return 1 }
-}                             // expect check error: missing return
+} // expect check error: missing return
 fn loop(x int) int {
   for x > 0 { return 1 }
-}                             // expect check error: missing return
+} // expect check error: missing return
 fn broken() int {
   for { break }
-}                             // expect check error: missing return
+} // expect check error: missing return
 fn no_default(x int) int {
   switch x { case 1: return 1 }
-}                             // expect check error: missing return
+} // expect check error: missing return
 fn leaves_switch(x int) int {
   switch x {
     case 1: break
     default: return 1
   }
-}                             // expect check error: missing return
+} // expect check error: missing return
 fn catches() int {
   try { return 1 } catch { }
-}                             // expect check error: missing return
+} // expect check error: missing return
 type A struct { }
-fn (a A) method() (int, int) { }    // expect check error: missing return
-var f fn(int) int = fn (x) { }      // expect check error: missing return
-var g fn() any = fn () { }          // expect check error: missing return
+fn (a A) method() (int, int) { } // expect check error: missing return
+var f fn(int) int = fn (x) { }   // expect check error: missing return
+var g fn() any = fn () { }       // expect check error: missing return

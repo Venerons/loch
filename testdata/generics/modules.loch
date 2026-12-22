@@ -4,10 +4,10 @@ import "./lib/lists"
 import l "./lib/lists"
 
 var pairs = lists.zip([1, 2], ["a", "b"])
-println(pairs[0], typeof(pairs))     // expect: Pair[int, string]{first: 1, second: "a"} []Pair[int, string]
-println(pairs[1].swapped())          // expect: Pair[string, int]{first: "b", second: 2}
+println(pairs[0], typeof(pairs)) // expect: Pair[int, string]{first: 1, second: "a"} []Pair[int, string]
+println(pairs[1].swapped())      // expect: Pair[string, int]{first: "b", second: 2}
 var p lists.Pair[int, string] = l.Pair[int, string]{first: 1, second: "x"}
-println(p.second)                    // expect: x
+println(p.second) // expect: x
 var q lists.Pairs[float] = [lists.Pair[float, float]{first: 1, second: 2}]
-println(typeof(q))                   // expect: []Pair[float, float]
-println(typeof(lists.zip[int, bool]))    // expect: fn([]int, []bool) []Pair[int, bool]
+println(typeof(q))                    // expect: []Pair[float, float]
+println(typeof(lists.zip[int, bool])) // expect: fn([]int, []bool) []Pair[int, bool]

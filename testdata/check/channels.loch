@@ -1,18 +1,18 @@
 var ch = channel[int]()
-ch.send("a")                          // expect check error: cannot use "a" (string) as int
-var n int = ch.receive()              // expect check error: cannot use ?int as int: it may be nil
-ch.stop()                             // expect check error: channel[int] has no member stop
-for a, b in ch { }                    // expect check error: a channel gives only one value for each iteration
-var x channel                         // expect check error: the type of the elements is missing
-_ = channel()                         // expect check error: the type of the elements is missing
-_ = channel[1]()                      // expect check error: expected a type between the brackets of channel
-_ = channel[int]                      // expect check error: channel[int] is a type, not a value
-_ = channel[int](1, 2)                // expect check error: a channel is created with at most one value
-_ = channel[int](2.5)                 // expect check error: cannot use 2.5 (float) as int
-var y channel[int, string] = nil      // expect check error: channel requires one type argument, not 2
-var z channel[any] = ch               // expect check error: cannot use ch (channel[int]) as channel[any]
-spawn channel[int]()                  // expect check error: spawn requires a function call
-_ = [1][[]int]                        // expect check error: []int is a type, not a value
+ch.send("a")                     // expect check error: cannot use "a" (string) as int
+var n int = ch.receive()         // expect check error: cannot use ?int as int: it may be nil
+ch.stop()                        // expect check error: channel[int] has no member stop
+for a, b in ch { }               // expect check error: a channel gives only one value for each iteration
+var x channel                    // expect check error: the type of the elements is missing
+_ = channel()                    // expect check error: the type of the elements is missing
+_ = channel[1]()                 // expect check error: expected a type between the brackets of channel
+_ = channel[int]                 // expect check error: channel[int] is a type, not a value
+_ = channel[int](1, 2)           // expect check error: a channel is created with at most one value
+_ = channel[int](2.5)            // expect check error: cannot use 2.5 (float) as int
+var y channel[int, string] = nil // expect check error: channel requires one type argument, not 2
+var z channel[any] = ch          // expect check error: cannot use ch (channel[int]) as channel[any]
+spawn channel[int]()             // expect check error: spawn requires a function call
+_ = [1][[]int]                   // expect check error: []int is a type, not a value
 
 fn all_return() int {
   select {
@@ -25,14 +25,14 @@ fn not_all() int {
     case ch.receive(): return 1
     case ch.send(1):
   }
-}                                     // expect check error: missing return
+} // expect check error: missing return
 fn leaves() int {
   select { case ch.receive(): break }
-}                                     // expect check error: missing return
+} // expect check error: missing return
 select {
-  case n := ch.receive(): println(n + 1)   // expect check error: n may be nil
-  case ch.send("a"):                  // expect check error: cannot use "a" (string) as int
-  case n.receive():                   // expect check error: a case of select requires a channel, not int
+  case n := ch.receive(): println(n + 1) // expect check error: n may be nil
+  case ch.send("a"):                     // expect check error: cannot use "a" (string) as int
+  case n.receive():                      // expect check error: a case of select requires a channel, not int
 }
 fn assigns(v ?int) {
   var i int
@@ -46,7 +46,7 @@ fn assigns(v ?int) {
     case ch.receive(): v = nil
     default:
   }
-  println(v + 1)                      // expect check error: v may be nil
+  println(v + 1) // expect check error: v may be nil
 }
 
 // The name can be used for something else.

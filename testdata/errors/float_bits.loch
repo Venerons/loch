@@ -1,2 +1,2 @@
 var x any = 1.5
-println(x % 2)   // expect runtime error: TypeError: cannot apply % to float and int
+println(x % 2) // expect runtime error: TypeError: cannot apply % to float and int

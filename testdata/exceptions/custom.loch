@@ -31,7 +31,7 @@ for email in ["", "slow", "a@b"] {
 // Catch by interface.
 type HasCode interface { code() int }
 fn (e ValidationError) code() int { return 7 }
-try { validate("") } catch e HasCode { println(e.code()) }     // expect: 7
+try { validate("") } catch e HasCode { println(e.code()) } // expect: 7
 
 try {
   validate("")
@@ -39,5 +39,5 @@ try {
   var wrapped = errors.wrap(e, "cannot register")
   println(wrapped, errors.cause(wrapped) == e, errors.cause(e))
   // expect: Error: cannot register: email: missing true nil
-  println(errors.stack(e) != "", errors.stack(wrapped) == "")   // expect: true true
+  println(errors.stack(e) != "", errors.stack(wrapped) == "") // expect: true true
 }

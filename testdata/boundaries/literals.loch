@@ -1,32 +1,32 @@
 // Literals have at run time the types found by the checker.
 var h float = 1
-println(h / 2)                                 // expect: 0.5
+println(h / 2) // expect: 0.5
 var b byte = 250
 b += 10
-println(b, typeof(b))                          // expect: 4 byte
+println(b, typeof(b)) // expect: 4 byte
 type Meters float
 var m Meters = 3
-println(m / 2, typeof(m))                      // expect: 1.5 Meters
+println(m / 2, typeof(m)) // expect: 1.5 Meters
 
-println(typeof([1, 2]), typeof([1, 2.5]), typeof([1, "a"]))   // expect: []int []any []any
+println(typeof([1, 2]), typeof([1, 2.5]), typeof([1, "a"])) // expect: []int []any []any
 var fs []float = [1, 2]
-println(typeof(fs), fs[0] / 2)                 // expect: []float 0.5
+println(typeof(fs), fs[0] / 2) // expect: []float 0.5
 var os []?int = [1, nil]
-println(typeof(os))                            // expect: []?int
+println(typeof(os)) // expect: []?int
 var ages map[string]float = {ada: 1}
-println(typeof(ages), (ages["ada"] ?? 0) / 2)    // expect: map[string]float 0.5
-println(typeof({a: 1}))                        // expect: object
+println(typeof(ages), (ages["ada"] ?? 0) / 2) // expect: map[string]float 0.5
+println(typeof({a: 1}))                       // expect: object
 
 fn typed(x int) string { return "" }
-println(typeof(typed), typeof(fn (x) { return x }), typeof(fn () { }))   // expect: fn(int) string fn(any) any fn()
+println(typeof(typed), typeof(fn (x) { return x }), typeof(fn () { })) // expect: fn(int) string fn(any) any fn()
 
-println(typeof(ages.keys()), typeof(ages.values()), typeof(xs()))   // expect: []string []float []int
+println(typeof(ages.keys()), typeof(ages.values()), typeof(xs())) // expect: []string []float []int
 fn xs() []int { return [1, 2, 3][1:] }
 
 // Converting a map creates a new one, as for arrays.
 var object_ = {a: 1, b: 2}
 var counts = map[string]int(object_)
 counts["a"] = 5
-println(typeof(counts), counts, object_)       // expect: map[string]int {a: 5, b: 2} {a: 1, b: 2}
+println(typeof(counts), counts, object_) // expect: map[string]int {a: 5, b: 2} {a: 1, b: 2}
 var words = {a: "x"}
-try { println(map[string]int(words)) } catch e { println(e) }   // expect: ConversionError: cannot convert "x" to int
+try { println(map[string]int(words)) } catch e { println(e) } // expect: ConversionError: cannot convert "x" to int

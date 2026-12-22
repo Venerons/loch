@@ -1,12 +1,12 @@
 fn apply(f fn(int) int, x int) int { return f(x) }
 
 println(apply(fn (x) { return x + 1 }, 2))
-println(apply(fn (x) { return x.name }, 2))       // expect check error: int has no member name
-println(apply(fn (x) { return "a" }, 2))          // expect check error: cannot use "a" (string) as int
-println(apply(fn (x string) { return 1 }, 2))     // expect check error: cannot use fn(string) int as fn(int) int
+println(apply(fn (x) { return x.name }, 2))   // expect check error: int has no member name
+println(apply(fn (x) { return "a" }, 2))      // expect check error: cannot use "a" (string) as int
+println(apply(fn (x string) { return 1 }, 2)) // expect check error: cannot use fn(string) int as fn(int) int
 fn untyped(x) { return x }
-println(apply(untyped, 2))    // expect check error: cannot use untyped (fn(any) any) as fn(int) int
-apply = nil                   // expect check error: cannot assign to apply: it is not a variable
+println(apply(untyped, 2)) // expect check error: cannot use untyped (fn(any) any) as fn(int) int
+apply = nil                // expect check error: cannot assign to apply: it is not a variable
 var f = fn (x int) string { return "a" }
-f = fn (x) { return x }       // expect check error: cannot use x (int) as string
-println(f(1) + 1)             // expect check error: cannot add string and int
+f = fn (x) { return x } // expect check error: cannot use x (int) as string
+println(f(1) + 1)       // expect check error: cannot add string and int

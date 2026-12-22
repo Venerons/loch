@@ -1,2 +1,2 @@
 import "../modules/lib/log"
-println(log.private)   // expect check error: private is not exported by ../modules/lib/log
+println(log.private) // expect check error: private is not exported by ../modules/lib/log

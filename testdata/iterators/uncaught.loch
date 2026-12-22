@@ -1,6 +1,6 @@
 fn gen() iter[int] {
   yield 1
   var a = [1]
-  yield a[5]                             // expect runtime error: IndexError
+  yield a[5] // expect runtime error: IndexError
 }
-for x in gen() { println(x) }       // expect: 1
+for x in gen() { println(x) } // expect: 1
