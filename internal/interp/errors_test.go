@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/parser"
 )
 
@@ -15,7 +16,7 @@ func runWithError(t *testing.T, source string) *Exception {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = New(&strings.Builder{}).Run(tree)
+	err = New(&strings.Builder{}).Run(&loader.Module{File: tree})
 	var thrown *Exception
 	if !errors.As(err, &thrown) {
 		t.Fatalf("got error %v, want an exception", err)
@@ -72,5 +73,23 @@ func TestLongStackTrace(t *testing.T) {
 	}
 	if want := "  at test.loch:2:2"; lines[len(lines)-1] != want {
 		t.Errorf("got last line %q, want %q", lines[len(lines)-1], want)
+	}
+}
+
+func TestStackTraceOfImportedModule(t *testing.T) {
+	program, err := loader.New().Load("../../testdata/modules/lib/uses_fails.loch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var thrown *Exception
+	if err = New(&strings.Builder{}).Run(program); !errors.As(err, &thrown) {
+		t.Fatalf("got error %v, want an exception", err)
+	}
+	want := `  at check (../../testdata/modules/lib/fails.loch:2:13)
+  at ../../testdata/modules/lib/fails.loch:4:6
+  at ../../testdata/modules/lib/uses_fails.loch:2:8
+`
+	if got := thrown.StackTrace(); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

@@ -754,9 +754,9 @@ ImportSpec = [ "." | identifier ] string_lit .
 The import path identifies the module:
 
 - paths beginning with `std/` denote modules of the standard library;
-- paths beginning with `./` or `../` denote a file relative to the directory of the importing file, with the `.loch` extension omitted.
+- paths beginning with `./` or `../` denote a file relative to the directory of the importing file, with the `.loch` extension omitted. In the interactive session, they are relative to the current directory.
 
-The imported module is bound to a name, by default the last element of its path, through which its exported names are accessed. An explicit name may be given instead. With a period `.` instead of a name, the exported names are imported directly into the file, without qualification.
+The imported module is bound to a name, by default the last element of its path, through which its exported names are accessed. An explicit name may be given instead, and must be if the last element is not a valid identifier, as in `import utils "./my-utils"`. With a period `.` instead of a name, the exported names are imported directly into the file, without qualification; they must not conflict with the other names declared at the top level of the module.
 
 ```
 import "std/math"            // math.sqrt(2.0)
@@ -786,7 +786,7 @@ export fn distance(a Point, b Point) float { … }
 fn helper() { … }            // private to this module
 ```
 
-The fields and methods of a struct are accessible wherever the struct itself is. Modules that import an exported variable can read it, but not assign to it; they can, however, modify the object it refers to.
+The fields and methods of a type are accessible wherever its values are, so method declarations cannot be preceded by `export`. Modules that import an exported variable always see its current value, but cannot assign to it; they can, however, modify the object it refers to.
 
 ## Module execution
 

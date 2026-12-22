@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -20,6 +21,14 @@ func TestInteract(t *testing.T) {
 			"> > DivisionError: division by zero\n  at f (input:1:19)\n  at input:1:2\n> 2\n> \n"},
 		{"no newline at the end", "1 + 1", "> 2\n\n"},
 		{"incomplete at the end", "fn f() {", "> \ncheck error: expected }, found end of file\n"},
+		{"import", "import \"./lib\"\nlib.next()\nlib.next()\nimport \"./none\"\nlib.count\n",
+			"> > 1\n> 2\n> check error: the file none.loch does not exist\n> 2\n> \n"},
+	}
+
+	t.Chdir(t.TempDir())
+	library := "export var count = 0\nexport fn next() { count++; return count }"
+	if err := os.WriteFile("lib.loch", []byte(library), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

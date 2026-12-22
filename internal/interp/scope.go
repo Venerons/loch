@@ -21,6 +21,10 @@ type scope struct {
 	// block, in the order in which they were executed.
 	deferred []func()
 
+	// imported contains the names imported with "import .", which cannot be
+	// assigned to.
+	imported map[string]bool
+
 	// aliases contains the type aliases that have not been resolved yet.
 	aliases map[string]*ast.TypeDecl
 
@@ -58,7 +62,30 @@ func (s *scope) declare(name string, v variable) {
 	if s.variables == nil {
 		s.variables = make(map[string]*variable)
 	}
+	delete(s.imported, name) // if a new declaration replaces the import
 	s.variables[name] = &v
+}
+
+// share makes a variable of another module visible in this scope.
+func (s *scope) share(name string, v *variable) {
+	if s.variables == nil {
+		s.variables = make(map[string]*variable)
+	}
+	if s.imported == nil {
+		s.imported = make(map[string]bool)
+	}
+	s.variables[name] = v
+	s.imported[name] = true
+}
+
+// isImported reports whether a name refers to a variable of another module.
+func (s *scope) isImported(name string) bool {
+	for ; s != nil; s = s.parent {
+		if s.declares(name) {
+			return s.imported[name]
+		}
+	}
+	return false
 }
 
 // copy returns a new scope with the same parent and a copy of the variables.

@@ -1,0 +1,130 @@
+// Package loader reads the files that make up a Loch program: the main module
+// and all the modules it imports, directly or not.
+//
+// All the files are read before the execution begins, so that a program with a
+// syntax error in one of its modules, or with a missing module, is not executed
+// at all.
+package loader
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/parser"
+	"github.com/venerons/loch/internal/token"
+)
+
+// Module is a module of the program.
+type Module struct {
+	File *ast.File
+	// Imports contains the imported files, by the path written in the import.
+	// Modules of the standard library are not included.
+	Imports map[string]*Module
+}
+
+// Loader loads modules. A file imported several times is loaded only once.
+type Loader struct {
+	modules map[string]*Module // by absolute path
+	// loading contains the files being loaded, each imported by the previous
+	// one. A file that is imported while it is in the list is part of a cycle.
+	loading []file
+}
+
+type file struct {
+	name string // as shown to the user
+	path string // absolute, to recognize the same file under different names
+}
+
+func New() *Loader {
+	return &Loader{modules: make(map[string]*Module)}
+}
+
+// Load loads the main module of a program. The error is a *token.Error if the
+// problem is in the source code.
+func (l *Loader) Load(name string) (*Module, error) {
+	path, err := filepath.Abs(name)
+	if err != nil {
+		return nil, err
+	}
+	return l.load(file{name, path})
+}
+
+func (l *Loader) load(f file) (*Module, error) {
+	if module, ok := l.modules[f.path]; ok {
+		return module, nil
+	}
+	source, err := os.ReadFile(f.path)
+	if err != nil {
+		return nil, err
+	}
+	tree, err := parser.Parse(f.name, string(source))
+	if err != nil {
+		return nil, err
+	}
+
+	l.loading = append(l.loading, f)
+	defer func() { l.loading = l.loading[:len(l.loading)-1] }()
+	module, err := l.LoadImports(tree, filepath.Dir(f.name))
+	if err != nil {
+		return nil, err
+	}
+	l.modules[f.path] = module
+	return module, nil
+}
+
+// LoadImports loads the modules imported by a file that has already been
+// parsed. Their paths are relative to the given directory.
+func (l *Loader) LoadImports(tree *ast.File, directory string) (*Module, error) {
+	module := &Module{File: tree, Imports: make(map[string]*Module)}
+	for _, spec := range tree.Imports {
+		if spec.IsStandard() {
+			continue
+		}
+		name := filepath.Join(directory, filepath.FromSlash(spec.Path)+".loch")
+		path, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		if cycle := l.cycle(file{name, path}); cycle != "" {
+			return nil, importError(spec, "import cycle: %s", cycle)
+		}
+
+		imported, err := l.load(file{name, path})
+		var sourceError *token.Error
+		switch {
+		case err == nil:
+			module.Imports[spec.Path] = imported
+		case errors.As(err, &sourceError):
+			return nil, err // it already has a position, in the imported file
+		case errors.Is(err, fs.ErrNotExist):
+			return nil, importError(spec, "the file %s does not exist", name)
+		default:
+			return nil, importError(spec, "cannot read the module: %v", err)
+		}
+	}
+	return module, nil
+}
+
+func importError(spec *ast.Import, format string, args ...any) error {
+	return &token.Error{Pos: spec.Pos(), Message: fmt.Sprintf(format, args...)}
+}
+
+// cycle describes the cycle created by importing a file, as in "a.loch ->
+// b.loch -> a.loch". It is empty if there is none.
+func (l *Loader) cycle(f file) string {
+	start := slices.IndexFunc(l.loading, func(other file) bool { return other.path == f.path })
+	if start < 0 {
+		return ""
+	}
+	var names []string
+	for _, other := range l.loading[start:] {
+		names = append(names, other.name)
+	}
+	return strings.Join(append(names, f.name), " -> ")
+}

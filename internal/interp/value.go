@@ -71,10 +71,11 @@ type Function struct {
 	native func(pos token.Position, arguments []Value) []Value
 }
 
-// Module is an imported module, with the values of its exported names.
+// Module is a module that has been executed. Its exports are the variables of
+// the module, not copies, so that who imports them sees their current values.
 type Module struct {
 	path    string
-	exports map[string]Value
+	exports map[string]*variable
 }
 
 var nilValue = Value{}

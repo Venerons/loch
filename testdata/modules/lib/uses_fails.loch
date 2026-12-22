@@ -1,0 +1,3 @@
+// An exception thrown while executing a module reaches those who import it.
+import "./fails"
+println("never")

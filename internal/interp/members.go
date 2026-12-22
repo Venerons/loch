@@ -59,10 +59,11 @@ func findMember(pos token.Position, x Value, name string) (value Value, found bo
 			fail(pos, "%v has no enumerator %s", t, name)
 		}
 	case KindModule:
-		if value, found = x.asModule().exports[name]; !found {
+		exported, found := x.asModule().exports[name]
+		if !found {
 			fail(pos, "undefined: %s is not exported by %s", name, x.asModule().path)
 		}
-		return value, true
+		return exported.value, true
 	}
 	return nilValue, false
 }
@@ -79,6 +80,8 @@ func setMember(pos token.Position, x Value, name string, value Value) {
 			throw(pos, typeError, "cannot assign to the built-in member %s: use [%q] for the entry", name, name)
 		}
 		setIndex(pos, x, stringValue(name), value)
+	case KindModule:
+		fail(pos, "cannot assign to %s: it belongs to another module", name)
 	default:
 		throw(pos, typeError, "cannot assign to member %s of %s", name, x.typeName())
 	}

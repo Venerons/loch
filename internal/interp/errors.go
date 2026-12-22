@@ -190,11 +190,7 @@ func (in *Interpreter) attempt(action func()) (thrown *Exception) {
 func (in *Interpreter) stackAt(pos token.Position) []stackEntry {
 	var stack []stackEntry
 	for i := len(in.calls) - 1; i >= 0; i-- {
-		name := in.calls[i].function.name
-		if name == "" {
-			name = "fn"
-		}
-		stack = append(stack, stackEntry{function: name, pos: pos})
+		stack = append(stack, stackEntry{function: in.calls[i].name, pos: pos})
 		// The caller has reached the point where it called this function.
 		pos = in.calls[i].pos
 	}

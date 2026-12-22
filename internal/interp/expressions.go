@@ -274,7 +274,11 @@ func (in *Interpreter) callLoch(pos token.Position, function *Function, argument
 	if len(in.calls) == maxCallDepth {
 		throw(pos, stackOverflowError, "too many nested function calls")
 	}
-	in.calls = append(in.calls, call{function: function, pos: pos})
+	name := function.name
+	if name == "" {
+		name = "fn"
+	}
+	in.calls = append(in.calls, call{name: name, pos: pos})
 
 	// The parent of the new scope is the one where the function was created,
 	// not the one of the caller: the body sees the variables that surround it

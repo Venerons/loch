@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venerons/loch/internal/parser"
+	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/token"
 )
 
@@ -40,10 +40,14 @@ func readExpectations(source string) expectations {
 	return e
 }
 
-// TestScripts runs all the scripts in testdata.
+// TestScripts runs all the scripts in testdata, except those in directories
+// named lib, which contain the modules imported by the others.
 func TestScripts(t *testing.T) {
 	root := filepath.Join("..", "..", "testdata")
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() && entry.Name() == "lib" {
+			return filepath.SkipDir
+		}
 		if err != nil || filepath.Ext(path) != ".loch" {
 			return err
 		}
@@ -65,10 +69,10 @@ func testScript(t *testing.T, path string) {
 
 	var output strings.Builder
 	errorKind, errorText, errorLine := "", "", 0
-	if tree, err := parser.Parse(path, string(source)); err != nil {
+	if program, err := loader.New().Load(path); err != nil {
 		errorKind, errorText = "check", err.Error()
 		errorLine = lineOf(errorText)
-	} else if err := New(&output).Run(tree); err != nil {
+	} else if err := New(&output).Run(program); err != nil {
 		errorKind, errorText = "runtime", err.Error()
 		if _, isMistake := err.(*token.Error); isMistake {
 			errorKind = "check" // for now, some mistakes are found during the execution

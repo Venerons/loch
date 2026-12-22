@@ -1,16 +1,17 @@
 package parser
 
 import (
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/lexer"
 	"github.com/venerons/loch/internal/token"
 )
 
 // laterFeatures lists the keywords that begin statements not supported yet.
 var laterFeatures = map[token.Kind]string{
-	token.Export: "exports",
 	token.Select: "select statements",
 	token.Yield:  "yield statements",
 }
@@ -29,6 +30,8 @@ func (p *parser) anyStatement() ast.Stmt {
 		p.notSupported(start.Pos, feature)
 	}
 	switch start.Kind {
+	case token.Export:
+		return p.exportedDeclaration()
 	case token.Var:
 		return p.varDeclaration()
 	case token.Fn:
@@ -138,14 +141,65 @@ func (p *parser) importDeclaration() []*ast.Import {
 }
 
 func (p *parser) importSpec() *ast.Import {
-	spec := &ast.Import{At: p.here()}
+	name := ""
 	if p.accept(token.Dot) {
-		spec.Name = "."
+		name = "."
 	} else if p.at(token.Ident) {
-		spec.Name = p.advance().Text
+		name = p.advance().Text
 	}
-	spec.Path = p.expect(token.String).Text
+	at := p.here()
+	spec := &ast.Import{At: at, Name: name, Path: p.expect(token.String).Text}
+
+	isFile := strings.HasPrefix(spec.Path, "./") || strings.HasPrefix(spec.Path, "../")
+	switch {
+	case !isFile && !spec.IsStandard():
+		p.fail(at.Position, "the path of a module must begin with std/, ./ or ../")
+	case strings.HasSuffix(spec.Path, ".loch"):
+		p.fail(at.Position, "the extension .loch must be omitted")
+	}
+	if spec.Name == "" {
+		spec.Name = path.Base(spec.Path)
+		if !isName(spec.Name) {
+			p.fail(at.Position, "%q cannot be the name of a module: write another name before the path", spec.Name)
+		}
+	}
 	return spec
+}
+
+// isName reports whether a text would be read as an identifier.
+func isName(text string) bool {
+	tokens, err := lexer.Tokenize("", text)
+	return err == nil && tokens[0].Kind == token.Ident && tokens[0].Text == text
+}
+
+// exportedDeclaration parses "export declaration".
+func (p *parser) exportedDeclaration() ast.Stmt {
+	export := p.expect(token.Export)
+	if p.blockDepth > 0 {
+		p.fail(export.Pos, "only declarations at the top level of a module can be exported")
+	}
+	start := p.current()
+	if start.Kind != token.Var && start.Kind != token.Type && start.Kind != token.Fn {
+		p.fail(start.Pos, "expected a declaration after export, found %v", start)
+	}
+	declaration := p.anyStatement()
+	switch n := declaration.(type) {
+	case *ast.VarDecl:
+		n.Exported = true
+	case *ast.VarGroup:
+		for _, decl := range n.Decls {
+			decl.Exported = true
+		}
+	case *ast.TypeDecl:
+		n.Exported = true
+	case *ast.FunctionDecl:
+		n.Exported = true
+	case *ast.MethodDecl:
+		p.fail(export.Pos, "methods are not exported: they can be used wherever their type is")
+	default:
+		p.fail(start.Pos, "expected a declaration after export")
+	}
+	return declaration
 }
 
 func (p *parser) varDeclaration() ast.Stmt {

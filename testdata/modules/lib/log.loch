@@ -1,0 +1,6 @@
+export var lines = []
+export fn write(line) {
+  lines.push(line)
+  println("executing", line)
+}
+write("log")

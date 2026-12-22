@@ -5,7 +5,11 @@
 // stages in CLAUDE.md.
 package ast
 
-import "github.com/venerons/loch/internal/token"
+import (
+	"strings"
+
+	"github.com/venerons/loch/internal/token"
+)
 
 // Node is an element of the syntax tree.
 type Node interface {
@@ -27,12 +31,18 @@ type File struct {
 	HasDefer   bool // like Block.HasDefer
 }
 
-// Import is the import of a module. Name is "." if the exported names are
-// imported directly, and empty if it is not specified.
+// Import is the import of a module. Name is the name given to the module, or "."
+// if its exported names are imported directly.
 type Import struct {
 	At
 	Name string
 	Path string
+}
+
+// IsStandard reports whether the module is part of the standard library, and
+// not a file.
+func (i *Import) IsStandard() bool {
+	return strings.HasPrefix(i.Path, "std/")
 }
 
 // Expr is an expression. The marker method expr prevents other nodes from being
@@ -213,10 +223,11 @@ type (
 	// short declaration "names := values" is a VarDecl with Short set.
 	VarDecl struct {
 		At
-		Names  []*Ident
-		Type   Type
-		Values []Expr
-		Short  bool
+		Names    []*Ident
+		Type     Type
+		Values   []Expr
+		Short    bool
+		Exported bool
 	}
 
 	// VarGroup is "var ( ... )".
@@ -229,6 +240,7 @@ type (
 		At
 		Name     string
 		Function *FunctionLit
+		Exported bool
 	}
 
 	// MethodDecl is "fn (receiver) name(parameters) { ... }".
@@ -242,9 +254,10 @@ type (
 	// TypeDecl is "type name type", or "type name = type" for an alias.
 	TypeDecl struct {
 		At
-		Name  string
-		Type  Type
-		Alias bool
+		Name     string
+		Type     Type
+		Alias    bool
+		Exported bool
 	}
 
 	// ExprStmt is an expression used as a statement. It is always a function

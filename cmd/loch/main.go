@@ -11,7 +11,8 @@ import (
 	"runtime/debug"
 
 	"github.com/venerons/loch/internal/interp"
-	"github.com/venerons/loch/internal/parser"
+	"github.com/venerons/loch/internal/loader"
+	"github.com/venerons/loch/internal/token"
 )
 
 const usage = `Loch is an interpreted scripting language.
@@ -62,17 +63,16 @@ func run(arguments []string) int {
 
 	// The other arguments are for the program, which will be able to read them
 	// when the module std/os is available.
-	file := flags.Arg(0)
-	source, err := os.ReadFile(file)
+	program, err := loader.New().Load(flags.Arg(0))
 	if err != nil {
-		fail(err.Error())
-	}
-	tree, err := parser.Parse(file, string(source))
-	if err != nil {
+		var sourceError *token.Error
+		if !errors.As(err, &sourceError) {
+			fail(err.Error())
+		}
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	err = interp.New(os.Stdout).Run(tree)
+	err = interp.New(os.Stdout).Run(program)
 	if err == nil {
 		return 0
 	}

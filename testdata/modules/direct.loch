@@ -1,0 +1,17 @@
+import . "./lib/geometry"
+// expect: executing log
+// expect: executing geometry
+
+println(created)                        // expect: 0
+create(1, 1)
+println(created, origin(), Side.Left)   // expect: 1 Point{x: 0, y: 0} Left
+
+// Functions imported directly can be called like methods.
+println((4).twice())                    // expect: 8
+
+// The names can be hidden in a block.
+{
+  var created = "local"
+  created += "!"
+  println(created)                      // expect: local!
+}

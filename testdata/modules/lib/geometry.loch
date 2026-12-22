@@ -1,0 +1,26 @@
+import "./log"
+
+log.write("geometry")
+
+// Point is a point in the plane.
+export type Point struct { x, y float }
+fn (p Point) norm() float { return p.x * p.x + p.y * p.y }
+
+export type Side enum { Left, Right }
+export type Points = []Point
+
+export fn origin() Point { return Point{x: 0, y: 0} }
+export fn twice(n) { return helper(n) }
+fn helper(n) { return n * 2 }
+
+export var created = 0
+export var (
+  names = ["a"]
+  unit, _ = Point{x: 1, y: 1}, 0
+)
+var private = "hidden"
+
+export fn create(x, y) Point {
+  created++
+  return Point{x: x, y: y}
+}

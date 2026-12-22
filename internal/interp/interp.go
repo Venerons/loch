@@ -11,6 +11,7 @@ import (
 	"io"
 
 	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/token"
 )
 
@@ -29,17 +30,18 @@ type Interpreter struct {
 	// standardModules contains the modules of the standard library. For now
 	// there is only std/errors, which is closely tied to the interpreter.
 	standardModules map[string]*Module
+	modules         map[*loader.Module]*Module // the files already executed
 }
 
-// call is a call to a function written in Loch.
+// call is a call to a function written in Loch, or the import of a file.
 type call struct {
-	function *Function
-	pos      token.Position // of the call
+	name string         // empty for imports
+	pos  token.Position // of the call
 }
 
 // New creates an interpreter that writes the output of programs to output.
 func New(output io.Writer) *Interpreter {
-	in := &Interpreter{output: output}
+	in := &Interpreter{output: output, modules: make(map[*loader.Module]*Module)}
 	in.universe = in.newUniverse()
 	in.standardModules = map[string]*Module{"std/errors": in.newErrorsModule()}
 	return in
@@ -48,21 +50,21 @@ func New(output io.Writer) *Interpreter {
 // Run executes a program. The error it returns is an *Exception if it is an
 // exception that the program has not caught, or a *token.Error if it is a
 // mistake in the program found during the execution.
-func (in *Interpreter) Run(file *ast.File) error {
-	return in.runModule(file, newScope(in.universe))
+func (in *Interpreter) Run(main *loader.Module) error {
+	return in.runModule(main, newScope(in.universe))
 }
 
 // RunEntry executes an entry of the interactive session. All the entries belong
 // to the same module. The values of expressions are printed.
-func (in *Interpreter) RunEntry(file *ast.File) error {
+func (in *Interpreter) RunEntry(entry *loader.Module) error {
 	if in.session == nil {
 		in.session = newScope(in.universe)
 		in.session.redeclarable = true
 	}
-	return in.runModule(file, in.session)
+	return in.runModule(entry, in.session)
 }
 
-func (in *Interpreter) runModule(file *ast.File, module *scope) (err error) {
+func (in *Interpreter) runModule(module *loader.Module, s *scope) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			mistake, ok := r.(*token.Error)
@@ -74,13 +76,7 @@ func (in *Interpreter) runModule(file *ast.File, module *scope) (err error) {
 	}()
 
 	in.calls = nil
-	thrown := in.attempt(func() {
-		for _, spec := range file.Imports {
-			in.importModule(spec, module)
-		}
-		in.declareAll(file.Statements, module)
-		in.executeStatements(file.Statements, file.HasDefer, module)
-	})
+	thrown := in.attempt(func() { in.executeModule(module, s) })
 	if thrown != nil {
 		in.describe(thrown)
 		return thrown
@@ -367,6 +363,9 @@ func assignVariable(name *ast.Ident, s *scope, value Value) {
 	v := s.lookup(name.Name)
 	if v == nil {
 		fail(name.Pos(), "undefined: %s", name.Name)
+	}
+	if s.isImported(name.Name) {
+		fail(name.Pos(), "cannot assign to %s: it belongs to another module", name.Name)
 	}
 	if v.constant {
 		fail(name.Pos(), "cannot assign to %s: it is not a variable", name.Name)

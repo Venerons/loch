@@ -1,0 +1,4 @@
+fn check(x) {
+  return 10 / x
+}
+check(0)

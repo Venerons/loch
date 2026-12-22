@@ -28,6 +28,7 @@ internal/token/    token kinds and source positions
 internal/lexer/    source text -> tokens (including semicolon insertion and string interpolation)
 internal/ast/      syntax tree
 internal/parser/   tokens -> syntax tree
+internal/loader/   reads all the modules of a program before its execution
 internal/interp/   tree-walking interpreter, run-time values and std/errors
 internal/checker/  static checker (stage 4)
 internal/stdlib/   standard library modules (std/os, std/strings, std/json, ...)
@@ -48,7 +49,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1 and 2 completed; stage 3 in progress: only the imports of files and exports are missing. Update this line as stages are completed.
+**Current status:** stages 1, 2 and 3 completed; stage 4 not started. Update this line as stages are completed.
 
 ## Key design decisions
 
@@ -79,7 +80,7 @@ println(1 / 0)              // expect runtime error: DivisionError
 var x int = "a"             // expect check error: cannot use
 ```
 
-  `// expect: TEXT` matches one line of standard output, in order. `// expect runtime error: TEXT` and `// expect check error: TEXT` match a substring of the error message, and the error must occur on that line.
+  `// expect: TEXT` matches one line of standard output, in order. `// expect runtime error: TEXT` and `// expect check error: TEXT` match a substring of the error message, and the error must occur on that line. Modules that are only imported by other scripts go in directories named `lib`, which the test does not execute.
 - Every new language feature comes with test scripts, including the error cases.
 
 ## Error messages
