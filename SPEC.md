@@ -1150,6 +1150,8 @@ The selector `x.f` denotes, in order of precedence:
 3. the entry with key `"f"`, if `x` is an [object](#objects);
 4. a call with [uniform function call syntax](#uniform-function-call-syntax), if `x.f` is called and a function `f` is in scope.
 
+The choice depends on the static type of `x`. For example, if `x` has an interface type without a method `f`, `x.f()` calls the function `f`, even if the actual type of `x` has a method with that name.
+
 If `x` has static type `any`, rules 1 to 3 are applied at run time to the actual value; rule 4 is decided at check time. A selector that matches nothing is a check-time error, or a `TypeError` at run time. A selector on `nil` throws a `NilError`; on a value of optional type, it is a check-time error unless the value has been [narrowed](#narrowing). On a value of [union](#union-types) type, all the members must have `f`, with the same type.
 
 ### Uniform function call syntax

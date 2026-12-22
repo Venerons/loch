@@ -22,3 +22,14 @@ println(object_with_entry.show(), {}.show())    // expect: entry function
   var local = fn (x) { return "local ${x}" }
   println((5).local())                            // expect: local 5
 }
+
+// What counts is the static type: an interface hides the methods that it does not
+// have, even if the actual type has them.
+type Shape interface { area() int }
+type Tile struct { side int }
+fn (t Tile) area() int { return t.side * t.side }
+fn (t Tile) describe() int { return -1 }
+fn describe(s Shape) string { return "area ${s.area()}" }
+var tile = Tile{side: 2}
+var shape Shape = tile
+println(tile.describe(), shape.describe())      // expect: -1 area 4

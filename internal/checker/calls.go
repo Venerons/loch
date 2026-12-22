@@ -104,6 +104,7 @@ func (c *Checker) callSymbol(n *ast.Call, name string, sym *symbol, receiver *ar
 // callMember checks a call x.name(...), where x is a value.
 func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) results {
 	object := c.expression(selector.Object, s)
+	selector.Uniform = false
 	if t := member(object, selector.Name); t != nil {
 		c.present(selector.Object, object, s)
 		if base(object).Kind == types.Task && selector.Name == "wait" && len(n.Arguments) > 1 {
@@ -116,6 +117,7 @@ func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) resu
 	if sym != nil && object.Kind != types.Nil &&
 		(sym.kind == constantSymbol || sym.kind == variableSymbol) &&
 		(base(sym.typ).Kind == types.Function || sym.typ.Kind == types.Any) {
+		selector.Uniform = true
 		return c.callSymbol(n, selector.Name, sym, &argument{selector.Object, object}, nil, s)
 	}
 	c.noMember(selector, object)

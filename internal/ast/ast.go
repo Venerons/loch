@@ -187,6 +187,10 @@ type (
 		Object Expr
 		Name   string
 		Static *types.Type // of the enum, if this is one of its enumerators
+
+		// Uniform is set by the checker, for the function of a call. It is true
+		// if x has no member with this name, so that x.name(...) is name(x, ...).
+		Uniform bool
 	}
 
 	// Index is x[key].

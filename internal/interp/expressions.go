@@ -251,6 +251,11 @@ func (in *Interpreter) evaluateCallee(expr ast.Expr, s *scope) (callee Value, re
 		return in.evaluate(expr, s), nil
 	}
 	object := in.evaluate(selector.Object, s)
+	if selector.Uniform {
+		// The actual type of x may have a member with the same name, if its
+		// static type is an interface or a union: it must be ignored.
+		return s.lookup(selector.Name).value, &object
+	}
 	if value, found := in.findMember(selector.Pos(), object, selector.Name); found {
 		return value, nil
 	}
