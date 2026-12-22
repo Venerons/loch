@@ -1,0 +1,8 @@
+fn f(x) { }                          // expect check error: strict mode: the parameter x has no type
+fn g() { return 1 }                  // expect check error: strict mode: the function returns a value, but does not declare its type
+fn h(x int) int { return x }
+var a                                // expect check error: strict mode: the variable a has neither a type nor a value
+var b = nil                          // expect check error: strict mode: the variable b has neither a type nor a value
+var c any
+var d = h(1)
+var k = fn (x) { println(x) }        // expect check error: strict mode: the parameter x has no type

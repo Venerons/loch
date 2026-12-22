@@ -36,7 +36,9 @@ internal/stdlib/   standard library modules (std/os, std/strings, std/json, ...)
 testdata/          Loch test scripts with expected output
 ```
 
-Run-time values are a Go struct that carries the value's actual type and its data. Structs are slices of values whose field positions are resolved ahead of time; maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector.
+The checker records the types that it finds in the fields `Static` of the syntax tree, and the interpreter relies on them: a program must always be checked before it is executed. Both use the types of `internal/types`.
+
+Run-time values are a Go struct that carries the value's actual type and its data. A value entering a typed place (variable, parameter, result, field, element) goes through `store`, which checks it and widens numbers. Structs are slices of values in the order of the fields of their type; maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector.
 
 ## Implementation stages
 
@@ -50,7 +52,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1, 2 and 3 completed; stage 4 in progress (done: static types and inference, narrowing, definite assignment and missing returns; to do: run-time checks at boundaries and strict mode). Update this line as stages are completed.
+**Current status:** stages 1, 2, 3 and 4 completed; stage 5 is next. Update this line as stages are completed.
 
 ## Key design decisions
 
@@ -81,7 +83,7 @@ println(1 / 0)              // expect runtime error: DivisionError
 var x int = "a"             // expect check error: cannot use
 ```
 
-  `// expect: TEXT` matches one line of standard output, in order. `// expect runtime error: TEXT` and `// expect check error: TEXT` match a substring of the error message, and the error must occur on that line. A script can expect several check errors, one for each line, and must then expect all of them. Modules that are only imported by other scripts go in directories named `lib`, which the test does not execute.
+  `// expect: TEXT` matches one line of standard output, in order. `// expect runtime error: TEXT` and `// expect check error: TEXT` match a substring of the error message, and the error must occur on that line. A script can expect several check errors, one for each line, and must then expect all of them. Modules that are only imported by other scripts go in directories named `lib`, which the test does not execute. Scripts in directories named `strict` are checked in strict mode.
 - Every new language feature comes with test scripts, including the error cases.
 
 ## Error messages

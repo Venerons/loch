@@ -56,7 +56,8 @@ func main() {
 func run(arguments []string) int {
 	// The arguments after the file are for the program, which will be able to
 	// read them when the module std/os is available.
-	program := loadAndCheck(parseFlags("run", arguments)[0])
+	arguments, strict := parseFlags("run", arguments)
+	program := loadAndCheck(arguments[0], strict)
 	if program == nil {
 		return 2
 	}
@@ -76,34 +77,31 @@ func run(arguments []string) int {
 // check executes "loch check" with the given arguments and returns the exit
 // status: 2 if the program is not valid.
 func check(arguments []string) int {
-	files := parseFlags("check", arguments)
+	files, strict := parseFlags("check", arguments)
 	if len(files) > 1 {
 		fail("check: only one file can be given; the modules it imports are checked too")
 	}
-	if loadAndCheck(files[0]) == nil {
+	if loadAndCheck(files[0], strict) == nil {
 		return 2
 	}
 	return 0
 }
 
 // parseFlags interprets the options of a command that requires a file, and
-// returns the arguments that follow them.
-func parseFlags(command string, arguments []string) []string {
+// returns the arguments that follow them, and whether to check in strict mode.
+func parseFlags(command string, arguments []string) (rest []string, strict bool) {
 	flags := flag.NewFlagSet("loch "+command, flag.ExitOnError)
-	strict := flags.Bool("strict", false, "report every implicit use of the type any")
+	flags.BoolVar(&strict, "strict", false, "report every implicit use of the type any")
 	flags.Parse(arguments)
 	if flags.NArg() == 0 {
 		fail(command + ": no file given")
 	}
-	if *strict {
-		fail(command + ": --strict is not implemented yet")
-	}
-	return flags.Args()
+	return flags.Args(), strict
 }
 
 // loadAndCheck reads and checks a program. If there are mistakes, it writes
 // them to standard error and returns nil.
-func loadAndCheck(file string) *loader.Module {
+func loadAndCheck(file string, strict bool) *loader.Module {
 	program, err := loader.New().Load(file)
 	if err != nil {
 		var sourceError *token.Error
@@ -113,7 +111,9 @@ func loadAndCheck(file string) *loader.Module {
 		fmt.Fprintln(os.Stderr, err)
 		return nil
 	}
-	mistakes := checker.New().Check(program)
+	c := checker.New()
+	c.Strict = strict
+	mistakes := c.Check(program)
 	for _, mistake := range mistakes {
 		fmt.Fprintln(os.Stderr, mistake)
 	}
