@@ -25,6 +25,10 @@ type Interpreter struct {
 	universe *scope // the predeclared names
 	session  *scope // the module of the interactive session, if there is one
 	calls    []call // the functions being executed, from the outermost
+
+	// standardModules contains the modules of the standard library. For now
+	// there is only std/errors, which is closely tied to the interpreter.
+	standardModules map[string]*Module
 }
 
 // call is a call to a function written in Loch.
@@ -37,10 +41,11 @@ type call struct {
 func New(output io.Writer) *Interpreter {
 	in := &Interpreter{output: output}
 	in.universe = in.newUniverse()
+	in.standardModules = map[string]*Module{"std/errors": in.newErrorsModule()}
 	return in
 }
 
-// Run executes a program. The error it returns is an *Error if it is an
+// Run executes a program. The error it returns is an *Exception if it is an
 // exception that the program has not caught, or a *token.Error if it is a
 // mistake in the program found during the execution.
 func (in *Interpreter) Run(file *ast.File) error {
@@ -73,19 +78,35 @@ func (in *Interpreter) runModule(file *ast.File, module *scope) (err error) {
 		for _, spec := range file.Imports {
 			in.importModule(spec, module)
 		}
-		// The functions of a module are visible everywhere in it, also before
-		// their declaration, so they are declared before executing the rest.
-		for _, statement := range file.Statements {
-			if declaration, ok := statement.(*ast.FunctionDecl); ok {
-				in.declareFunction(declaration, module)
-			}
-		}
+		in.declareAll(file.Statements, module)
 		in.executeStatements(file.Statements, file.HasDefer, module)
 	})
 	if thrown != nil {
+		in.describe(thrown)
 		return thrown
 	}
 	return nil
+}
+
+// declareAll declares the types, methods and functions of a module, which are
+// visible everywhere in it, also before their declaration.
+func (in *Interpreter) declareAll(statements []ast.Stmt, module *scope) {
+	var types []*ast.TypeDecl
+	for _, statement := range statements {
+		if decl, ok := statement.(*ast.TypeDecl); ok {
+			types = append(types, decl)
+		}
+	}
+	in.declareTypes(types, module)
+
+	for _, statement := range statements {
+		switch n := statement.(type) {
+		case *ast.FunctionDecl:
+			in.declareFunction(n, module)
+		case *ast.MethodDecl:
+			in.declareMethod(n, module)
+		}
+	}
 }
 
 // outcome tells how the execution of a statement ended, so that the enclosing
@@ -121,9 +142,13 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 			in.declareVariables(declaration, s)
 		}
 	case *ast.FunctionDecl:
-		// Those at the top level have already been declared by runModule.
+		// Those at the top level have already been declared by declareAll.
 		if s.parent != in.universe {
 			in.declareFunction(n, s)
+		}
+	case *ast.TypeDecl:
+		if s.parent != in.universe {
+			in.declareTypes([]*ast.TypeDecl{n}, s)
 		}
 	case *ast.ExprStmt:
 		in.executeExpression(n, s)
@@ -139,6 +164,8 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 		return in.executeIf(n, s)
 	case *ast.Switch:
 		return in.executeSwitch(n, s)
+	case *ast.TypeSwitch:
+		return in.executeTypeSwitch(n, s)
 	case *ast.For:
 		return in.executeFor(n, s)
 	case *ast.ForIn:
@@ -151,14 +178,10 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 		return outcome{kind: returned, values: in.evaluateList(n.Values, s)}
 	case *ast.Throw:
 		value := in.evaluate(n.Value, s)
-		if value.kind != KindError {
+		if !hasType(value, errorInterface) {
 			throw(n.Pos(), typeError, "cannot throw %s: it is not an error", value.typeName())
 		}
-		err := value.asError()
-		if err.stack == nil { // otherwise it is being thrown again
-			err.Pos = n.Pos()
-		}
-		panic(err)
+		throwValue(n.Pos(), value)
 	case *ast.Try:
 		return in.executeTry(n, s)
 	case *ast.Defer:
@@ -236,34 +259,25 @@ func (in *Interpreter) executeTry(n *ast.Try, s *scope) outcome {
 		return o
 	}
 	for _, clause := range n.Catches {
-		if clause.Type != nil && !in.hasType(thrown, clause.Type, s) {
+		if clause.Type != nil && !in.catches(clause.Type, thrown.value, s) {
 			continue
 		}
 		clauseScope := newScope(s)
 		if clause.Name != "" {
-			clauseScope.declare(clause.Name, variable{value: errorValue(thrown)})
+			clauseScope.declare(clause.Name, variable{value: thrown.value})
 		}
 		return in.execute(clause.Body, clauseScope)
 	}
 	panic(thrown)
 }
 
-// hasType reports whether an error is of the type named in a catch clause.
-func (in *Interpreter) hasType(err *Error, typ ast.Type, s *scope) bool {
-	named, ok := typ.(*ast.NamedType)
-	if !ok || len(named.Arguments) > 0 {
-		fail(typ.Pos(), "this is not a type of error")
+// catches reports whether a catch clause for the given type accepts an error.
+func (in *Interpreter) catches(typ ast.Type, err Value, s *scope) bool {
+	t := in.resolve(typ, s)
+	if t.kind != KindInterface && !implements(t, errorInterface) {
+		fail(typ.Pos(), "%v is not a type of error", t)
 	}
-	var expr ast.Expr = &ast.Ident{At: named.At, Name: named.Name}
-	if named.Module != "" {
-		module := &ast.Ident{At: named.At, Name: named.Module}
-		expr = &ast.Selector{At: named.At, Object: module, Name: named.Name}
-	}
-	value := in.evaluate(expr, s)
-	if value.kind != KindType {
-		fail(typ.Pos(), "%s is not a type", named.Name)
-	}
-	return value.asType() == errorInterface || value.asType() == err.Type
+	return hasType(err, t)
 }
 
 func (in *Interpreter) declareVariables(n *ast.VarDecl, s *scope) {
@@ -363,7 +377,7 @@ func assignVariable(name *ast.Ident, s *scope, value Value) {
 // condition evaluates an expression that must be a bool.
 func (in *Interpreter) condition(expr ast.Expr, s *scope) bool {
 	value := in.evaluate(expr, s)
-	if value.kind != KindBool {
+	if value.kind() != KindBool {
 		throw(expr.Pos(), typeError, "a condition must be a bool, not %s", value.typeName())
 	}
 	return value.asBool()
@@ -407,11 +421,56 @@ func (in *Interpreter) executeSwitch(n *ast.Switch, s *scope) outcome {
 		return outcome{}
 	}
 
-	o := in.execute(chosen.Body, s)
-	if o.kind == broken && o.refersTo(n.Label) {
+	return in.executeClause(chosen.Body, n.Label, s)
+}
+
+// executeClause executes the chosen clause of a switch with the given label.
+func (in *Interpreter) executeClause(body *ast.Block, label string, s *scope) outcome {
+	o := in.execute(body, s)
+	if o.kind == broken && o.refersTo(label) {
 		return outcome{}
 	}
 	return o
+}
+
+func (in *Interpreter) executeTypeSwitch(n *ast.TypeSwitch, s *scope) outcome {
+	s = newScope(s)
+	if n.Init != nil {
+		in.execute(n.Init, s)
+	}
+	value := in.evaluate(n.Value, s)
+
+	var chosen *ast.TypeCase
+	for _, clause := range n.Cases {
+		if clause.Default {
+			chosen = clause
+		} else if in.matchesType(clause, value, s) {
+			chosen = clause
+			break
+		}
+	}
+	if chosen == nil {
+		return outcome{}
+	}
+	if n.Name != "" {
+		s.declare(n.Name, variable{value: value})
+	}
+	return in.executeClause(chosen.Body, n.Label, s)
+}
+
+func (in *Interpreter) matchesType(clause *ast.TypeCase, value Value, s *scope) bool {
+	for _, typ := range clause.Types {
+		if named, ok := typ.(*ast.NamedType); ok && named.Module == "" && named.Name == "nil" {
+			if value.isNil() {
+				return true
+			}
+			continue
+		}
+		if hasType(value, in.resolve(typ, s)) {
+			return true
+		}
+	}
+	return false
 }
 
 // matches reports whether one of the items of a clause matches the value.
@@ -500,7 +559,7 @@ func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 	}
 
 	value := in.evaluate(n.Value, s)
-	switch value.kind {
+	switch value.kind() {
 	case KindArray:
 		// The length is read at each iteration, because the body may change it.
 		array := value.asArray()

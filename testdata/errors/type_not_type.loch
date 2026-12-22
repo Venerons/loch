@@ -1,0 +1,4 @@
+var x = 1
+{
+  type P struct { y x }   // expect check error: x is not a type
+}

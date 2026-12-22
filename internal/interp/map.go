@@ -29,8 +29,8 @@ func newMap() *Map {
 // are equal must be the same key even if their types differ, so all those with
 // an integer value are represented as int.
 func indexKey(key Value) Value {
-	switch key.kind {
-	case KindByte:
+	switch key.kind() {
+	case KindInt, KindByte:
 		return intValue(key.asInt())
 	case KindFloat:
 		f := key.asFloat()

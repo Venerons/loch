@@ -43,10 +43,10 @@ func (in *Interpreter) newUniverse() *scope {
 		return []Value{stringValue(toString(arguments[0]))}
 	})
 	function("typeof", 1, false, func(_ token.Position, arguments []Value) []Value {
-		return []Value{stringValue(typeOf(arguments[0]))}
+		return []Value{stringValue(typeOf(arguments[0]).String())}
 	})
 	function("assert", 2, true, func(pos token.Position, arguments []Value) []Value {
-		if arguments[0].kind != KindBool {
+		if arguments[0].kind() != KindBool {
 			throw(pos, typeError, "a condition must be a bool, not %s", arguments[0].typeName())
 		}
 		if !arguments[0].asBool() {
@@ -68,8 +68,21 @@ func (in *Interpreter) newUniverse() *scope {
 		return []Value{best(pos, token.Greater, arguments)}
 	})
 
-	constant("error", typeValue(errorInterface))
+	types := []*Type{
+		anyType, boolType, intType, floatType, byteType, stringType, errorInterface,
+	}
+	for _, t := range types {
+		constant(t.name, typeValue(t))
+	}
+	constant("object", typeValue(objectType))
 	return universe
+}
+
+func typeOf(v Value) *Type {
+	if v.isNil() {
+		return nilType
+	}
+	return v.typ
 }
 
 // joinValues converts values to text, separated by spaces.
@@ -81,34 +94,20 @@ func joinValues(values []Value) string {
 	return strings.Join(words, " ")
 }
 
-// typeOf returns the name of the type of a value, in the syntax of Loch.
-//
-// For now arrays and maps do not remember the types of their elements, so they
-// all have the most general type.
-func typeOf(v Value) string {
-	switch v.kind {
-	case KindArray:
-		return "[]any"
-	case KindMap:
-		return "object"
-	case KindFunction:
-		return "fn"
-	}
-	return v.typeName()
-}
-
-// clone returns a shallow copy of arrays and maps, and the other values as they
-// are.
+// clone returns a shallow copy of arrays, maps and structs, and the other values
+// as they are.
 func clone(v Value) Value {
-	switch v.kind {
+	switch v.kind() {
 	case KindArray:
-		return arrayValue(slices.Clone(v.asArray().elements))
+		return Value{typ: v.typ, ref: &Array{elements: slices.Clone(v.asArray().elements)}}
+	case KindStruct:
+		return structValue(v.typ, slices.Clone(v.asStruct().fields))
 	case KindMap:
 		duplicate := newMap()
 		for entry := v.asMap().first(); entry != nil; entry = v.asMap().after(entry) {
 			duplicate.set(entry.key, entry.value)
 		}
-		return mapValue(duplicate)
+		return Value{typ: v.typ, ref: duplicate}
 	}
 	return v
 }

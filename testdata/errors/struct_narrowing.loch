@@ -1,0 +1,2 @@
+type P struct { x int; tags []string }
+var p = P{x: 1.5, tags: []}   // expect runtime error: TypeError: cannot use float as int in field x

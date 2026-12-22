@@ -9,37 +9,42 @@ import (
 
 // The types of the errors thrown by the runtime (SPEC.md, "Run-time errors").
 var (
-	typeError          = &Type{"TypeError"}
-	nilError           = &Type{"NilError"}
-	indexError         = &Type{"IndexError"}
-	divisionError      = &Type{"DivisionError"}
-	conversionError    = &Type{"ConversionError"}
-	channelError       = &Type{"ChannelError"}
-	stackOverflowError = &Type{"StackOverflowError"}
-	timeoutError       = &Type{"TimeoutError"}
-	assertionError     = &Type{"AssertionError"}
+	typeError          = newErrorType("TypeError")
+	nilError           = newErrorType("NilError")
+	indexError         = newErrorType("IndexError")
+	divisionError      = newErrorType("DivisionError")
+	conversionError    = newErrorType("ConversionError")
+	channelError       = newErrorType("ChannelError")
+	stackOverflowError = newErrorType("StackOverflowError")
+	timeoutError       = newErrorType("TimeoutError")
+	assertionError     = newErrorType("AssertionError")
 
 	// genericError is the type of the errors created by errors.new and
 	// errors.wrap.
-	genericError = &Type{"Error"}
-
-	// errorInterface is the predeclared type error, which includes all errors.
-	errorInterface = &Type{"error"}
+	genericError = newErrorType("Error")
 )
 
-// Error is the object that error values refer to.
-//
-// For now it is the only kind of value that can be thrown. When programs can
-// declare structs, all values with a method message will be errors.
-type Error struct {
-	Type    *Type
-	Message string
-	Pos     token.Position // where it was thrown
-	cause   Value          // the original error, for errors created by errors.wrap
+func newErrorType(name string) *Type {
+	return &Type{kind: KindError, name: name}
+}
 
-	// stack is recorded when the error is thrown for the first time, and it is
-	// kept if the error is thrown again. The first element is the function
-	// that threw the error, the last one is the module.
+// Error is the object that the values of the types above refer to. The errors
+// defined by programs are ordinary values with a method message.
+type Error struct {
+	message   string
+	cause     Value      // the original error, for errors created by errors.wrap
+	exception *Exception // if it has been thrown: see throwValue
+}
+
+// Exception is an error that has been thrown. It adds to the value what is
+// known about the moment when it was thrown for the first time.
+type Exception struct {
+	Pos         token.Position
+	value       Value
+	description string // set only if the program does not catch the exception
+
+	// The first element of stack is the function that threw the error, the last
+	// one is the module.
 	stack []stackEntry
 }
 
@@ -50,13 +55,13 @@ type stackEntry struct {
 }
 
 // Error describes the error, with its position but without the stack trace.
-func (e *Error) Error() string {
+func (e *Exception) Error() string {
 	return e.Pos.String() + ": " + e.Description()
 }
 
 // Description returns the type and the message of the error.
-func (e *Error) Description() string {
-	return e.Type.name + ": " + e.Message
+func (e *Exception) Description() string {
+	return e.description
 }
 
 // Long stack traces are abbreviated: only their first and last lines are
@@ -68,7 +73,7 @@ const (
 
 // StackTrace returns the calls that led to the error, one for each line. It is
 // empty if the error was thrown at the top level of the module.
-func (e *Error) StackTrace() string {
+func (e *Exception) StackTrace() string {
 	if len(e.stack) <= 1 {
 		return ""
 	}
@@ -96,7 +101,57 @@ func (e *Error) StackTrace() string {
 // after the other, until someone handles them, so the functions of the
 // interpreter need not return errors and check them at every step.
 func throw(pos token.Position, errorType *Type, format string, args ...any) {
-	panic(&Error{Pos: pos, Type: errorType, Message: fmt.Sprintf(format, args...)})
+	throwValue(pos, newError(errorType, fmt.Sprintf(format, args...), nilValue))
+}
+
+func newError(t *Type, message string, cause Value) Value {
+	return Value{typ: t, ref: &Error{message: message, cause: cause}}
+}
+
+// throwValue throws an error. The object that represents the error remembers
+// the exception, so that if the program catches the error and throws it again,
+// the position and the stack trace are still the original ones.
+func throwValue(pos token.Position, value Value) {
+	exception := exceptionOf(value)
+	switch {
+	case exception == nil:
+		// A value without identity, such as an enumerator: it cannot remember.
+		panic(&Exception{Pos: pos, value: value})
+	case *exception == nil:
+		*exception = &Exception{Pos: pos, value: value}
+	}
+	panic(*exception)
+}
+
+// exceptionOf returns the place where an error remembers its exception, or nil
+// if there is none.
+func exceptionOf(value Value) **Exception {
+	switch value.kind() {
+	case KindError:
+		return &value.asError().exception
+	case KindStruct:
+		return &value.asStruct().exception
+	}
+	return nil
+}
+
+// errorMessage calls the method message of an error.
+func (in *Interpreter) errorMessage(pos token.Position, value Value) string {
+	method, _ := findMember(pos, value, "message")
+	results := in.invoke(pos, method.asFunction(), nil)
+	if len(results) != 1 || results[0].kind() != KindString {
+		throw(pos, typeError, "the method message of %v must return a string", value.typ)
+	}
+	return results[0].asString()
+}
+
+// describe prepares the description of an exception that has not been caught.
+func (in *Interpreter) describe(exception *Exception) {
+	message := ""
+	if in.attempt(func() { message = in.errorMessage(exception.Pos, exception.value) }) != nil {
+		message = "(the method message has thrown an exception)"
+	}
+	exception.description = exception.value.typ.String() + ": " + message
 }
 
 // fail stops the program because of a mistake in its text, such as an undefined
@@ -107,14 +162,14 @@ func fail(pos token.Position, format string, args ...any) {
 }
 
 // attempt executes an action and returns the error thrown by it, if any.
-func (in *Interpreter) attempt(action func()) (thrown *Error) {
+func (in *Interpreter) attempt(action func()) (thrown *Exception) {
 	depth := len(in.calls)
 	defer func() {
 		r := recover()
 		if r == nil {
 			return
 		}
-		err, ok := r.(*Error)
+		err, ok := r.(*Exception)
 		if !ok {
 			panic(r) // not an exception: see fail
 		}

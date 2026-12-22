@@ -14,7 +14,7 @@ import (
 // formatter converts values to text.
 type formatter struct {
 	strings.Builder
-	// open contains the arrays and maps being written. If one of them is found
+	// open contains the arrays, maps and structs being written. If one of them is found
 	// again inside itself, it is written as "..." to avoid an infinite loop.
 	open map[any]bool
 }
@@ -23,7 +23,7 @@ type formatter struct {
 // interpolation. Strings are written as they are, but those inside arrays and
 // maps are in literal syntax, with quotes.
 func toString(v Value) string {
-	if v.kind == KindString {
+	if v.kind() == KindString {
 		return v.asString()
 	}
 	return toLiteral(v)
@@ -37,7 +37,7 @@ func toLiteral(v Value) string {
 }
 
 func (f *formatter) value(v Value) {
-	switch v.kind {
+	switch v.kind() {
 	case KindNil:
 		f.WriteString("nil")
 	case KindBool:
@@ -74,10 +74,27 @@ func (f *formatter) value(v Value) {
 		if name := v.asFunction().name; name != "" {
 			f.WriteString(" " + name)
 		}
+	case KindStruct:
+		f.WriteString(v.typ.name)
+		f.nested(v, "{", "}", func() {
+			for i, field := range v.typ.fields {
+				if i > 0 {
+					f.WriteString(", ")
+				}
+				f.WriteString(field.name + ": ")
+				f.value(v.asStruct().fields[i])
+			}
+		})
+	case KindEnum:
+		for _, member := range v.typ.members {
+			if member.Value == v.asInt() {
+				f.WriteString(member.Name)
+			}
+		}
 	case KindError:
-		f.WriteString(v.asError().Description())
+		f.WriteString(v.typ.name + ": " + v.asError().message)
 	case KindType:
-		f.WriteString(v.asType().name)
+		f.WriteString(v.asType().String())
 	case KindModule:
 		f.WriteString("module " + v.asModule().path)
 	}
@@ -97,7 +114,7 @@ func (f *formatter) nested(v Value, opening, closing string, content func()) {
 
 // key writes the key of a map entry, without quotes if it looks like a name.
 func (f *formatter) key(key Value) {
-	if key.kind == KindString && isIdentifier(key.asString()) {
+	if key.kind() == KindString && isIdentifier(key.asString()) {
 		f.WriteString(key.asString())
 	} else {
 		f.value(key)

@@ -1,0 +1,3 @@
+type I interface { m() }
+type H struct { i I }
+var h = H{i: 5}   // expect runtime error: TypeError: cannot use int as I in field i

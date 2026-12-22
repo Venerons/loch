@@ -1,0 +1,3 @@
+type E struct { code int }
+fn (e E) message() string { return "code ${e.code}" }
+throw E{code: 3}   // expect runtime error: E: code 3

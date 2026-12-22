@@ -1,0 +1,2 @@
+type P struct { x int; tags []string }
+var p = P{x: nil, tags: []}   // expect runtime error: TypeError: cannot use nil as int in field x

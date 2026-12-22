@@ -6,56 +6,82 @@ import (
 	"github.com/venerons/loch/internal/token"
 )
 
-// member returns x.name, where name is a built-in member of strings, arrays
-// maps and errors, the key of an entry of a map used as an object, or a name
-// exported by a module.
+// member returns x.name (SPEC.md, "Selectors").
 func member(pos token.Position, x Value, name string) Value {
-	var result Value
-	found := false
-	switch x.kind {
-	case KindNil:
+	if x.isNil() {
 		throw(pos, nilError, "cannot access %s: the value is nil", name)
-	case KindString:
-		result, found = stringMember(x.asString(), name)
-	case KindArray:
-		result, found = arrayMember(x.asArray(), name)
-	case KindMap:
-		result, found = mapMember(x.asMap(), name)
-		if !found {
-			// Reading an entry that does not exist gives nil.
-			result, _ = x.asMap().get(stringValue(name))
-			found = true
-		}
-	case KindError:
-		if name == "message" {
-			result, found = method(name, 0, func(token.Position, []Value) []Value {
-				return []Value{stringValue(x.asError().Message)}
-			})
-		}
-	case KindModule:
-		result, found = x.asModule().exports[name]
-		if !found {
-			fail(pos, "undefined: %s is not exported by %s", name, x.asModule().path)
-		}
 	}
-	if !found {
+	value, found := findMember(pos, x, name)
+	// Reading an entry that does not exist gives nil, which is what findMember
+	// has returned.
+	if !found && x.kind() != KindMap {
 		throw(pos, typeError, "%s has no member %s", x.typeName(), name)
 	}
-	return result
+	return value
+}
+
+// findMember looks for x.name: a field or method of x, one of the built-in
+// members of its type, the entry of a map used as an object, an enumerator of
+// an enum type, or a name exported by a module.
+func findMember(pos token.Position, x Value, name string) (value Value, found bool) {
+	if x.isNil() {
+		return nilValue, false
+	}
+	if method, ok := x.typ.methods[name]; ok {
+		return bind(method, x), true
+	}
+	switch x.kind() {
+	case KindStruct:
+		return structMember(pos, x, name)
+	case KindString:
+		return stringMember(x.asString(), name)
+	case KindArray:
+		return arrayMember(x, name)
+	case KindMap:
+		if value, found = mapMember(x, name); !found {
+			value, found = x.asMap().get(stringValue(name))
+		}
+		return value, found
+	case KindError:
+		if name == "message" {
+			return method(name, 0, func(token.Position, []Value) []Value {
+				return []Value{stringValue(x.asError().message)}
+			})
+		}
+	case KindType:
+		t := x.asType()
+		for _, member := range t.members {
+			if member.Name == name {
+				return numberValue(t, member.Value), true
+			}
+		}
+		if t.kind == KindEnum {
+			fail(pos, "%v has no enumerator %s", t, name)
+		}
+	case KindModule:
+		if value, found = x.asModule().exports[name]; !found {
+			fail(pos, "undefined: %s is not exported by %s", name, x.asModule().path)
+		}
+		return value, true
+	}
+	return nilValue, false
 }
 
 // setMember executes x.name = value.
 func setMember(pos token.Position, x Value, name string, value Value) {
-	if x.isNil() {
+	switch x.kind() {
+	case KindNil:
 		throw(pos, nilError, "cannot assign to %s: the value is nil", name)
-	}
-	if x.kind != KindMap {
+	case KindStruct:
+		setField(pos, x, name, value)
+	case KindMap:
+		if _, isBuiltin := mapMember(x, name); isBuiltin {
+			throw(pos, typeError, "cannot assign to the built-in member %s: use [%q] for the entry", name, name)
+		}
+		setIndex(pos, x, stringValue(name), value)
+	default:
 		throw(pos, typeError, "cannot assign to member %s of %s", name, x.typeName())
 	}
-	if _, isBuiltin := mapMember(x.asMap(), name); isBuiltin {
-		throw(pos, typeError, "cannot assign to the built-in member %s: use [%q] for the entry", name, name)
-	}
-	x.asMap().set(stringValue(name), value)
 }
 
 // method creates the value of a built-in method.
@@ -70,13 +96,16 @@ func stringMember(s, name string) (value Value, found bool) {
 	return nilValue, false
 }
 
-func arrayMember(a *Array, name string) (value Value, found bool) {
+func arrayMember(x Value, name string) (value Value, found bool) {
+	a := x.asArray()
 	switch name {
 	case "length":
 		return intValue(int64(len(a.elements))), true
 	case "push":
-		push := func(_ token.Position, values []Value) []Value {
-			a.elements = append(a.elements, values...)
+		push := func(pos token.Position, values []Value) []Value {
+			for _, value := range values {
+				a.elements = append(a.elements, store(pos, value, x.typ.element, "the array"))
+			}
 			return nil
 		}
 		return functionValue(&Function{name: name, parameters: 1, variadic: true, native: push}), true
@@ -94,7 +123,7 @@ func arrayMember(a *Array, name string) (value Value, found bool) {
 		return method(name, 2, func(pos token.Position, arguments []Value) []Value {
 			// Inserting at the end is allowed, hence the + 1.
 			i := checkIndex(pos, arguments[0], len(a.elements)+1)
-			a.elements = slices.Insert(a.elements, i, arguments[1])
+			a.elements = slices.Insert(a.elements, i, store(pos, arguments[1], x.typ.element, "the array"))
 			return nil
 		})
 	case "remove":
@@ -113,7 +142,8 @@ func arrayMember(a *Array, name string) (value Value, found bool) {
 	return nilValue, false
 }
 
-func mapMember(m *Map, name string) (value Value, found bool) {
+func mapMember(x Value, name string) (value Value, found bool) {
+	m := x.asMap()
 	switch name {
 	case "length":
 		return intValue(int64(m.length())), true
@@ -124,7 +154,7 @@ func mapMember(m *Map, name string) (value Value, found bool) {
 		})
 	case "set":
 		return method(name, 2, func(pos token.Position, arguments []Value) []Value {
-			m.set(checkKey(pos, arguments[0]), arguments[1])
+			setIndex(pos, x, arguments[0], arguments[1])
 			return nil
 		})
 	case "has":
@@ -143,7 +173,7 @@ func mapMember(m *Map, name string) (value Value, found bool) {
 			for entry := m.first(); entry != nil; entry = m.after(entry) {
 				keys = append(keys, entry.key)
 			}
-			return []Value{arrayValue(keys)}
+			return []Value{arrayOf(x.typ, x.typ.key, keys)}
 		})
 	case "values":
 		return method(name, 0, func(token.Position, []Value) []Value {
@@ -151,7 +181,7 @@ func mapMember(m *Map, name string) (value Value, found bool) {
 			for entry := m.first(); entry != nil; entry = m.after(entry) {
 				values = append(values, entry.value)
 			}
-			return []Value{arrayValue(values)}
+			return []Value{arrayOf(x.typ, x.typ.element, values)}
 		})
 	case "clear":
 		return method(name, 0, func(token.Position, []Value) []Value {
@@ -160,6 +190,16 @@ func mapMember(m *Map, name string) (value Value, found bool) {
 		})
 	}
 	return nilValue, false
+}
+
+// arrayOf creates the array of the keys or values of a map. For now, the type
+// of a map literal says nothing about its keys: see objectType.
+func arrayOf(mapType, element *Type, elements []Value) Value {
+	array := arrayValue(elements)
+	if mapType != objectType {
+		array.typ = &Type{kind: KindArray, element: element}
+	}
+	return array
 }
 
 // checkIndex verifies that index is an integer from 0 to length - 1.
@@ -182,7 +222,7 @@ func checkInteger(pos token.Position, v Value, what string) int64 {
 
 // checkKey verifies that a value can be the key of a map, and returns it.
 func checkKey(pos token.Position, key Value) Value {
-	switch key.kind {
+	switch key.kind() {
 	case KindNil, KindArray, KindMap, KindFunction, KindType, KindModule:
 		throw(pos, typeError, "%s cannot be the key of a map", key.typeName())
 	case KindFloat:
@@ -195,7 +235,7 @@ func checkKey(pos token.Position, key Value) Value {
 
 // getIndex returns x[key].
 func getIndex(pos token.Position, x, key Value) Value {
-	switch x.kind {
+	switch x.kind() {
 	case KindString:
 		s := x.asString()
 		return byteValue(s[checkIndex(pos, key, len(s))])
@@ -214,12 +254,17 @@ func getIndex(pos token.Position, x, key Value) Value {
 
 // setIndex executes x[key] = value.
 func setIndex(pos token.Position, x, key, value Value) {
-	switch x.kind {
+	switch x.kind() {
 	case KindArray:
 		elements := x.asArray().elements
-		elements[checkIndex(pos, key, len(elements))] = value
+		index := checkIndex(pos, key, len(elements))
+		elements[index] = store(pos, value, x.typ.element, "the array")
 	case KindMap:
-		x.asMap().set(checkKey(pos, key), value)
+		checkKey(pos, key)
+		if x.typ != objectType { // for which any key is accepted, for now
+			key = store(pos, key, x.typ.key, "a key of the map")
+		}
+		x.asMap().set(key, store(pos, value, x.typ.element, "the map"))
 	case KindNil:
 		throw(pos, nilError, "cannot index nil")
 	case KindString:
@@ -232,7 +277,7 @@ func setIndex(pos token.Position, x, key, value Value) {
 // getSlice returns x[low:high].
 func getSlice(pos token.Position, x Value, low, high *Value) Value {
 	length := 0
-	switch x.kind {
+	switch x.kind() {
 	case KindString:
 		length = len(x.asString())
 	case KindArray:
@@ -254,8 +299,8 @@ func getSlice(pos token.Position, x Value, low, high *Value) Value {
 		throw(pos, indexError, "slice [%d:%d] out of range with length %d", from, to, length)
 	}
 
-	if x.kind == KindString {
-		return stringValue(x.asString()[from:to])
+	if x.kind() == KindString {
+		return Value{typ: x.typ, ref: x.asString()[from:to]}
 	}
-	return arrayValue(slices.Clone(x.asArray().elements[from:to]))
+	return Value{typ: x.typ, ref: &Array{elements: slices.Clone(x.asArray().elements[from:to])}}
 }

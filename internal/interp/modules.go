@@ -8,17 +8,11 @@ import (
 	"github.com/venerons/loch/internal/token"
 )
 
-// standardModules contains the modules of the standard library. For now there is
-// only std/errors, which is closely tied to the interpreter.
-var standardModules = map[string]*Module{
-	"std/errors": newErrorsModule(),
-}
-
 func (in *Interpreter) importModule(spec *ast.Import, s *scope) {
 	if strings.HasPrefix(spec.Path, "./") || strings.HasPrefix(spec.Path, "../") {
 		fail(spec.Pos(), "not implemented yet: importing files")
 	}
-	module, ok := standardModules[spec.Path]
+	module, ok := in.standardModules[spec.Path]
 	if !ok {
 		fail(spec.Pos(), "there is no module %q", spec.Path)
 	}
@@ -39,7 +33,7 @@ func (in *Interpreter) importModule(spec *ast.Import, s *scope) {
 	}
 }
 
-func newErrorsModule() *Module {
+func (in *Interpreter) newErrorsModule() *Module {
 	module := &Module{path: "std/errors", exports: make(map[string]Value)}
 
 	types := []*Type{
@@ -55,36 +49,41 @@ func newErrorsModule() *Module {
 	}
 	function("new", 1, func(pos token.Position, arguments []Value) []Value {
 		message := checkString(pos, arguments[0], "the message of an error")
-		return []Value{errorValue(&Error{Type: genericError, Message: message})}
+		return []Value{newError(genericError, message, nilValue)}
 	})
 	function("wrap", 2, func(pos token.Position, arguments []Value) []Value {
-		cause := checkError(pos, arguments[0])
+		checkError(pos, arguments[0])
 		message := checkString(pos, arguments[1], "the message of an error")
-		return []Value{errorValue(&Error{
-			Type:    genericError,
-			Message: message + ": " + cause.Message,
-			cause:   arguments[0],
-		})}
+		message += ": " + in.errorMessage(pos, arguments[0])
+		return []Value{newError(genericError, message, arguments[0])}
 	})
 	function("cause", 1, func(pos token.Position, arguments []Value) []Value {
-		return []Value{checkError(pos, arguments[0]).cause}
+		checkError(pos, arguments[0])
+		if arguments[0].kind() != KindError {
+			return []Value{nilValue}
+		}
+		return []Value{arguments[0].asError().cause}
 	})
 	function("stack", 1, func(pos token.Position, arguments []Value) []Value {
-		return []Value{stringValue(checkError(pos, arguments[0]).StackTrace())}
+		checkError(pos, arguments[0])
+		trace := ""
+		if exception := exceptionOf(arguments[0]); exception != nil && *exception != nil {
+			trace = (*exception).StackTrace()
+		}
+		return []Value{stringValue(trace)}
 	})
 	return module
 }
 
 func checkString(pos token.Position, v Value, what string) string {
-	if v.kind != KindString {
+	if v.kind() != KindString {
 		throw(pos, typeError, "%s must be a string, not %s", what, v.typeName())
 	}
 	return v.asString()
 }
 
-func checkError(pos token.Position, v Value) *Error {
-	if v.kind != KindError {
+func checkError(pos token.Position, v Value) {
+	if !hasType(v, errorInterface) {
 		throw(pos, typeError, "expected an error, not %s", v.typeName())
 	}
-	return v.asError()
 }

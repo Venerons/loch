@@ -1,0 +1,1 @@
+fn (i int) double() { }   // expect check error: methods can only be declared for the types of this module, not for int

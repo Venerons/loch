@@ -1,0 +1,43 @@
+import "std/errors"
+
+type ValidationError struct {
+  field string
+  reason string
+}
+fn (e ValidationError) message() string { return e.field + ": " + e.reason }
+
+type Failure enum { Timeout, Refused }
+fn (f Failure) message() string { return "failure ${int(f)}" }
+
+fn validate(email) {
+  if email == "" { throw ValidationError{field: "email", reason: "missing"} }
+  if email == "slow" { throw Failure.Timeout }
+  return "valid"
+}
+
+for email in ["", "slow", "a@b"] {
+  try {
+    println(validate(email))
+  } catch e ValidationError {
+    println("invalid", e.field, e.message())
+  } catch e Failure {
+    println(e == Failure.Timeout, e.message())
+  }
+}
+// expect: invalid email email: missing
+// expect: true failure 0
+// expect: valid
+
+// Catch by interface.
+type HasCode interface { code() int }
+fn (e ValidationError) code() int { return 7 }
+try { validate("") } catch e HasCode { println(e.code()) }     // expect: 7
+
+try {
+  validate("")
+} catch e {
+  var wrapped = errors.wrap(e, "cannot register")
+  println(wrapped, errors.cause(wrapped) == e, errors.cause(e))
+  // expect: Error: cannot register: email: missing true nil
+  println(errors.stack(e) != "", errors.stack(wrapped) == "")   // expect: true true
+}

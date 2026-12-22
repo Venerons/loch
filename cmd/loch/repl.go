@@ -59,7 +59,7 @@ func interact(input io.Reader, output io.Writer) {
 // reportEntryError describes an error without its position, which is not useful
 // when the entry is just above.
 func reportEntryError(output io.Writer, err error) {
-	var thrown *interp.Error
+	var thrown *interp.Exception
 	var mistake *token.Error
 	switch {
 	case errors.As(err, &thrown):

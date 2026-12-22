@@ -1,0 +1,40 @@
+type User struct { name string }
+type Id = int
+type Meters float
+
+fn describe(x any) string {
+  switch v := x.(type) {
+    case nil:         return "nothing"
+    case int, float:  return "the number ${v}"
+    case string:      return "a string of length ${v.length}"
+    case User:        return "the user " + v.name
+    case error:       return "an error: " + v.message()
+    case object:      return "an object"
+    default:          return "a " + typeof(v)
+  }
+}
+println(describe(nil), "-", describe(5), "-", describe("abc"))  // expect: nothing - the number 5 - a string of length 3
+println(describe(User{name: "ada"}), "-", describe(true))       // expect: the user ada - a bool
+println(describe({}), "-", describe(Meters(1)))                 // expect: an object - a Meters
+try { [].pop() } catch e { println(describe(e)) }               // expect: an error: pop on an empty array
+
+var x any = "hello"
+println(x.(string).length)          // expect: 5
+var n, ok = x.(int)
+println(n, ok)                      // expect: nil false
+n, ok = (5).(Id)
+println(n, ok)                      // expect: 5 true
+println((5).(any), nil.(?int), (5).(?int))  // expect: 5 nil 5
+
+// An assertion does not convert the value.
+_, ok = (5).(float)
+println(ok)                         // expect: false
+
+loop:
+for value in [1, "a", 2.5] {
+  switch value.(type) {
+    case int: continue
+    case float: break loop
+  }
+  println(value)                    // expect: a
+}

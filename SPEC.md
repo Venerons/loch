@@ -492,7 +492,7 @@ type Node struct {
 }
 ```
 
-A field declared with only a type name is an *embedded field*. The fields and methods of an embedded field are *promoted*: they can be accessed as if they belonged to the enclosing struct, unless the enclosing struct declares a field or method with the same name. In a struct literal, an embedded field is initialized using its type name as the field name.
+A field declared with only a type name is an *embedded field*. The fields and methods of an embedded field are *promoted*: they can be accessed as if they belonged to the enclosing struct, unless the enclosing struct declares a field or method with the same name. If several embedded types have a member with the same name, the one with the fewest levels of embedding is used, and at the same level the one embedded first. In a struct literal, an embedded field is initialized using its type name as the field name.
 
 ```
 type Animal struct { name string }
@@ -902,7 +902,7 @@ r.scale(2)
 r.area()                          // 24
 ```
 
-The receiver type must be a named type declared in the same module, and must not be an interface or optional type. Since structs, arrays and maps are references, a method can modify the receiver; for value types, such as `type Meters float`, the receiver is a copy. The *method set* of a type is the set of methods declared for it, plus those promoted from embedded fields.
+Methods can only be declared at the top level of a module. The receiver type must be a named type declared in the same module, and must not be an interface or optional type. Since structs, arrays and maps are references, a method can modify the receiver; for value types, such as `type Meters float`, the receiver is a copy. The *method set* of a type is the set of methods declared for it, plus those promoted from embedded fields.
 
 ### Metamethods
 
@@ -999,7 +999,7 @@ var field = "email"
 var entry = { [field]: "ada@example.com" }           // { email: … }
 ```
 
-An expression statement cannot begin with `{`. In the header of an `if`, `for` or `switch` statement, a map literal must be enclosed in parentheses, because the brace would otherwise start the block.
+An expression statement cannot begin with `{`. In the header of an `if`, `for` or `switch` statement, map literals and [struct literals](#struct-literals) must be enclosed in parentheses, because the brace would otherwise start the block.
 
 ### Struct literals
 
@@ -1083,7 +1083,7 @@ If `x` has static type `any`, rules 1 to 3 are applied at run time to the actual
 
 ### Uniform function call syntax
 
-If a function `f` is in scope and its first parameter accepts `x`, then `x.f(args)` is equivalent to `f(x, args)`. This lets ordinary functions be chained like methods. Fields and methods take precedence over functions.
+If a function `f` is in scope and its first parameter accepts `x`, then `x.f(args)` is equivalent to `f(x, args)`. This lets ordinary functions be chained like methods. Fields and methods take precedence over functions, and so do the entries of an object: `x.f(args)` calls the function `f` only if the object `x` has no entry `f`. A number literal must be in parentheses, as in `(5).double()`, because in `5.` the dot is part of the number.
 
 ```
 fn double(x int) int { return x * 2 }
@@ -1189,6 +1189,8 @@ Precedence    Operator
 
 Operands of different numeric types are first converted to the wider type. Integer division truncates towards zero; division or remainder by zero throws a `DivisionError`. Floating-point operations follow IEEE 754, so division by zero yields an infinity or NaN. A negative shift count throws a `TypeError`. Unary `-` negates and unary `^` is bitwise complement.
 
+If an operand has a declared numeric type, such as `type Meters float`, the other must have the same type, or a predeclared type that converts implicitly to `float`, the type `Meters` is defined from; the result is a `Meters`. The same applies to comparisons, and to types defined from `string`.
+
 Strings are concatenated with `+`; other values are not converted to strings implicitly. Use [`tostring`](#built-in-functions) or [string interpolation](#string-interpolation) for that.
 
 When an operand has static type `any`, the operation is resolved at run time: numbers, strings and types with metamethods behave as described here, and any other combination throws a `TypeError`.
@@ -1235,7 +1237,8 @@ Conversion = Type "(" Expression [ "," ] ")" .
 
 The following conversions are possible:
 
-- between numeric types: `int(2.7)` is `2` (truncation towards zero), `byte(300)` is `44` (wrap-around), `float(3)` is `3.0`;
+- between numeric types: `int(2.7)` is `2` (truncation towards zero), `byte(300)` is `44` (wrap-around), `float(3)` is `3.0`; a `float` that is out of the range of `int`, or NaN, throws a `ConversionError`;
+- between a declared type and the type it is defined from: with `type Meters float`, `Meters(2.5)` and `float(m)`;
 - from `string` to `int` or `float`, which parses the text: `int("42")` is `42`; if the text is not a valid number, a `ConversionError` is thrown;
 - between `string` and `[]byte`;
 - between `int` and an enum type; an integer that matches no enumerator throws a `ConversionError`;
@@ -1532,7 +1535,7 @@ CommClause = ( "case" [ identifier ":=" ] Expression | "default" ) ":" { Stateme
 
 # Errors and exceptions
 
-Errors are values that implement the predeclared interface `error`, which has a single method `message() string`. They are thrown with `throw` and caught with `try`/`catch`. When an error is thrown for the first time, the runtime records its position and the stack trace, that is, the calls being executed at that point. If the same error is thrown again, as in `catch e { throw e }`, the original position and stack trace are kept.
+Errors are values that implement the predeclared interface `error`, which has a single method `message() string`. They are thrown with `throw` and caught with `try`/`catch`. When an error is thrown for the first time, the runtime records its position and the stack trace, that is, the calls being executed at that point. If the same error is thrown again, as in `catch e { throw e }`, the original position and stack trace are kept. This requires an error that has an identity, such as a struct: if an error is a simple value, such as an enumerator, each `throw` records them again.
 
 The standard module `std/errors` provides:
 

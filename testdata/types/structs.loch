@@ -1,0 +1,57 @@
+type Point struct {
+  x, y float
+}
+type User struct {
+  name string
+  age int
+  email ?string
+  extra any
+}
+
+var p = Point{x: 1, y: 2}
+println(p, p.x / 2)                 // expect: Point{x: 1, y: 2} 0.5
+p.x = 10
+p.y += 1
+println(p)                          // expect: Point{x: 10, y: 3}
+
+// Structs are references, compared by identity.
+var q = p
+q.x = 0
+println(p.x, p == q, p == Point{x: 0, y: 3})    // expect: 0 true false
+var copy = clone(p)
+copy.x = 5
+println(p.x, copy.x)                // expect: 0 5
+
+// Fields of type any may be omitted.
+var u = User{
+  age: 36,
+  name: "ada",
+  email: nil,
+}
+println(u)                          // expect: User{name: "ada", age: 36, email: nil, extra: nil}
+u.email = "ada@example.com"
+u.extra = [1]
+println(u.email, u.extra, typeof(u))    // expect: ada@example.com [1] User
+
+type Node struct {
+  value int
+  next ?Node
+}
+var list = Node{value: 1, next: Node{value: 2, next: nil}}
+println(list.next.value, list.next.next)    // expect: 2 nil
+list.next.next = list
+println(list)   // expect: Node{value: 1, next: Node{value: 2, next: Node{...}}}
+
+if (p == q) { println("same") }     // expect: same
+if (Point{x: 1, y: 1}).x == 1 { println("literal") }   // expect: literal
+
+// Structs can be the keys of a map.
+var m = {}
+m[p] = "p"
+println(m[q], m[copy])              // expect: p nil
+
+// A type declared in a block.
+{
+  type Local struct { a any }
+  println(Local{a: 1}, Local{})     // expect: Local{a: 1} Local{a: nil}
+}

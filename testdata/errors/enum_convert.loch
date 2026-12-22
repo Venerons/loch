@@ -1,0 +1,2 @@
+type E enum { A }
+println(E(1))   // expect runtime error: ConversionError: E has no enumerator with value 1

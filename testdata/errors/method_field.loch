@@ -1,0 +1,2 @@
+type A struct { m int }
+fn (a A) m() { }   // expect check error: the type A already has a field m

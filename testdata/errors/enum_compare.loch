@@ -1,0 +1,2 @@
+type E enum { A }
+println(E.A < 1)   // expect runtime error: TypeError: cannot compare E and int

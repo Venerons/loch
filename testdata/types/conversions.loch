@@ -1,0 +1,40 @@
+println(int(2.7), int(-2.7), byte(300), byte(-1), float(3) / 2)   // expect: 2 -2 44 255 1.5
+println(int("42") + 1, int("-7"), float("2.5"), float("1e3"))   // expect: 43 -7 2.5 1000
+println(typeof(byte(1)), typeof(float(1)), typeof(string("a"))) // expect: byte float string
+
+var bytes = []byte("hé")
+println(bytes, typeof(bytes), string(bytes))    // expect: [104, 195, 169] []byte hé
+bytes.push(33)
+println(string(bytes))                          // expect: hé!
+
+// The new array only accepts elements of its type.
+var numbers = []int([1, 2.9, "3"])
+println(numbers, typeof(numbers))               // expect: [1, 2, 3] []int
+numbers[0] = "4"[0]
+println(numbers, typeof(numbers[0]))            // expect: [52, 2, 3] int
+println([][]string([["a"], []]))                // expect: [["a"], []]
+println(typeof(numbers[1:]), typeof(clone(numbers)))    // expect: []int []int
+
+type Address struct { city string }
+type User struct {
+  name string
+  age int
+  address Address
+  tags []string
+  note any
+}
+var data = {
+  name: "ada", age: "36", tags: ["x"], ignored: true,
+  address: {city: "London"},
+}
+var u = User(data)
+println(u)      // expect: User{name: "ada", age: 36, address: Address{city: "London"}, tags: ["x"], note: nil}
+var o = object(u)
+println(o.name, o.address.city, typeof(o))      // expect: ada London object
+var address, ok = o["address"].(Address)
+println(ok)                                     // expect: true
+
+// A conversion can also be a check.
+var x any = 5
+println(any(x), bool(true))                     // expect: 5 true
+try { bool(x) } catch e { println(e) }          // expect: TypeError: cannot convert int to bool

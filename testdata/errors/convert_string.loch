@@ -1,0 +1,1 @@
+println(string(5))   // expect runtime error: TypeError: cannot convert int to string: use tostring

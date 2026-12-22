@@ -1,0 +1,2 @@
+type P struct { x int; tags []string }
+println(P({x: "a", tags: []}))   // expect runtime error: ConversionError: field x of P: cannot convert "a" to int

@@ -1,0 +1,24 @@
+fn double(x) { return x * 2 }
+fn add(x, y) { return x + y }
+fn total(first, others...) {
+  for x in others { first += x }
+  return first
+}
+type Box struct { value int }
+fn (b Box) show() { return "method" }
+fn show(b) { return "function" }
+
+var n = 21
+println(n.double(), n.double().double(), n.add(1).double())    // expect: 42 84 44
+println("ab".double_text(), [1].typeof())       // expect: abab []any
+fn double_text(s) { return s + s }
+println(1.0.total(2, 3), 1.0.total([2, 3]...))  // expect: 6 6
+
+// Methods and members take precedence over functions.
+println(Box{value: 1}.show(), (5).show())         // expect: method function
+var object_with_entry = {show: fn () { return "entry" }}
+println(object_with_entry.show(), {}.show())    // expect: entry function
+{
+  var local = fn (x) { return "local ${x}" }
+  println((5).local())                            // expect: local 5
+}

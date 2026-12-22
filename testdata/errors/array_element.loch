@@ -1,0 +1,2 @@
+var a = []int([1])
+a.push("x")   // expect runtime error: TypeError: cannot use string as int in the array

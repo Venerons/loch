@@ -1,0 +1,23 @@
+type Color enum { Red, Green, Blue }
+type Status enum {
+  Unknown = -1,
+  Ok = 200,
+  Created,
+  NotFound = 404,
+}
+fn (s Status) isError() bool { return s >= Status.NotFound }
+
+var c = Color.Green
+println(c, [c], "${c}", typeof(c))          // expect: Green [Green] Green Color
+println(int(c), Color(2), Color(int(c)) == c)   // expect: 1 Blue true
+println(int(Status.Unknown), int(Status.Created))   // expect: -1 201
+println(c == Color.Red, c != Color.Red, c < Color.Blue) // expect: false true true
+println(c == 1, Color.Red == Status.Ok)     // expect: false false
+println(Status.Ok.isError(), Status.NotFound.isError())  // expect: false true
+
+switch c {
+  case Color.Red: println("red")
+  case Color.Green, Color.Blue: println("cold")     // expect: cold
+}
+var names = {[Color.Red]: "rosso", [Color.Green]: "verde"}
+println(names[c], names)                    // expect: verde {Red: "rosso", Green: "verde"}

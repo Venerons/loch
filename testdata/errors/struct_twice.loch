@@ -1,0 +1,2 @@
+type P struct { x int; tags []string }
+var p = P{x: 1, x: 2, tags: []}   // expect check error: the field x is given twice

@@ -1,0 +1,1 @@
+println(int(nil))   // expect runtime error: NilError: cannot convert nil to int

@@ -77,7 +77,7 @@ func run(arguments []string) int {
 		return 0
 	}
 	fmt.Fprintln(os.Stderr, err)
-	var thrown *interp.Error
+	var thrown *interp.Exception
 	if errors.As(err, &thrown) {
 		fmt.Fprint(os.Stderr, thrown.StackTrace())
 		return 1

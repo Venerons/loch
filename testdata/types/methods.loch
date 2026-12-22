@@ -1,0 +1,38 @@
+var r = Rect{width: 2, height: 3}
+r.scale(2)
+println(r.area(), r)                // expect: 24 Rect{width: 4, height: 6}
+
+// Types and methods are visible before their declaration.
+type Rect struct { width, height float }
+fn (r Rect) area() float { return r.width * r.height }
+fn (r Rect) scale(k float) {
+  r.width *= k
+  r.height *= k
+}
+
+// A method used as a value remembers its receiver.
+var area = r.area
+r.scale(0.5)
+println(area())                     // expect: 6
+
+// Methods of types that are not structs.
+type Meters float
+fn (m Meters) feet() float { return float(m) * 3.28084 }
+type Names []string
+fn (n Names) first() { return n[0] }
+var d = Meters(100)
+println(d.feet(), typeof(d))        // expect: 328.084 Meters
+println(Names(["ada", "alan"]).first())     // expect: ada
+
+// Operations keep the declared type.
+println(typeof(d + d), typeof(d * 2), typeof(-d), d + 0.5)  // expect: Meters Meters Meters 100.5
+println(d == 100, d > 99.5)         // expect: true true
+
+// Fields and built-in members are different from methods with other names.
+type Counter struct { count int }
+fn (c Counter) increment(by ...int) {
+  if by.length == 0 { c.count++ }
+  for n in by { c.count += n }
+  return c
+}
+println(Counter{count: 0}.increment().increment(2, 3).count)   // expect: 6

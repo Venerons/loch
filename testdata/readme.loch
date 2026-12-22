@@ -1,0 +1,16 @@
+// The program in README.md.
+type User struct {
+  name string
+  age int
+}
+
+fn (u User) greet() string {
+  return "hi, I'm ${u.name}"
+}
+
+var users = [User{name: "ada", age: 36}, User{name: "alan", age: 41}]
+for u in users {
+  println(u.greet())
+}
+// expect: hi, I'm ada
+// expect: hi, I'm alan

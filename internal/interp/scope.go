@@ -1,5 +1,7 @@
 package interp
 
+import "github.com/venerons/loch/internal/ast"
+
 // variable is a storage location. Closures share the variables of the enclosing
 // functions because they refer to the same scopes, and so to the same variables.
 type variable struct {
@@ -18,6 +20,9 @@ type scope struct {
 	// deferred contains the calls scheduled by the defer statements of the
 	// block, in the order in which they were executed.
 	deferred []func()
+
+	// aliases contains the type aliases that have not been resolved yet.
+	aliases map[string]*ast.TypeDecl
 
 	// redeclarable is true for the module of the interactive session, where a
 	// name can be declared again.

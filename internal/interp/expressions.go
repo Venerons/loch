@@ -42,6 +42,16 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		return mapValue(m)
 	case *ast.FunctionLit:
 		return functionValue(newFunction("", n, s))
+	case *ast.StructLit:
+		return in.evaluateStruct(n, s)
+	case *ast.TypeExpr:
+		return typeValue(in.resolve(n.Type, s))
+	case *ast.TypeAssertion:
+		value, t := in.evaluate(n.Object, s), in.resolve(n.Type, s)
+		if !hasType(value, t) {
+			throw(n.Pos(), typeError, "the value is %s, not %v", value.typeName(), t)
+		}
+		return value
 	case *ast.Unary:
 		return unaryOperation(n.Pos(), n.Operator, in.evaluate(n.Operand, s))
 	case *ast.Binary:
@@ -102,6 +112,16 @@ func (in *Interpreter) evaluateList(list []ast.Expr, s *scope) []Value {
 
 // evaluateExactly is like evaluateList, but requires a given number of values.
 func (in *Interpreter) evaluateExactly(count int, pos token.Position, list []ast.Expr, s *scope) []Value {
+	if len(list) == 1 && count == 2 {
+		// The form "value, ok = x.(T)" does not throw.
+		if n, isAssertion := list[0].(*ast.TypeAssertion); isAssertion {
+			value := in.evaluate(n.Object, s)
+			if !hasType(value, in.resolve(n.Type, s)) {
+				return []Value{nilValue, boolValue(false)}
+			}
+			return []Value{value, boolValue(true)}
+		}
+	}
 	values := in.evaluateList(list, s)
 	if len(values) == count {
 		return values
@@ -146,7 +166,7 @@ func (in *Interpreter) evaluateBinary(n *ast.Binary, s *scope) Value {
 // logicalOperand evaluates an operand of && or ||.
 func (in *Interpreter) logicalOperand(n *ast.Binary, operand ast.Expr, s *scope) bool {
 	value := in.evaluate(operand, s)
-	if value.kind != KindBool {
+	if value.kind() != KindBool {
 		throw(n.Pos(), typeError, "the operands of %v must be bool, not %s", n.Operator, value.typeName())
 	}
 	return value.asBool()
@@ -171,13 +191,19 @@ func (in *Interpreter) call(n *ast.Call, s *scope) []Value {
 // prepareCall evaluates the function and the arguments of a call, and verifies
 // that they are compatible.
 func (in *Interpreter) prepareCall(n *ast.Call, s *scope) (*Function, []Value) {
-	callee := in.evaluate(n.Function, s)
+	callee, receiver := in.evaluateCallee(n.Function, s)
 	arguments := in.evaluateList(n.Arguments, s)
+	if receiver != nil {
+		arguments = append([]Value{*receiver}, arguments...)
+	}
 
+	if callee.kind() == KindType {
+		callee = functionValue(conversion(callee.asType()))
+	}
 	if callee.isNil() {
 		throw(n.Pos(), nilError, "cannot call nil")
 	}
-	if callee.kind != KindFunction {
+	if callee.kind() != KindFunction {
 		throw(n.Pos(), typeError, "cannot call %s", callee.typeName())
 	}
 	function := callee.asFunction()
@@ -186,6 +212,26 @@ func (in *Interpreter) prepareCall(n *ast.Call, s *scope) (*Function, []Value) {
 	}
 	checkArguments(n.Pos(), function, len(arguments))
 	return function, arguments
+}
+
+// evaluateCallee evaluates the function of a call. In a call x.f(...), if x has
+// no member f but there is a function f, the result is that function, and x is
+// returned as its first argument: this is uniform function call syntax.
+func (in *Interpreter) evaluateCallee(expr ast.Expr, s *scope) (callee Value, receiver *Value) {
+	selector, ok := expr.(*ast.Selector)
+	if !ok {
+		return in.evaluate(expr, s), nil
+	}
+	object := in.evaluate(selector.Object, s)
+	if !object.isNil() {
+		if value, found := findMember(selector.Pos(), object, selector.Name); found {
+			return value, nil
+		}
+		if v := s.lookup(selector.Name); v != nil && v.value.kind() == KindFunction {
+			return v.value, &object
+		}
+	}
+	return member(selector.Pos(), object, selector.Name), nil
 }
 
 func (in *Interpreter) invoke(pos token.Position, function *Function, arguments []Value) []Value {
@@ -201,7 +247,7 @@ func spread(pos token.Position, function *Function, arguments []Value) []Value {
 		throw(pos, typeError, "... can only be used for the variadic parameter of a function")
 	}
 	last := arguments[len(arguments)-1]
-	if last.kind != KindArray {
+	if last.kind() != KindArray {
 		throw(pos, typeError, "the argument followed by ... must be an array, not %s", last.typeName())
 	}
 	var all []Value
@@ -234,6 +280,9 @@ func (in *Interpreter) callLoch(pos token.Position, function *Function, argument
 	// not the one of the caller: the body sees the variables that surround it
 	// in the source code.
 	s := newScope(function.scope)
+	if function.receiverName != "" {
+		s.declare(function.receiverName, variable{value: function.receiver})
+	}
 	for i, parameter := range function.literal.Signature.Parameters {
 		var value Value
 		if parameter.Variadic {

@@ -9,14 +9,14 @@ import (
 )
 
 // runWithError executes a program that must end with an exception.
-func runWithError(t *testing.T, source string) *Error {
+func runWithError(t *testing.T, source string) *Exception {
 	t.Helper()
 	tree, err := parser.Parse("test.loch", source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = New(&strings.Builder{}).Run(tree)
-	var thrown *Error
+	var thrown *Exception
 	if !errors.As(err, &thrown) {
 		t.Fatalf("got error %v, want an exception", err)
 	}

@@ -1,0 +1,31 @@
+type Animal struct { name string }
+fn (a Animal) describe() string { return "I am " + a.name }
+fn (a Animal) sound() string { return "..." }
+
+type Dog struct {
+  Animal
+  breed string
+}
+fn (d Dog) sound() string { return "woof, not " + d.Animal.sound() }
+
+type Puppy struct {
+  Dog
+  age int
+}
+
+var d = Dog{Animal: Animal{name: "rex"}, breed: "beagle"}
+println(d.name, d.describe())       // expect: rex I am rex
+println(d.sound())                  // expect: woof, not ...
+d.name = "max"
+println(d)                          // expect: Dog{Animal: Animal{name: "max"}, breed: "beagle"}
+
+// The nearest member is found first, through any number of levels.
+var p = Puppy{Dog: d, age: 1}
+println(p.name, p.breed, p.sound()) // expect: max beagle woof, not ...
+
+type Describer interface { describe() string }
+println(p.(Describer).describe())   // expect: I am max
+
+// An embedded interface promotes the methods of the value it contains.
+type Loud struct { Describer }
+println(Loud{Describer: d}.describe())  // expect: I am max

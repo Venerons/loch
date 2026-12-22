@@ -8,16 +8,16 @@ import (
 
 func unaryOperation(pos token.Position, operator token.Kind, x Value) Value {
 	switch {
-	case operator == token.Not && x.kind == KindBool:
+	case operator == token.Not && x.kind() == KindBool:
 		return boolValue(!x.asBool())
 	case operator == token.Plus && x.isNumber():
 		return x
-	case operator == token.Minus && x.kind == KindFloat:
-		return floatValue(-x.asFloat())
+	case operator == token.Minus && x.kind() == KindFloat:
+		return Value{typ: x.typ, bits: math.Float64bits(-x.asFloat())}
 	case operator == token.Minus && x.isInteger():
-		return integerValue(x.kind, -x.asInt())
+		return numberValue(x.typ, -x.asInt())
 	case operator == token.Caret && x.isInteger():
-		return integerValue(x.kind, ^x.asInt())
+		return numberValue(x.typ, ^x.asInt())
 	}
 	if x.isNil() {
 		throw(pos, nilError, "cannot apply %v to nil", operator)
@@ -26,13 +26,37 @@ func unaryOperation(pos token.Position, operator token.Kind, x Value) Value {
 	return nilValue
 }
 
-// integerValue creates an int or a byte. If the number is too large for a byte,
-// only its lowest 8 bits are kept.
-func integerValue(kind Kind, i int64) Value {
-	if kind == KindByte {
-		return byteValue(byte(i))
+// commonType returns the type in which an operation between two numbers or two
+// strings is performed.
+//
+// Predeclared numeric types are converted to the wider of the two. A declared
+// type, such as "type Meters float", only mixes with itself and with values of
+// predeclared types that fit in it: adding 1 to a Meters gives a Meters.
+func commonType(x, y Value) (t *Type, ok bool) {
+	if x.typ == y.typ {
+		return x.typ, x.isNumber() || x.kind() == KindString
 	}
-	return intValue(i)
+	if x.kind() == KindString && y.kind() == KindString {
+		switch {
+		case x.typ == stringType:
+			return y.typ, true
+		case y.typ == stringType:
+			return x.typ, true
+		}
+		return nil, false
+	}
+	if !x.isNumber() || !y.isNumber() {
+		return nil, false
+	}
+	narrow, wide := x.typ, y.typ
+	if numericRank(narrow.kind) > numericRank(wide.kind) || narrow.kind == wide.kind && isPredeclared(wide) {
+		narrow, wide = wide, narrow
+	}
+	return wide, isPredeclared(narrow)
+}
+
+func isPredeclared(t *Type) bool {
+	return t == intType || t == floatType || t == byteType
 }
 
 // binaryOperation computes "x operator y", for all the operators that always
@@ -47,20 +71,17 @@ func binaryOperation(pos token.Position, operator token.Kind, x, y Value) Value 
 		return boolValue(ordered(pos, operator, x, y))
 	}
 
-	switch {
-	case x.isInteger() && y.isInteger():
-		// The result is a byte only if both operands are.
-		kind := KindInt
-		if x.kind == KindByte && y.kind == KindByte {
-			kind = KindByte
+	if t, ok := commonType(x, y); ok {
+		switch {
+		case t.kind == KindString && operator == token.Plus:
+			return Value{typ: t, ref: x.asString() + y.asString()}
+		case t.kind == KindFloat:
+			if result, ok := floatOperation(operator, x.asFloat(), y.asFloat()); ok {
+				return Value{typ: t, bits: math.Float64bits(result)}
+			}
+		case t.kind != KindString:
+			return numberValue(t, integerOperation(pos, operator, x.asInt(), y.asInt()))
 		}
-		return integerValue(kind, integerOperation(pos, operator, x.asInt(), y.asInt()))
-	case x.isNumber() && y.isNumber():
-		if result, ok := floatOperation(operator, x.asFloat(), y.asFloat()); ok {
-			return floatValue(result)
-		}
-	case operator == token.Plus && x.kind == KindString && y.kind == KindString:
-		return stringValue(x.asString() + y.asString())
 	}
 
 	errorType := typeError
@@ -127,27 +148,40 @@ func floatOperation(operator token.Kind, x, y float64) (result float64, ok bool)
 
 // equal implements the == operator (SPEC.md, "Comparison").
 func equal(pos token.Position, x, y Value) bool {
-	switch {
-	case x.kind == KindFunction && y.kind == KindFunction:
+	if x.kind() == KindFunction && y.kind() == KindFunction {
 		throw(pos, typeError, "functions cannot be compared")
-	case x.isInteger() && y.isInteger():
-		return x.asInt() == y.asInt()
-	case x.isNumber() && y.isNumber():
-		return x.asFloat() == y.asFloat()
 	}
-	// Arrays and maps are compared by identity, since ref is a pointer.
+	if t, ok := commonType(x, y); ok {
+		switch t.kind {
+		case KindString:
+			return x.asString() == y.asString()
+		case KindFloat:
+			return x.asFloat() == y.asFloat()
+		}
+		return x.asInt() == y.asInt()
+	}
+	switch x.kind() {
+	case KindArray, KindMap, KindStruct, KindError:
+		// These values are compared by identity: ref is a pointer. The type
+		// does not matter, since a map can be seen as a value of several types.
+		return x.ref == y.ref
+	}
 	return x == y
 }
 
 // ordered implements the operators <, <=, > and >=.
 func ordered(pos token.Position, operator token.Kind, x, y Value) bool {
-	switch {
-	case x.isInteger() && y.isInteger():
+	if t, ok := commonType(x, y); ok {
+		switch t.kind {
+		case KindString:
+			return compare(operator, x.asString(), y.asString())
+		case KindFloat:
+			return compare(operator, x.asFloat(), y.asFloat())
+		}
 		return compare(operator, x.asInt(), y.asInt())
-	case x.isNumber() && y.isNumber():
-		return compare(operator, x.asFloat(), y.asFloat())
-	case x.kind == KindString && y.kind == KindString:
-		return compare(operator, x.asString(), y.asString())
+	}
+	if x.kind() == KindEnum && x.typ == y.typ {
+		return compare(operator, x.asInt(), y.asInt())
 	}
 	throw(pos, typeError, "cannot compare %s and %s with %v", x.typeName(), y.typeName(), operator)
 	return false
@@ -171,7 +205,7 @@ func inRange(x Value, low, high int64) bool {
 	switch {
 	case x.isInteger():
 		return low <= x.asInt() && x.asInt() <= high
-	case x.kind == KindFloat:
+	case x.kind() == KindFloat:
 		f := x.asFloat()
 		return f == math.Trunc(f) && float64(low) <= f && f <= float64(high)
 	}
