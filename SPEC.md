@@ -1827,7 +1827,7 @@ Function | Description
 `assert(cond bool, values ...any)` | Throws an `AssertionError` if `cond` is false, with a message made of the values.
 `clone(x T) T` | Returns a shallow copy of an array, map, object or struct: a new object containing the same elements, entries or fields. Other values are returned unchanged.
 `next(it iter[T]) (?T, bool)` | Advances an iterator; returns the next value and `true`, or `nil` and `false` when the iteration is over. For `iter[K, V]`, it returns `(?K, ?V, bool)`.
-`min(a T, b ...T) T`, `max(a T, b ...T) T` | Return the smallest or largest of their arguments, which must be ordered. If the arguments are numbers of different types, `T` is the widest type.
+`min(a T, b ...T) T`, `max(a T, b ...T) T` | Return the smallest or largest of their arguments, which must be ordered. If the arguments have different types, `T` is the one in which they are [compared](#comparison): for numbers, the widest.
 
 # The loch command
 
