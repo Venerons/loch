@@ -28,6 +28,13 @@ type parser struct {
 	// there is no ambiguity, and the flag is temporarily cleared.
 	inHeader bool
 
+	// blockDepth is the number of blocks that contain the current statement.
+	blockDepth int
+
+	// typeSwitch is the position of an "x.(type)" that has been read, but not
+	// yet accepted as the header of a switch.
+	typeSwitch *token.Position
+
 	// function describes the function being parsed, or the top level.
 	function *functionContext
 }

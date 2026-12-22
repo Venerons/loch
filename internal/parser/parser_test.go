@@ -42,6 +42,16 @@ func describe(expr ast.Expr) string {
 		return "{" + strings.Join(entries, ", ") + "}"
 	case *ast.FunctionLit:
 		return "fn"
+	case *ast.StructLit:
+		var fields []string
+		for _, field := range e.Fields {
+			fields = append(fields, field.Name+": "+describe(field.Value))
+		}
+		return describe(e.Type) + "{" + strings.Join(fields, ", ") + "}"
+	case *ast.TypeExpr:
+		return "type(" + describeType(e.Type) + ")"
+	case *ast.TypeAssertion:
+		return describe(e.Object) + ".(" + describeType(e.Type) + ")"
 	case *ast.Unary:
 		return fmt.Sprintf("(%v%s)", e.Operator, describe(e.Operand))
 	case *ast.Binary:
@@ -77,6 +87,12 @@ func TestExpressions(t *testing.T) {
 		{`{a: 1, "b": 2, [c]: 3, 4: 5,}`, `{"a": 1, "b": 2, c: 3, 4: 5}`},
 		{"[1,\n2,\n]", "[1, 2]"},
 		{`"a ${x + 1} b"`, `interpolate(["a " " b"]; (x + 1))`},
+		{"[]int(x)[0]", "type([]int)(x)[0]"},
+		{"[][]?int(x)", "type([][]?int)(x)"},
+		{"map[string]int(x)", "type(map[string]int)(x)"},
+		{"[][0]", "[][0]"},
+		{"P{x: 1, y: a.B{}}", "P{x: 1, y: a.B{}}"},
+		{"x.(int).(a.B)", "x.(int).(a.B)"},
 		{`"${m["k"]}${y}"`, `interpolate(["" "" ""]; m["k"], y)`},
 	}
 	for _, test := range tests {
@@ -224,6 +240,20 @@ func TestStatements(t *testing.T) {
 		"try { } catch { }",
 		"try { } catch e { } catch e a.B { } catch e []int { }",
 		"defer a.b()",
+		"type A struct { }",
+		"type A struct {\n  x, y int\n  B\n  c.D\n  e []E\n}",
+		"type A interface {\n  m(int) string\n  B\n}",
+		"type A enum { X, Y = 5, Z, }",
+		"type A enum { X = -3 }",
+		"type A = []byte",
+		"type A []int",
+		"fn (a A) m() { }",
+		"fn (a A) m(b, c int) int { return 1 }",
+		"fn (a int) int { return a }(1)",
+		"var x, ok = y.(int)",
+		"if (p == P{a: 1}) { }",
+		"switch x.(type) { case int, []string: f()\n default: }",
+		"switch f(); v := x.(type) { case nil: }",
 	}
 	for _, source := range tests {
 		if _, err := Parse("test.loch", source); err != nil {
@@ -249,7 +279,7 @@ func TestErrors(t *testing.T) {
 		{"if { }", "expected a condition"},
 		{"if x := f(); { }", "expected a condition"},
 		{"if x {\n}\nelse { }", "3:1: expected an expression, found else"},
-		{"for x in {a: 1} { }", "a map literal must be in parentheses"},
+		{"for x in {a: 1} { }", "map and struct literals must be in parentheses"},
 		{"for i, j in 1..2 { }", "a range gives only one value"},
 		{"for ;; i := 1 { }", "cannot declare variables in the last part"},
 		{"switch { default: default: }", "a switch can have only one default clause"},
@@ -275,7 +305,23 @@ func TestErrors(t *testing.T) {
 		{"try { }", "expected catch on the same line as the closing brace"},
 		{"try { }\ncatch { }", "expected catch on the same line as the closing brace, found end of line"},
 		{"defer f", "defer must be followed by a function call"},
-		{"var x = P{a: 1}", "not implemented yet: struct literals"},
+		{"fn f() { fn (t T) m() { } }", "methods can only be declared at the top level"},
+		{"fn (t T) m(t) { }", "the parameter t has the same name as the receiver"},
+		{"fn (t T) __add(u) { }", "not implemented yet: metamethods"},
+		{"fn (t []int) m() { }", "expected identifier, found ["},
+		{"type A[T any] struct { }", "not implemented yet: generic types"},
+		{"type A struct { x int; x int }", "there are two fields named x"},
+		{"type A struct { x }\nvar x = []int", "2:14: expected ( and a value to convert"},
+		{"type A interface { m(); m() }", "there are two methods named m"},
+		{"type A enum { }", "an enum must have at least one enumerator"},
+		{"type A enum { X, X }", "there are two enumerators named X"},
+		{"type A enum { X = 3, Y = 3 }", "the values of an enum must be increasing"},
+		{"type A enum { X = f }", "must be an integer literal"},
+		{"f(x.(type))", "1:4: x.(type) can only be used in the header of a switch"},
+		{"if x.(type) { }", "x.(type) can only be used in the header of a switch"},
+		{"switch f(x.(type)) { }", "x.(type) can only be used in the header of a switch"},
+		{"switch v := x { }", "expected x.(type) after :="},
+		{"var a, b, c = x.(int)", "cannot assign 1 values to 3 variables"},
 	}
 	for _, test := range tests {
 		_, err := Parse("test.loch", test.source)

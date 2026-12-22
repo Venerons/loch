@@ -41,15 +41,19 @@ func (p *parser) typ() ast.Type {
 		inner := p.typ()
 		p.expect(token.RightParen)
 		return inner
-	case token.Struct, token.Interface, token.Enum:
-		p.notSupported(t.Pos, t.Kind.String()+" types")
+	case token.Struct:
+		return p.structType()
+	case token.Interface:
+		return p.interfaceType()
+	case token.Enum:
+		return p.enumType()
 	default:
 		p.fail(t.Pos, "expected a type, found %v", t)
 	}
 	return nil
 }
 
-func (p *parser) namedType() ast.Type {
+func (p *parser) namedType() *ast.NamedType {
 	named := &ast.NamedType{At: p.here(), Name: p.expect(token.Ident).Text}
 	if p.accept(token.Dot) {
 		named.Module = named.Name
@@ -152,4 +156,123 @@ func (p *parser) completeParameters(parameters []ast.Parameter, named bool) {
 			parameters[i].Type = parameters[i+1].Type
 		}
 	}
+}
+
+// declarations parses the content of a struct or interface type: elements
+// within braces, each followed by a semicolon.
+func (p *parser) declarations(element func()) {
+	p.expect(token.LeftBrace)
+	for !p.at(token.RightBrace) {
+		element()
+		if !p.at(token.RightBrace) {
+			p.expect(token.Semicolon)
+		}
+	}
+	p.expect(token.RightBrace)
+}
+
+func (p *parser) structType() ast.Type {
+	structure := &ast.StructType{At: p.here()}
+	add := func(field ast.Field) {
+		for _, other := range structure.Fields {
+			if other.Name == field.Name {
+				p.fail(field.Pos(), "there are two fields named %s", field.Name)
+			}
+		}
+		structure.Fields = append(structure.Fields, field)
+	}
+	p.expect(token.Struct)
+	p.declarations(func() {
+		if p.atEmbeddedField() {
+			at := p.here()
+			typ := p.namedType()
+			add(ast.Field{At: at, Name: typ.Name, Type: typ, Embedded: true})
+			return
+		}
+		names := []*ast.Ident{p.identifier()}
+		for p.accept(token.Comma) {
+			names = append(names, p.identifier())
+		}
+		typ := p.typ()
+		for _, name := range names {
+			add(ast.Field{At: name.At, Name: name.Name, Type: typ})
+		}
+	})
+	return structure
+}
+
+// atEmbeddedField reports whether the current field consists of just a type,
+// such as Animal, geometry.Point or Stack[int].
+func (p *parser) atEmbeddedField() bool {
+	switch p.peek(1).Kind {
+	case token.Semicolon, token.RightBrace, token.Dot:
+		return true
+	case token.LeftBracket: // Stack[int], but not "items []int"
+		return p.peek(2).Kind != token.RightBracket
+	}
+	return false
+}
+
+func (p *parser) interfaceType() ast.Type {
+	typ := &ast.InterfaceType{At: p.here()}
+	p.expect(token.Interface)
+	p.declarations(func() {
+		if p.peek(1).Kind != token.LeftParen {
+			typ.Embedded = append(typ.Embedded, p.namedType())
+			return
+		}
+		method := ast.InterfaceMethod{At: p.here(), Name: p.expect(token.Ident).Text}
+		for _, other := range typ.Methods {
+			if other.Name == method.Name {
+				p.fail(method.Pos(), "there are two methods named %s", method.Name)
+			}
+		}
+		method.Signature = p.signature(false)
+		typ.Methods = append(typ.Methods, method)
+	})
+	return typ
+}
+
+func (p *parser) enumType() ast.Type {
+	enum := &ast.EnumType{At: p.here()}
+	p.expect(token.Enum)
+	p.expect(token.LeftBrace)
+	next := int64(0) // the value of an enumerator that does not specify it
+	p.commaSeparated(token.RightBrace, func() {
+		member := ast.EnumMember{At: p.here(), Name: p.expect(token.Ident).Text, Value: next}
+		if p.accept(token.Assign) {
+			member.Value = p.enumValue()
+		}
+		for _, other := range enum.Members {
+			if other.Name == member.Name {
+				p.fail(member.Pos(), "there are two enumerators named %s", member.Name)
+			}
+			if other.Value >= member.Value {
+				p.fail(member.Pos(), "the values of an enum must be increasing")
+			}
+		}
+		enum.Members = append(enum.Members, member)
+		next = member.Value + 1
+	})
+	if len(enum.Members) == 0 {
+		p.fail(enum.Pos(), "an enum must have at least one enumerator")
+	}
+	return enum
+}
+
+// enumValue parses the value of an enumerator, an integer literal with an
+// optional minus sign.
+func (p *parser) enumValue() int64 {
+	at := p.here()
+	expr := p.unary()
+	if minus, ok := expr.(*ast.Unary); ok && minus.Operator == token.Minus {
+		if literal, ok := minus.Operand.(*ast.IntLit); ok {
+			return -literal.Value
+		}
+	}
+	literal, ok := expr.(*ast.IntLit)
+	if !ok {
+		p.fail(at.Position, "the value of an enumerator must be an integer literal")
+	}
+	return literal.Value
 }

@@ -113,7 +113,8 @@ func (p *parser) primary() ast.Expr {
 		case token.Dot:
 			p.advance()
 			if p.at(token.LeftParen) {
-				p.notSupported(at.Position, "type assertions")
+				expr = p.typeAssertion(at, expr)
+				continue
 			}
 			at = p.here()
 			expr = &ast.Selector{At: at, Object: expr, Name: p.expect(token.Ident).Text}
@@ -122,14 +123,75 @@ func (p *parser) primary() ast.Expr {
 		case token.LeftParen:
 			expr = p.call(expr)
 		case token.LeftBrace:
-			if _, isName := expr.(*ast.Ident); isName && !p.inHeader {
-				p.notSupported(at.Position, "struct literals")
+			if p.inHeader || !isTypeName(expr) {
+				return expr
 			}
-			return expr
+			expr = p.structLiteral(expr)
 		default:
 			return expr
 		}
 	}
+}
+
+// isTypeName reports whether an expression has the form of a type name: "name"
+// or "module.name".
+func isTypeName(expr ast.Expr) bool {
+	if selector, ok := expr.(*ast.Selector); ok {
+		expr = selector.Object
+	}
+	_, isName := expr.(*ast.Ident)
+	return isName
+}
+
+func (p *parser) structLiteral(typeName ast.Expr) ast.Expr {
+	literal := &ast.StructLit{At: ast.At{Position: typeName.Pos()}, Type: typeName}
+	p.expect(token.LeftBrace)
+	p.commaSeparated(token.RightBrace, func() {
+		field := ast.FieldValue{At: p.here(), Name: p.expect(token.Ident).Text}
+		p.expect(token.Colon)
+		field.Value = p.expression()
+		literal.Fields = append(literal.Fields, field)
+	})
+	return literal
+}
+
+// typeAssertion parses the "(type)" of "object.(type)".
+func (p *parser) typeAssertion(at ast.At, object ast.Expr) ast.Expr {
+	assertion := &ast.TypeAssertion{At: at, Object: object}
+	p.expect(token.LeftParen)
+	if p.accept(token.Type) {
+		p.typeSwitch = &at.Position
+	} else {
+		assertion.Type = p.typ()
+	}
+	p.expect(token.RightParen)
+	return assertion
+}
+
+// atArrayType reports whether the "[" at the current position begins a type,
+// such as []int, and not an array literal. Only "[]" can begin both, and an
+// empty literal cannot be followed by another type.
+func (p *parser) atArrayType() bool {
+	if p.peek(1).Kind != token.RightBracket {
+		return false
+	}
+	switch p.peek(2).Kind {
+	case token.Ident, token.Map, token.Fn, token.Question:
+		return true
+	case token.LeftBracket: // [][]int, but not [][0]
+		return p.peek(3).Kind == token.RightBracket
+	}
+	return false
+}
+
+// typeExpression parses a type literal, which must be followed by the value to
+// convert.
+func (p *parser) typeExpression() ast.Expr {
+	expr := &ast.TypeExpr{At: p.here(), Type: p.typ()}
+	if !p.at(token.LeftParen) {
+		p.fail(p.current().Pos, "expected ( and a value to convert, found %v", p.current())
+	}
+	return expr
 }
 
 func (p *parser) indexOrSlice(object ast.Expr) ast.Expr {
@@ -198,7 +260,12 @@ func (p *parser) operand() ast.Expr {
 		p.withHeader(false, func() { expr = p.expression() })
 		p.expect(token.RightParen)
 		return expr
+	case token.Map:
+		return p.typeExpression()
 	case token.LeftBracket:
+		if p.atArrayType() {
+			return p.typeExpression()
+		}
 		p.advance()
 		array := &ast.ArrayLit{At: at}
 		p.commaSeparated(token.RightBracket, func() {
@@ -207,7 +274,7 @@ func (p *parser) operand() ast.Expr {
 		return array
 	case token.LeftBrace:
 		if p.inHeader {
-			p.fail(t.Pos, "expected an expression, found { (here, a map literal must be in parentheses)")
+			p.fail(t.Pos, "expected an expression, found { (here, map and struct literals must be in parentheses)")
 		}
 		p.advance()
 		literal := &ast.MapLit{At: at}

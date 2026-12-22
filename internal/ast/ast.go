@@ -94,6 +94,21 @@ type (
 		ReturnsValue bool
 	}
 
+	// StructLit creates a struct. Type is the name of its type, which is an
+	// *Ident or a *Selector.
+	StructLit struct {
+		At
+		Type   Expr
+		Fields []FieldValue
+	}
+
+	// TypeExpr is a type literal used as an expression, to convert a value as
+	// in []int(x). Type names used in the same way are ordinary identifiers.
+	TypeExpr struct {
+		At
+		Type Type
+	}
+
 	// Unary is an operator applied to one operand, such as -x.
 	Unary struct {
 		At
@@ -130,6 +145,14 @@ type (
 		Low, High Expr
 	}
 
+	// TypeAssertion is x.(type). Type is nil in the header of a type switch,
+	// where the keyword "type" takes its place.
+	TypeAssertion struct {
+		At
+		Object Expr
+		Type   Type
+	}
+
 	// Call is function(arguments).
 	Call struct {
 		At
@@ -153,7 +176,17 @@ type MapEntry struct {
 	Key, Value Expr
 }
 
+// FieldValue gives a value to a field in a struct literal.
+type FieldValue struct {
+	At
+	Name  string
+	Value Expr
+}
+
 func (*Ident) expr()         {}
+func (*StructLit) expr()     {}
+func (*TypeExpr) expr()      {}
+func (*TypeAssertion) expr() {}
 func (*IntLit) expr()        {}
 func (*FloatLit) expr()      {}
 func (*StringLit) expr()     {}
@@ -196,6 +229,22 @@ type (
 		At
 		Name     string
 		Function *FunctionLit
+	}
+
+	// MethodDecl is "fn (receiver) name(parameters) { ... }".
+	MethodDecl struct {
+		At
+		Receiver Parameter // its type is a *NamedType
+		Name     string
+		Function *FunctionLit
+	}
+
+	// TypeDecl is "type name type", or "type name = type" for an alias.
+	TypeDecl struct {
+		At
+		Name  string
+		Type  Type
+		Alias bool
 	}
 
 	// ExprStmt is an expression used as a statement. It is always a function
@@ -245,6 +294,17 @@ type (
 		Init  Stmt
 		Value Expr
 		Cases []*Case
+	}
+
+	// TypeSwitch is "switch name := value.(type)". Init may be nil, and Name may
+	// be empty.
+	TypeSwitch struct {
+		At
+		Label string
+		Init  Stmt
+		Name  string
+		Value Expr
+		Cases []*TypeCase
 	}
 
 	// For is a loop with an optional condition: "for { }", "for condition { }"
@@ -319,7 +379,18 @@ type Case struct {
 	Body    *Block
 }
 
+// TypeCase is a clause of a type switch.
+type TypeCase struct {
+	At
+	Default bool
+	Types   []Type // the case nil is a *NamedType with name "nil"
+	Body    *Block
+}
+
 func (*VarDecl) stmt()      {}
+func (*MethodDecl) stmt()   {}
+func (*TypeDecl) stmt()     {}
+func (*TypeSwitch) stmt()   {}
 func (*VarGroup) stmt()     {}
 func (*FunctionDecl) stmt() {}
 func (*ExprStmt) stmt()     {}
@@ -375,13 +446,56 @@ type (
 		At
 		Signature Signature
 	}
+
+	StructType struct {
+		At
+		Fields []Field
+	}
+
+	// InterfaceType lists the methods that a type must have, directly or
+	// through other interfaces.
+	InterfaceType struct {
+		At
+		Methods  []InterfaceMethod
+		Embedded []*NamedType
+	}
+
+	EnumType struct {
+		At
+		Members []EnumMember
+	}
 )
 
-func (*NamedType) typ()    {}
-func (*ArrayType) typ()    {}
-func (*MapType) typ()      {}
-func (*OptionalType) typ() {}
-func (*FunctionType) typ() {}
+// Field is a field of a struct. The name of an embedded field is the one of its
+// type.
+type Field struct {
+	At
+	Name     string
+	Type     Type
+	Embedded bool
+}
+
+type InterfaceMethod struct {
+	At
+	Name      string
+	Signature Signature
+}
+
+// EnumMember is an enumerator, with the value given to it explicitly or not.
+type EnumMember struct {
+	At
+	Name  string
+	Value int64
+}
+
+func (*NamedType) typ()     {}
+func (*StructType) typ()    {}
+func (*InterfaceType) typ() {}
+func (*EnumType) typ()      {}
+func (*ArrayType) typ()     {}
+func (*MapType) typ()       {}
+func (*OptionalType) typ()  {}
+func (*FunctionType) typ()  {}
 
 // Signature describes the parameters and results of a function.
 type Signature struct {

@@ -2,6 +2,7 @@ package parser
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
@@ -10,12 +11,19 @@ import (
 // laterFeatures lists the keywords that begin statements not supported yet.
 var laterFeatures = map[token.Kind]string{
 	token.Export: "exports",
-	token.Type:   "type declarations",
 	token.Select: "select statements",
 	token.Yield:  "yield statements",
 }
 
 func (p *parser) statement() ast.Stmt {
+	statement := p.anyStatement()
+	if p.typeSwitch != nil {
+		p.fail(*p.typeSwitch, "x.(type) can only be used in the header of a switch")
+	}
+	return statement
+}
+
+func (p *parser) anyStatement() ast.Stmt {
 	start := p.current()
 	if feature, ok := laterFeatures[start.Kind]; ok {
 		p.notSupported(start.Pos, feature)
@@ -27,7 +35,12 @@ func (p *parser) statement() ast.Stmt {
 		if p.peek(1).Kind == token.Ident {
 			return p.functionDeclaration()
 		}
+		if p.atMethod() {
+			return p.methodDeclaration()
+		}
 		// Otherwise it is a function literal, which is called immediately.
+	case token.Type:
+		return p.typeDeclaration()
 	case token.LeftBrace:
 		return p.block()
 	case token.If:
@@ -69,7 +82,11 @@ func (p *parser) endOfStatement() {
 func (p *parser) statementList() []ast.Stmt {
 	interactive := p.interactive
 	p.interactive = false // expressions are only printed at the top level
-	defer func() { p.interactive = interactive }()
+	p.blockDepth++
+	defer func() {
+		p.interactive = interactive
+		p.blockDepth--
+	}()
 
 	var statements []ast.Stmt
 	for !p.at(token.RightBrace) && !p.at(token.Case) && !p.at(token.Default) && !p.at(token.EOF) {
@@ -167,11 +184,17 @@ func (p *parser) varSpec() *ast.VarDecl {
 }
 
 // checkCount verifies that there is a value for each variable. A single call
-// may give several values, but how many is known only when it is executed.
+// may give several values, but how many is known only when it is executed. A
+// type assertion can give two: see SPEC.md, "Type assertions".
 func (p *parser) checkCount(at ast.At, variables int, values []ast.Expr) {
 	if len(values) == 1 {
-		if _, isCall := values[0].(*ast.Call); isCall {
+		switch values[0].(type) {
+		case *ast.Call:
 			return
+		case *ast.TypeAssertion:
+			if variables == 2 {
+				return
+			}
 		}
 	}
 	if variables != len(values) {
@@ -187,6 +210,61 @@ func (p *parser) functionDeclaration() ast.Stmt {
 		p.notSupported(p.current().Pos, "generic functions")
 	}
 	return &ast.FunctionDecl{At: at, Name: name, Function: p.functionRest(at)}
+}
+
+// atMethod reports whether the "fn (" at the current position begins a method
+// and not a function literal. In a method, the parentheses contain the receiver
+// and are followed by a name and by other parentheses.
+func (p *parser) atMethod() bool {
+	depth := 0
+	for n := 1; ; n++ {
+		switch p.peek(n).Kind {
+		case token.EOF:
+			return false
+		case token.LeftParen:
+			depth++
+		case token.RightParen:
+			depth--
+			if depth == 0 {
+				return p.peek(n+1).Kind == token.Ident && p.peek(n+2).Kind == token.LeftParen
+			}
+		}
+	}
+}
+
+func (p *parser) methodDeclaration() ast.Stmt {
+	start := p.expect(token.Fn).Pos
+	if p.blockDepth > 0 {
+		p.fail(start, "methods can only be declared at the top level of a module")
+	}
+	p.expect(token.LeftParen)
+	receiver := ast.Parameter{At: p.here(), Name: p.expect(token.Ident).Text}
+	receiver.Type = p.namedType()
+	p.expect(token.RightParen)
+
+	at := p.here()
+	name := p.expect(token.Ident).Text
+	if strings.HasPrefix(name, "__") {
+		p.notSupported(at.Position, "metamethods")
+	}
+	method := &ast.MethodDecl{At: at, Receiver: receiver, Name: name, Function: p.functionRest(at)}
+	for _, parameter := range method.Function.Signature.Parameters {
+		if parameter.Name == receiver.Name && receiver.Name != "_" {
+			p.fail(parameter.Pos(), "the parameter %s has the same name as the receiver", parameter.Name)
+		}
+	}
+	return method
+}
+
+func (p *parser) typeDeclaration() ast.Stmt {
+	p.expect(token.Type)
+	decl := &ast.TypeDecl{At: p.here(), Name: p.expect(token.Ident).Text}
+	if p.at(token.LeftBracket) && p.peek(1).Kind != token.RightBracket {
+		p.notSupported(p.current().Pos, "generic types")
+	}
+	decl.Alias = p.accept(token.Assign)
+	decl.Type = p.typ()
+	return decl
 }
 
 // simpleStatement parses the statements that may also appear in the header of
@@ -297,7 +375,7 @@ func (p *parser) ifStatement() ast.Stmt {
 }
 
 // initAndExpression parses the header "[ SimpleStmt ; ] [ Expression ]" of if
-// and switch statements.
+// statements.
 func (p *parser) initAndExpression() (init ast.Stmt, expr ast.Expr) {
 	if !p.headerStartsWithStatement() {
 		if p.at(token.LeftBrace) {
@@ -347,9 +425,31 @@ func (p *parser) headerStartsWithStatement() bool {
 func (p *parser) switchStatement(label string) ast.Stmt {
 	statement := &ast.Switch{At: p.here(), Label: label}
 	p.expect(token.Switch)
+	var name string // the variable of a type switch
 	p.withHeader(true, func() {
-		statement.Init, statement.Value = p.initAndExpression()
+		if p.headerStartsWithStatement() {
+			if !p.at(token.Semicolon) {
+				statement.Init = p.simpleStatement()
+			}
+			p.expect(token.Semicolon)
+		}
+		if p.at(token.Ident) && p.peek(1).Kind == token.Define {
+			name = p.advance().Text
+			p.advance()
+		}
+		if name != "" || !p.at(token.LeftBrace) {
+			statement.Value = p.expression()
+		}
 	})
+	if assertion, ok := statement.Value.(*ast.TypeAssertion); ok && assertion.Type == nil {
+		p.typeSwitch = nil
+		return p.typeSwitchRest(&ast.TypeSwitch{
+			At: statement.At, Label: label, Init: statement.Init, Name: name, Value: assertion.Object,
+		})
+	}
+	if name != "" {
+		p.fail(statement.Value.Pos(), "expected x.(type) after :=, or a semicolon after the statement")
+	}
 	p.expect(token.LeftBrace)
 	p.withHeader(false, func() {
 		p.inside(enclosing{label: label}, func() {
@@ -368,6 +468,43 @@ func (p *parser) switchStatement(label string) ast.Stmt {
 	return statement
 }
 
+// typeSwitchRest parses the clauses of a type switch.
+func (p *parser) typeSwitchRest(statement *ast.TypeSwitch) ast.Stmt {
+	p.expect(token.LeftBrace)
+	p.withHeader(false, func() {
+		p.inside(enclosing{label: statement.Label}, func() {
+			hasDefault := false
+			for !p.at(token.RightBrace) {
+				clause := &ast.TypeCase{At: p.here()}
+				if p.accept(token.Default) {
+					if hasDefault {
+						p.fail(clause.Pos(), "a switch can have only one default clause")
+					}
+					clause.Default, hasDefault = true, true
+				} else {
+					p.expect(token.Case)
+					clause.Types = append(clause.Types, p.typ())
+					for p.accept(token.Comma) {
+						clause.Types = append(clause.Types, p.typ())
+					}
+				}
+				clause.Body = p.clauseBody()
+				statement.Cases = append(statement.Cases, clause)
+			}
+		})
+	})
+	p.expect(token.RightBrace)
+	return statement
+}
+
+// clauseBody parses the colon and the statements of a clause.
+func (p *parser) clauseBody() *ast.Block {
+	p.expect(token.Colon)
+	body := &ast.Block{At: p.here(), Statements: p.statementList()}
+	body.HasDefer = hasDefer(body.Statements)
+	return body
+}
+
 func (p *parser) caseClause() *ast.Case {
 	clause := &ast.Case{At: p.here()}
 	if p.accept(token.Default) {
@@ -379,9 +516,7 @@ func (p *parser) caseClause() *ast.Case {
 			clause.Items = append(clause.Items, p.expressionOrRange())
 		}
 	}
-	p.expect(token.Colon)
-	clause.Body = &ast.Block{At: p.here(), Statements: p.statementList()}
-	clause.Body.HasDefer = hasDefer(clause.Body.Statements)
+	clause.Body = p.clauseBody()
 	return clause
 }
 
