@@ -63,6 +63,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 - **Durations** are `float` numbers of seconds, with units in `std/time` (`5 * time.minute`); there is no duration type.
 - **Modules**: one file is one module; `import "std/..."` and `import "./file"`; top-level `export`; top-level statements run on first import.
 - **Syntax**: braces with automatic semicolon insertion, as in Go; one keyword per concept (`fn`, `bool`, `string`).
+- **Formatting**: Loch code (examples, test scripts, `loch fmt` output) is indented with two spaces, and `case` clauses are indented inside `switch` and `select`. Other indentation is legal, but `loch fmt` has no options and never changes the content of string literals. This does not apply to the Go sources, which follow `gofmt`.
 
 Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, the built-in functions `make` and `close`, truthiness, `when`.
 

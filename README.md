@@ -4,17 +4,17 @@ Loch is an interpreted scripting language with a simple, Go-like syntax and grad
 
 ```
 type User struct {
-    name string
-    age int
+  name string
+  age int
 }
 
 fn (u User) greet() string {
-    return "hi, I'm ${u.name}"
+  return "hi, I'm ${u.name}"
 }
 
 var users = [User{name: "ada", age: 36}, User{name: "alan", age: 41}]
 for u in users {
-    println(u.greet())
+  println(u.greet())
 }
 ```
 

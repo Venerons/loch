@@ -296,13 +296,13 @@ A variable of any other type must hold a value of its type before it is used; Lo
 
 ```
 fn sign(x int) string {
-    var s string
-    if x < 0 {
-        s = "negative"
-    } else {
-        s = "non-negative"
-    }
-    return s         // ok: s is assigned on both paths
+  var s string
+  if x < 0 {
+    s = "negative"
+  } else {
+    s = "non-negative"
+  }
+  return s         // ok: s is assigned on both paths
 }
 ```
 
@@ -464,14 +464,14 @@ EmbeddedField = TypeName [ TypeArgs ] .
 
 ```
 type Point struct {
-    x, y float
+  x, y float
 }
 
 type User struct {
-    name string
-    age int
-    email ?string
-    extra any
+  name string
+  age int
+  email ?string
+  extra any
 }
 
 var p = Point{x: 1, y: 2}
@@ -487,8 +487,8 @@ A struct type may refer to itself through a field of optional type:
 
 ```
 type Node struct {
-    value int
-    next ?Node       // nil at the end of the list
+  value int
+  next ?Node       // nil at the end of the list
 }
 ```
 
@@ -499,8 +499,8 @@ type Animal struct { name string }
 fn (a Animal) describe() string { return "I am " + a.name }
 
 type Dog struct {
-    Animal
-    breed string
+  Animal
+  breed string
 }
 
 var d = Dog{Animal: Animal{name: "rex"}, breed: "beagle"}
@@ -548,8 +548,8 @@ MethodName    = identifier .
 
 ```
 type Shape interface {
-    area() float
-    perimeter() float
+  area() float
+  perimeter() float
 }
 ```
 
@@ -559,7 +559,7 @@ The predeclared interface `error` is implemented by every value that represents 
 
 ```
 type error interface {
-    message() string
+  message() string
 }
 ```
 
@@ -576,9 +576,9 @@ EnumMember = identifier [ "=" [ "-" ] int_lit ] .
 type Color enum { Red, Green, Blue }
 
 type Status enum {
-    Ok = 200,
-    NotFound = 404,
-    Internal = 500,
+  Ok = 200,
+  NotFound = 404,
+  Internal = 500,
 }
 ```
 
@@ -626,16 +626,16 @@ A value of type `T` can be used where a `?T` is expected, but not the reverse: b
 
 ```
 fn find(users []User, name string) ?User {
-    for u in users {
-        if u.name == name { return u }
-    }
-    return nil
+  for u in users {
+    if u.name == name { return u }
+  }
+  return nil
 }
 
 var u = find(users, "ada")       // ?User
 u.name                           // check-time error: u may be nil
 if u != nil {
-    println(u.name)              // ok: here u is a User
+  println(u.name)                // ok: here u is a User
 }
 println((u ?? guest).name)       // ok
 ```
@@ -653,15 +653,15 @@ Narrowing ends when the variable is assigned a value that may be `nil`, and does
 
 ```
 fn greet(name ?string) {
-    if name == nil {
-        println("hello, stranger")
-        return
-    }
-    println("hello, ${name}")    // name is a string here
+  if name == nil {
+    println("hello, stranger")
+    return
+  }
+  println("hello, ${name}")    // name is a string here
 }
 
 if next := node.next; next != nil {
-    visit(next)
+  visit(next)
 }
 ```
 
@@ -687,12 +687,12 @@ TypeParamDecl  = IdentifierList Type .
 
 ```
 fn max_of[T ordered](a T, b T) T {
-    if a > b { return a }
-    return b
+  if a > b { return a }
+  return b
 }
 
 type Stack[T any] struct {
-    items []T
+  items []T
 }
 
 fn (s Stack[T]) push(v T) { s.items.push(v) }
@@ -764,8 +764,8 @@ import m "std/math"          // m.sqrt(2.0)
 import . "std/math"          // sqrt(2.0)
 import "./geometry"          // geometry.area(shape)
 import (
-    "std/os"
-    "std/json"
+  "std/os"
+  "std/json"
 )
 ```
 
@@ -818,8 +818,8 @@ var name = "loch"
 var anything
 var q, r = divmod(7, 2)
 var (
-    host = "localhost"
-    port = 8080
+  host = "localhost"
+  port = 8080
 )
 ```
 
@@ -848,8 +848,8 @@ TypeDecl = "type" identifier [ TypeParameters ] [ "=" ] Type .
 type Bytes = []byte          // alias
 type Meters float            // a new type, distinct from float
 type Tree[T ordered] struct {
-    left, right ?Tree[T]
-    value T
+  left, right ?Tree[T]
+  value T
 }
 ```
 
@@ -863,15 +863,15 @@ FunctionDecl = "fn" identifier [ TypeParameters ] Signature [ Block ] .
 
 ```
 fn add(a int, b int) int {
-    return a + b
+  return a + b
 }
 
 fn greet(name) {                  // name has type any
-    println("hello, ${name}")
+  println("hello, ${name}")
 }
 
 fn divmod(a, b int) (int, int) {
-    return a / b, a % b
+  return a / b, a % b
 }
 ```
 
@@ -889,12 +889,12 @@ MethodDecl = "fn" "(" identifier Type ")" identifier Signature Block .
 type Rect struct { width, height float }
 
 fn (r Rect) area() float {
-    return r.width * r.height
+  return r.width * r.height
 }
 
 fn (r Rect) scale(k float) {
-    r.width *= k                  // modifies the caller's struct
-    r.height *= k
+  r.width *= k                  // modifies the caller's struct
+  r.height *= k
 }
 
 var r = Rect{width: 2, height: 3}
@@ -941,9 +941,9 @@ Calling an iterator function does not run its body: it returns an iterator. Each
 
 ```
 fn evens(limit int) iter[int] {
-    for i in 0..<limit {
-        if i % 2 == 0 { yield i }
-    }
+  for i in 0..<limit {
+    if i % 2 == 0 { yield i }
+  }
 }
 
 for e in evens(10) { print(e, " ") }    // 0 2 4 6 8
@@ -1047,8 +1047,8 @@ Function literals are *closures*: they can use the variables of the enclosing fu
 
 ```
 fn counter() fn() int {
-    var n = 0
-    return fn () int { n++; return n }
+  var n = 0
+  return fn () int { n++; return n }
 }
 
 var next_id = counter()
@@ -1305,15 +1305,15 @@ The condition must be a `bool`; if it has static type `any`, it is checked at ru
 
 ```
 if x > max {
-    x = max
+  x = max
 } else if x < min {
-    x = min
+  x = min
 }
 
 if user := find(users, name); user != nil {
-    println(user.email)
+  println(user.email)
 } else {
-    println("not found")
+  println("not found")
 }
 ```
 
@@ -1337,15 +1337,15 @@ switch value {
 }
 
 switch status {
-case 200..299: println("success")
-case 404:      println("not found")
-default:       println("error")
+  case 200..299: println("success")
+  case 404:      println("not found")
+  default:       println("error")
 }
 
 switch {
-case x < 0: return -1
-case x > 0: return 1
-default:    return 0
+  case x < 0: return -1
+  case x > 0: return 1
+  default:    return 0
 }
 ```
 
@@ -1363,13 +1363,13 @@ In a case that lists a single type, the declared variable has that type. The cas
 
 ```
 fn describe(x any) string {
-    switch v := x.(type) {
+  switch v := x.(type) {
     case nil:    return "nothing"
     case int:    return "the number ${v}"
     case string: return "a string of length ${v.length}"
     case User:   return "the user " + v.name
     default:     return "a " + typeof(v)
-    }
+  }
 }
 ```
 
@@ -1424,9 +1424,9 @@ LabeledStmt  = identifier ":" Statement .
 ```
 outer:
 for row in grid {
-    for cell in row {
-        if cell == 0 { continue outer }
-    }
+  for cell in row {
+    if cell == 0 { continue outer }
+  }
 }
 ```
 
@@ -1458,10 +1458,10 @@ When an exception is thrown, the execution of the current block is abandoned, it
 
 ```
 fn withdraw(account Account, amount int) {
-    if amount > account.balance {
-        throw errors.new("insufficient funds")
-    }
-    account.balance -= amount
+  if amount > account.balance {
+    throw errors.new("insufficient funds")
+  }
+  account.balance -= amount
 }
 ```
 
@@ -1484,14 +1484,14 @@ If no clause matches, the exception continues to propagate. An exception thrown 
 
 ```
 try {
-    var config = load_config("app.json")
-    start(config)
+  var config = load_config("app.json")
+  start(config)
 } catch e errors.NotFound {
-    println("missing configuration file, using defaults")
-    start(default_config)
+  println("missing configuration file, using defaults")
+  start(default_config)
 } catch e {
-    println("cannot start:", e.message())
-    os.exit(1)
+  println("cannot start:", e.message())
+  os.exit(1)
 }
 ```
 
@@ -1507,13 +1507,13 @@ The expression must be a function or method call. The function and its arguments
 
 ```
 fn copy_file(src string, dst string) {
-    var input = os.open(src)
-    defer input.close()
+  var input = os.open(src)
+  defer input.close()
 
-    var output = os.create(dst)
-    defer output.close()
+  var output = os.create(dst)
+  defer output.close()
 
-    io.copy(output, input)
+  io.copy(output, input)
 }   // output is closed first, then input, even if io.copy throws
 ```
 
@@ -1542,12 +1542,12 @@ Programs can define their own error types, as structs with a `message` method:
 
 ```
 type ValidationError struct {
-    field string
-    reason string
+  field string
+  reason string
 }
 
 fn (e ValidationError) message() string {
-    return e.field + ": " + e.reason
+  return e.field + ": " + e.reason
 }
 
 throw ValidationError{field: "email", reason: "missing @"}
@@ -1593,7 +1593,7 @@ When the result is not needed, `spawn` can be used as a statement:
 
 ```
 spawn fn () {
-    println("running in a task")
+  println("running in a task")
 }()
 ```
 
@@ -1609,9 +1609,9 @@ If the function executed by a task throws an exception and does not catch it, th
 ```
 var download = spawn fetch(url)
 try {
-    save(download.wait())
+  save(download.wait())
 } catch e {
-    println("download failed:", e.message())
+  println("download failed:", e.message())
 }
 ```
 
@@ -1657,8 +1657,8 @@ Method | Description
 
 ```
 fn produce(numbers channel[int]) {
-    for i in 1..3 { numbers.send(i) }
-    numbers.close()
+  for i in 1..3 { numbers.send(i) }
+  numbers.close()
 }
 
 var numbers = channel[int]()
@@ -1672,13 +1672,13 @@ A `select` statement waits until one of several channel operations can proceed, 
 
 ```
 select {
-case msg := messages.receive():
+  case msg := messages.receive():
     println("received", msg)
-case results.send(value):
+  case results.send(value):
     println("sent")
-case stop.receive():
+  case stop.receive():
     println("stopped")
-default:
+  default:
     println("nothing ready")
 }
 ```
@@ -1725,7 +1725,7 @@ Command | Description
 --- | ---
 `loch run file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
 `loch check file.loch` | Checks a program without running it.
-`loch fmt file.loch…` | Rewrites source files in the canonical format.
+`loch fmt file.loch…` | Rewrites source files in the [canonical format](#formatting).
 `loch` | Starts an interactive session (REPL).
 
 `loch run` and `loch check` accept the option `--strict`, which enables [strict mode](#strict-mode).
@@ -1739,6 +1739,24 @@ The exit status of `loch run` is:
 - `0` if the program completes normally (or the status given to `os.exit`);
 - `1` if an exception is not caught, including those of [tasks](#errors-in-tasks) that were never waited for, or if a [deadlock](#deadlock) occurs; the error message and stack trace are written to standard error;
 - `2` if the checker reports errors.
+
+## Formatting
+
+White space at the beginning of a line has no meaning in Loch, so programs may be indented in any way. The canonical format, produced by `loch fmt` and used in this document, follows these rules:
+
+- each level of indentation is two spaces;
+- the content of every pair of braces is indented by one level, including the `case` and `default` clauses of `switch` and `select` statements; the statements of a clause, when they are on separate lines, are indented by one more level.
+
+```
+switch status {
+  case 200..299:
+    println("success")
+  default:
+    println("error")
+}
+```
+
+`loch fmt` has no options: there is only one canonical format. It never changes the content of string literals; in particular, the lines of a raw string literal are left as they are, because their white space is part of the value.
 
 ## Interactive session
 
@@ -1762,47 +1780,47 @@ The runtime is a single executable, written in Go. Each run goes through three p
 
 ```
 import (
-    "std/errors"
-    "std/json"
-    "std/os"
+  "std/errors"
+  "std/json"
+  "std/os"
 )
 
 type User struct {
-    name string
-    age int
-    email ?string
+  name string
+  age int
+  email ?string
 }
 
 fn (u User) greet() string {
-    return "hi, I'm ${u.name} (${u.email ?? "no email"})"
+  return "hi, I'm ${u.name} (${u.email ?? "no email"})"
 }
 
 // Untyped: items is dynamic.
 fn count_adults(items) int {
-    var n = 0
-    for item in items {
-        if item.age >= 18 { n++ }
-    }
-    return n
+  var n = 0
+  for item in items {
+    if item.age >= 18 { n++ }
+  }
+  return n
 }
 
 fn load_users(path string) []User {
-    var data = json.decode(os.read_file(path))   // any: arrays and objects
-    var users []User = []
-    for item in data {
-        users.push(User(item))                    // object -> struct, checked
-    }
-    return users
+  var data = json.decode(os.read_file(path))   // any: arrays and objects
+  var users []User = []
+  for item in data {
+    users.push(User(item))                     // object -> struct, checked
+  }
+  return users
 }
 
 var users []User = []
 try {
-    users = load_users("users.json")
+  users = load_users("users.json")
 } catch e errors.NotFound {
-    println("users.json not found")
+  println("users.json not found")
 } catch e {
-    println("invalid users.json:", e.message())
-    os.exit(1)
+  println("invalid users.json:", e.message())
+  os.exit(1)
 }
 
 for u in users { println(u.greet()) }
