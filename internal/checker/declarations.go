@@ -266,7 +266,11 @@ func (c *Checker) resolveInterface(n *ast.InterfaceType, s *scope) *types.Type {
 		}
 	}
 	for _, method := range n.Methods {
-		add(method.Pos(), method.Name, c.signature(method.Signature, nil, s))
+		signature := c.signature(method.Signature, nil, s)
+		if types.IsMetamethod(method.Name) && !c.metamethodShape(method.Pos(), method.Name, nil, signature) {
+			continue
+		}
+		add(method.Pos(), method.Name, signature)
 	}
 	return t
 }
@@ -434,7 +438,7 @@ func (c *Checker) signature(n ast.Signature, expected *types.Type, s *scope) *ty
 func (c *Checker) declareMethod(n *ast.MethodDecl, s *scope) {
 	receiver, s := c.receiver(n, s)
 	n.Static = receiver
-	t := c.functionType(n.Function, nil, s)
+	t := c.functionType(n.Function, metamethodType(n.Name, receiver), s)
 	body := c.functionScope(n.Function, t, s)
 	c.declareVariable(&ast.Ident{At: n.Receiver.At, Name: n.Receiver.Name}, receiver, body)
 	c.checkBody(n.Function, body)
@@ -451,6 +455,9 @@ func (c *Checker) declareMethod(n *ast.MethodDecl, s *scope) {
 	}
 	if _, exists := receiver.Methods[n.Name]; exists && !c.module.scope.redeclarable {
 		c.fail(n.Pos(), "the type %v already has a method %s", receiver, n.Name)
+		return
+	}
+	if types.IsMetamethod(n.Name) && !c.metamethod(n, receiver, t) {
 		return
 	}
 	for _, field := range receiver.Fields {

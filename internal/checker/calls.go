@@ -137,6 +137,9 @@ func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) resu
 // in error messages.
 func (c *Checker) callType(n *ast.Call, name string, t *types.Type, receiver *argument, s *scope) results {
 	t = c.present(n.Function, t, s)
+	if m := t.Metamethod("__call"); m != nil {
+		name, t = t.String()+".__call", m
+	}
 	if t.Kind != types.Function {
 		if t.Kind != types.Any {
 			c.fail(n.Pos(), "cannot call %v", t)
@@ -517,6 +520,9 @@ func member(t *types.Type, name string) *types.Type {
 			}
 		}
 		return common
+	}
+	if name == "length" && t.Metamethod("__length") != nil {
+		return types.IntType
 	}
 	if m := t.Member(name); m != nil {
 		return m.Type

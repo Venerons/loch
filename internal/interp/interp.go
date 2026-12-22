@@ -180,7 +180,11 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 	case *ast.Update:
 		target := in.place(n.Target, s)
 		current := target.get()
-		target.set(binaryOperation(n.Pos(), n.Operator, current, in.evaluate(n.Value, s)))
+		value := in.evaluate(n.Value, s)
+		if n.IsStep && !current.isNumber() { // no metamethod can be used
+			throwNotApplicable(n.Pos(), n.Operator, current, value)
+		}
+		target.set(in.binaryOperation(n.Pos(), n.Operator, current, value))
 	case *ast.Block:
 		return in.executeBlock(n, newScope(s))
 	case *ast.If:
@@ -249,7 +253,7 @@ func (in *Interpreter) executeExpression(n *ast.ExprStmt, s *scope) {
 	}
 	if s == in.session {
 		for _, value := range values {
-			fmt.Fprintln(in.output, toLiteral(value))
+			fmt.Fprintln(in.output, in.toLiteral(n.Pos(), value))
 		}
 	}
 }
@@ -372,14 +376,14 @@ func (in *Interpreter) place(target ast.Expr, s *scope) place {
 		object := in.evaluate(n.Object, s)
 		return place{
 			get: func() Value { return in.member(n.Pos(), object, n.Name) },
-			set: func(v Value) { setMember(n.Pos(), object, n.Name, v) },
+			set: func(v Value) { in.setMember(n.Pos(), object, n.Name, v) },
 		}
 	case *ast.Index:
 		object := in.evaluate(n.Object, s)
 		key := in.evaluate(n.Key, s)
 		return place{
-			get: func() Value { return getIndex(n.Pos(), object, key) },
-			set: func(v Value) { setIndex(n.Pos(), object, key, v) },
+			get: func() Value { return in.getIndex(n.Pos(), object, key) },
+			set: func(v Value) { in.setIndex(n.Pos(), object, key, v) },
 		}
 	default:
 		name := target.(*ast.Ident) // the parser accepts nothing else
@@ -501,7 +505,7 @@ func (in *Interpreter) matches(n *ast.Switch, clause *ast.Case, value Value, s *
 		} else if n.Value == nil {
 			matched = in.condition(item, s)
 		} else {
-			matched = equal(item.Pos(), value, in.evaluate(item, s))
+			matched = in.equal(item.Pos(), value, in.evaluate(item, s))
 		}
 		if matched {
 			return true
@@ -580,6 +584,9 @@ func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 	}
 
 	value := in.evaluate(n.Value, s)
+	if iterator, ok := in.callMetamethod(n.Value.Pos(), value, "__iter"); ok {
+		value = iterator
+	}
 	switch value.kind() {
 	case types.Array:
 		// The length is read at each iteration, because the body may change it.

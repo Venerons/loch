@@ -1109,7 +1109,7 @@ Metamethod | Signature | Used by
 `__iter` | `() iter[…]` | `for … in a`
 `__tostring` | `() string` | `tostring(a)`, `print(a)`, `"${a}"`
 
-`T` is the type that declares the metamethod; the other types can be chosen freely.
+`T` is the type that declares the metamethod; the other types can be chosen freely. The types that the table fixes can be omitted: in `fn (a Vec2) __eq(b) { … }`, `b` is a `Vec2` and the result is a `bool`. The arguments are converted as in any [call](#calls), so that `v * 2` is possible if `__mul` has a parameter of type `float`. Operands cannot be `nil`.
 
 ```
 type Vec2 struct { x, y float }
@@ -1120,7 +1120,7 @@ fn (a Vec2) __tostring() string { return "(${a.x}, ${a.y})" }
 println(Vec2{x: 1, y: 2} + Vec2{x: 3, y: 4})     // (4, 6)
 ```
 
-For a binary operator, the metamethod of the left operand is used; for `+` and `*`, if only the right operand defines it, it is used with the operands swapped.
+For a binary operator, the metamethod of the left operand is used; for `+` and `*`, if only the right operand defines it, it is used with the operands swapped: with `fn (a Vec2) __mul(k float) Vec2`, both `v * 2` and `2 * v` are possible. This requires a left operand whose static type tells exactly which values it has, or `any`: not an interface, a union or a type parameter, whose values could have a metamethod of their own. The statements `++` and `--` can only be applied to numbers.
 
 `__compare` returns a negative number if the receiver comes before the other value, zero if they are equal, and a positive number if it comes after. It defines all the comparisons, so that they always agree with each other. `__eq` is for the types whose values can be equal, but have no order: a type can declare only one of the two.
 
@@ -1137,7 +1137,7 @@ Version{major: 1, minor: 2} < Version{major: 1, minor: 10}      // true
 
 The values of a type that declares `__eq` or `__compare` cannot be the keys of a map: keys are compared by identity, and two equal values would be different keys.
 
-A metamethod cannot change the meaning of an operation that the type already has: with `type Meters float`, declaring `__add` is a check-time error. The exceptions are `__tostring`, which can be declared for every type, and the equality of structs, arrays and maps, which without metamethods are compared by identity.
+A metamethod cannot change the meaning of an operation that the type already has: with `type Meters float`, declaring `__add` is a check-time error. The exceptions are `__tostring`, which can be declared for every type, and the equality of structs, arrays and maps, which without metamethods are compared by identity. Likewise, a type with `__length` cannot have a field or method `length`.
 
 A type only uses the metamethods that it declares, and not those of the types [embedded](#struct-types) in it: otherwise, for example, a struct would be printed as if it were one of its parts. They can still be called by name, like any promoted method.
 
@@ -1352,7 +1352,7 @@ Only functions that can be named without a module prefix are considered: to use 
 
 - for arrays and strings, the element or byte at integer index `x`; an index outside `0 <= x < a.length` throws an `IndexError`;
 - for maps and objects, the value for key `x`, of type `?V`, or `nil` if there is none;
-- for a type with an `__index` metamethod, the result of calling it.
+- for a type with an `__index` [metamethod](#metamethods), the result of calling it.
 
 `a[lo:hi]`, for arrays and strings, is a new array or string containing the elements from index `lo` to `hi - 1`. `lo` defaults to `0` and `hi` to `a.length`. Indices outside `0 <= lo <= hi <= a.length` throw an `IndexError`.
 

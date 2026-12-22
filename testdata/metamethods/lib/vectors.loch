@@ -1,0 +1,11 @@
+// A type with metamethods, used by other modules.
+export type Vec2 struct { x, y float }
+
+fn (a Vec2) __add(b Vec2) Vec2 { return Vec2{x: a.x + b.x, y: a.y + b.y} }
+fn (a Vec2) __sub(b Vec2) Vec2 { return a + -b }
+fn (a Vec2) __mul(k float) Vec2 { return Vec2{x: a.x * k, y: a.y * k} }
+fn (a Vec2) __div(k float) Vec2 { return a * (1 / k) }
+fn (a Vec2) __mod(k int) string { return "mod ${k}" }
+fn (a Vec2) __neg() Vec2 { return a * -1 }
+fn (a Vec2) __eq(b) { return a.x == b.x && a.y == b.y }
+fn (a Vec2) __tostring() { return "(${a.x}, ${a.y})" }

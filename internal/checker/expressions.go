@@ -60,6 +60,9 @@ func whyNotImplemented(t, interfaceType *types.Type) string {
 	name := types.MissingMethod(t, interfaceType)
 	required := interfaceType.Methods[name]
 	if member := t.Member(name); member != nil && !member.IsField {
+		if types.Identical(member.Type, required) {
+			return fmt.Sprintf("its metamethod %s is the one of an embedded field, and is not used for %v", name, t)
+		}
 		return fmt.Sprintf("its method %s is %v, not %v", name, member.Type, required)
 	}
 	return fmt.Sprintf("%v has no method %s", t, name)
@@ -497,7 +500,7 @@ func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
 
 func (c *Checker) index(n *ast.Index, s *scope) *types.Type {
 	object := c.present(n.Object, c.expression(n.Object, s), s)
-	c.key(n, object, s)
+	c.key(n, object, "__index", s)
 	switch object.Kind {
 	case types.String:
 		return types.ByteType
@@ -506,11 +509,15 @@ func (c *Checker) index(n *ast.Index, s *scope) *types.Type {
 	case types.Map:
 		return types.OptionalOf(object.Element)
 	}
+	if m := object.Metamethod("__index"); m != nil {
+		return m.Results[0]
+	}
 	return types.AnyType
 }
 
-// key checks the key of x[key], given the type of x.
-func (c *Checker) key(n *ast.Index, object *types.Type, s *scope) {
+// key checks the key of x[key], given the type of x and the metamethod used if it
+// is not one of the types that can always be indexed.
+func (c *Checker) key(n *ast.Index, object *types.Type, metamethod string, s *scope) {
 	if len(n.Others) > 0 {
 		c.fail(n.Pos(), "only one value is expected between the brackets")
 	}
@@ -520,7 +527,15 @@ func (c *Checker) key(n *ast.Index, object *types.Type, s *scope) {
 	case types.Map:
 		c.expect(n.Key, object.Key, s)
 	default:
-		if object.Kind != types.Any {
+		if m := object.Metamethod(metamethod); m != nil {
+			c.expect(n.Key, m.Parameters[0], s)
+			return
+		}
+		switch {
+		case object.Kind == types.Any:
+		case metamethod == "__setindex" && object.Metamethod("__index") != nil:
+			c.fail(n.Pos(), "cannot assign to an element of %v: it has no metamethod __setindex", object)
+		default:
 			c.fail(n.Pos(), "cannot index %v", object)
 		}
 		c.expression(n.Key, s)

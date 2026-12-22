@@ -203,12 +203,15 @@ func (c *Checker) target(expr ast.Expr, s *scope) *types.Type {
 		return c.memberTarget(n, s)
 	case *ast.Index:
 		object := c.present(n.Object, c.expression(n.Object, s), s)
-		c.key(n, object, s)
+		c.key(n, object, "__setindex", s)
 		switch object.Kind {
 		case types.Array, types.Map:
 			return object.Element
 		case types.String:
 			c.fail(n.Pos(), "strings cannot be modified")
+		}
+		if m := object.Metamethod("__setindex"); m != nil {
+			return m.Parameters[1]
 		}
 		return types.AnyType
 	default:
@@ -267,6 +270,8 @@ func (c *Checker) fieldOf(n *ast.Selector, object *types.Type) *types.Type {
 	member := object.Member(n.Name)
 	switch {
 	case object.Kind == types.Any:
+	case n.Name == "length" && object.Metamethod("__length") != nil:
+		c.fail(n.Pos(), "cannot assign to length: its value is computed by the metamethod __length of %v", object)
 	case member != nil && member.IsField:
 		return member.Type
 	case object.Kind == types.Nil:
@@ -303,7 +308,11 @@ func (c *Checker) update(n *ast.Update, s *scope) {
 	if literal := literalType(n.Value, current); literal != nil {
 		value = literal
 	} else {
-		value = c.present(n.Value, c.expression(n.Value, s), s)
+		value = c.rightOperand(n.Operator, current, n.Value, s)
+	}
+	if n.IsStep && current.Kind != types.Any && !current.IsNumeric() {
+		c.fail(n.Pos(), "++ and -- can only be applied to numbers, not to %v", current)
+		return
 	}
 	result := c.operation(n.Pos(), n.Operator, current, value)
 	if target != nil && !types.Assignable(result, target) {
@@ -558,7 +567,11 @@ func (c *Checker) forIn(n *ast.ForIn, s *scope) {
 		c.rangeExpression(r, s)
 		single = types.IntType
 	} else {
-		switch t := c.present(n.Value, c.expression(n.Value, s), s); t.Kind {
+		t := c.present(n.Value, c.expression(n.Value, s), s)
+		if m := t.Metamethod("__iter"); m != nil {
+			t = m.Results[0]
+		}
+		switch t.Kind {
 		case types.Any:
 		case types.Array:
 			single, first, second = t.Element, types.IntType, t.Element

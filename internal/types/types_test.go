@@ -220,3 +220,39 @@ func TestMember(t *testing.T) {
 		t.Errorf("missing member: got %v", m)
 	}
 }
+
+func TestMetamethods(t *testing.T) {
+	version := &Type{Kind: Struct, Name: "Version"}
+	version.Methods = map[string]*Type{"__compare": FunctionOf([]*Type{version}, IntType)}
+	set := &Type{Kind: Struct, Name: "Set"}
+	set.Methods = map[string]*Type{"__eq": FunctionOf([]*Type{set}, BoolType)}
+	release := &Type{Kind: Struct, Name: "Release", Fields: []Field{{Name: "Version", Type: version, Embedded: true}}}
+	comparable := &Type{Kind: Interface, Name: "Comparable", Methods: map[string]*Type{
+		"__compare": FunctionOf([]*Type{version}, IntType),
+	}}
+
+	tests := []struct {
+		typ                 *Type
+		isOrdered, canBeKey bool
+		implements          bool // the interface Comparable
+	}{
+		{version, true, false, true},
+		{set, false, false, false},
+		{point, false, true, false},
+		{release, false, true, false}, // the metamethod of Version is not used
+	}
+	for _, test := range tests {
+		if got := test.typ.IsOrdered(); got != test.isOrdered {
+			t.Errorf("%v is ordered: got %v", test.typ, got)
+		}
+		if got := test.typ.CanBeKey(); got != test.canBeKey {
+			t.Errorf("%v can be a key: got %v", test.typ, got)
+		}
+		if got := Assignable(test.typ, comparable); got != test.implements {
+			t.Errorf("%v implements Comparable: got %v", test.typ, got)
+		}
+	}
+	if release.Member("__compare") == nil {
+		t.Error("the metamethod of Version cannot be called on a Release")
+	}
+}

@@ -102,11 +102,13 @@ func (t *Type) Member(name string) *Member {
 // MissingMethod returns the name of the first method, in alphabetical order,
 // that a type should have to implement an interface but does not have, or has
 // with other parameters or results. It is empty if the type implements the
-// interface.
+// interface. The metamethods of embedded types do not count, since the operations
+// do not use them.
 func MissingMethod(t, interfaceType *Type) string {
 	for _, name := range slices.Sorted(maps.Keys(interfaceType.Methods)) {
 		member := t.Member(name)
-		if member == nil || member.IsField || !Identical(member.Type, interfaceType.Methods[name]) {
+		if member == nil || member.IsField || !Identical(member.Type, interfaceType.Methods[name]) ||
+			IsMetamethod(name) && len(member.Path) > 0 {
 			return name
 		}
 	}

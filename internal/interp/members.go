@@ -32,12 +32,13 @@ func (in *Interpreter) findMember(pos token.Position, x Value, name string) (val
 			return x.asStruct().fields[index], true
 		}
 	}
-	declared := x.typ
-	if declared.Instance != nil {
-		declared = declared.Instance.Generic.Type // the methods are in common
+	if method, ok := in.method(x, name); ok {
+		return method, true
 	}
-	if method, ok := in.methods[declared][name]; ok {
-		return bind(method, x), true
+	if name == "length" {
+		if length, ok := in.callMetamethod(pos, x, "__length"); ok {
+			return length, true
+		}
 	}
 	switch x.kind() {
 	case types.Struct:
@@ -49,7 +50,7 @@ func (in *Interpreter) findMember(pos token.Position, x Value, name string) (val
 	case types.Array:
 		return arrayMember(x, name)
 	case types.Map:
-		value, found = mapMember(x, name)
+		value, found = in.mapMember(x, name)
 		if !found && x.typ.IsObject() {
 			value, found = x.asMap().get(stringValue(name))
 		}
@@ -74,16 +75,18 @@ func (in *Interpreter) findMember(pos token.Position, x Value, name string) (val
 }
 
 // setMember executes x.name = value.
-func setMember(pos token.Position, x Value, name string, value Value) {
+func (in *Interpreter) setMember(pos token.Position, x Value, name string, value Value) {
 	switch {
 	case x.isNil():
 		throw(pos, types.NilError, "cannot assign to %s: the value is nil", name)
+	case name == "length" && x.typ.Metamethod("__length") != nil:
+		throw(pos, types.TypeError, "cannot assign to length: its value is computed by a metamethod")
 	case x.kind() == types.Struct:
 		setField(pos, x, name, value)
 	case x.typ.BuiltinMember(name) != nil:
 		throw(pos, types.TypeError, "cannot assign to the built-in member %s", name)
 	case x.typ.IsObject():
-		setIndex(pos, x, stringValue(name), value)
+		in.setIndex(pos, x, stringValue(name), value)
 	default:
 		throw(pos, types.TypeError, "%s has no member %s", x.typeName(), name)
 	}
@@ -144,7 +147,7 @@ func arrayMember(x Value, name string) (value Value, found bool) {
 	return nilValue, false
 }
 
-func mapMember(x Value, name string) (value Value, found bool) {
+func (in *Interpreter) mapMember(x Value, name string) (value Value, found bool) {
 	m := x.asMap()
 	switch name {
 	case "length":
@@ -156,7 +159,7 @@ func mapMember(x Value, name string) (value Value, found bool) {
 		})
 	case "set":
 		return builtinMethod(x, name, func(pos token.Position, arguments []Value) []Value {
-			setIndex(pos, x, arguments[0], arguments[1])
+			in.setIndex(pos, x, arguments[0], arguments[1])
 			return nil
 		})
 	case "has":
@@ -217,6 +220,10 @@ func checkKey(pos token.Position, key Value) Value {
 	switch key.kind() {
 	case types.Nil, types.Array, types.Map, types.Function, types.Task, types.Channel, types.Iterator, types.Mutex:
 		throw(pos, types.TypeError, "%s cannot be the key of a map", key.typeName())
+	case types.Struct:
+		if name := key.typ.EqualityMetamethod(); name != "" {
+			throw(pos, types.TypeError, "%s cannot be the key of a map, because it declares %s", key.typeName(), name)
+		}
 	case types.Float:
 		if f := key.asFloat(); f != f { // only NaN is different from itself
 			throw(pos, types.ConversionError, "NaN cannot be the key of a map")
@@ -226,7 +233,7 @@ func checkKey(pos token.Position, key Value) Value {
 }
 
 // getIndex returns x[key].
-func getIndex(pos token.Position, x, key Value) Value {
+func (in *Interpreter) getIndex(pos token.Position, x, key Value) Value {
 	switch x.kind() {
 	case types.String:
 		s := x.asString()
@@ -241,12 +248,15 @@ func getIndex(pos token.Position, x, key Value) Value {
 	case types.Nil:
 		throw(pos, types.NilError, "cannot index nil")
 	}
+	if value, ok := in.callMetamethod(pos, x, "__index", key); ok {
+		return value
+	}
 	throw(pos, types.TypeError, "cannot index %s", x.typeName())
 	return nilValue
 }
 
 // setIndex executes x[key] = value.
-func setIndex(pos token.Position, x, key, value Value) {
+func (in *Interpreter) setIndex(pos token.Position, x, key, value Value) {
 	switch x.kind() {
 	case types.Array:
 		elements := x.asArray().elements
@@ -260,7 +270,9 @@ func setIndex(pos token.Position, x, key, value Value) {
 	case types.String:
 		throw(pos, types.TypeError, "strings cannot be modified")
 	default:
-		throw(pos, types.TypeError, "cannot index %s", x.typeName())
+		if _, ok := in.callMetamethod(pos, x, "__setindex", key, value); !ok {
+			throw(pos, types.TypeError, "cannot assign to an element of %s", x.typeName())
+		}
 	}
 }
 

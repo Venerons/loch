@@ -310,9 +310,6 @@ func (p *parser) methodDeclaration() ast.Stmt {
 
 	at := p.here()
 	name := p.expect(token.Ident).Text
-	if strings.HasPrefix(name, "__") {
-		p.notSupported(at.Position, "metamethods")
-	}
 	if p.at(token.LeftBracket) {
 		p.fail(p.current().Pos, "a method cannot have type parameters: use a function, which can also be called as x.%s(...)", name)
 	}
@@ -385,7 +382,7 @@ func (p *parser) simpleStatement() ast.Stmt {
 		p.checkTarget(left[0])
 		update := &ast.Update{At: at, Operator: operator, Target: left[0]}
 		if kind == token.Increment || kind == token.Decrement {
-			update.Value = &ast.IntLit{At: at, Value: 1}
+			update.Value, update.IsStep = &ast.IntLit{At: at, Value: 1}, true
 		} else {
 			update.Value = p.expression()
 		}

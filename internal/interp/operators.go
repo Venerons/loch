@@ -7,7 +7,7 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
-func unaryOperation(pos token.Position, operator token.Kind, x Value) Value {
+func (in *Interpreter) unaryOperation(pos token.Position, operator token.Kind, x Value) Value {
 	switch {
 	case operator == token.Not && x.kind() == types.Bool:
 		return boolValue(!x.asBool())
@@ -22,6 +22,11 @@ func unaryOperation(pos token.Position, operator token.Kind, x Value) Value {
 	}
 	if x.isNil() {
 		throw(pos, types.NilError, "cannot apply %v to nil", operator)
+	}
+	if operator == token.Minus {
+		if result, ok := in.callMetamethod(pos, x, "__neg"); ok {
+			return result
+		}
 	}
 	throw(pos, types.TypeError, "cannot apply %v to %s", operator, x.typeName())
 	return nilValue
@@ -38,29 +43,45 @@ func commonType(x, y Value) *types.Type {
 
 // binaryOperation computes "x operator y", for all the operators that always
 // evaluate both operands.
-func binaryOperation(pos token.Position, operator token.Kind, x, y Value) Value {
+func (in *Interpreter) binaryOperation(pos token.Position, operator token.Kind, x, y Value) Value {
 	switch operator {
 	case token.Equal:
-		return boolValue(equal(pos, x, y))
+		return boolValue(in.equal(pos, x, y))
 	case token.NotEqual:
-		return boolValue(!equal(pos, x, y))
+		return boolValue(!in.equal(pos, x, y))
 	case token.Less, token.LessEqual, token.Greater, token.GreaterEqual:
-		return boolValue(ordered(pos, operator, x, y))
+		return boolValue(in.ordered(pos, operator, x, y))
 	}
 
+	if result, ok := arithmetic(pos, operator, x, y); ok {
+		return result
+	}
+	if result, ok := in.operatorMetamethod(pos, operator, x, y); ok {
+		return result
+	}
+	throwNotApplicable(pos, operator, x, y)
+	return nilValue
+}
+
+// arithmetic computes "x operator y" for numbers and strings. It returns false if
+// the operator cannot be applied to them, or if they are something else.
+func arithmetic(pos token.Position, operator token.Kind, x, y Value) (result Value, ok bool) {
 	if t := commonType(x, y); t != nil {
 		switch {
 		case t.Kind == types.String && operator == token.Plus:
-			return Value{typ: t, ref: x.asString() + y.asString()}
+			return Value{typ: t, ref: x.asString() + y.asString()}, true
 		case t.Kind == types.Float:
 			if result, ok := floatOperation(operator, x.asFloat(), y.asFloat()); ok {
-				return Value{typ: t, bits: math.Float64bits(result)}
+				return Value{typ: t, bits: math.Float64bits(result)}, true
 			}
 		case t.Kind != types.String:
-			return numberValue(t, integerOperation(pos, operator, x.asInt(), y.asInt()))
+			return numberValue(t, integerOperation(pos, operator, x.asInt(), y.asInt())), true
 		}
 	}
+	return nilValue, false
+}
 
+func throwNotApplicable(pos token.Position, operator token.Kind, x, y Value) {
 	errorType := types.TypeError
 	if x.isNil() || y.isNil() {
 		errorType = types.NilError
@@ -69,7 +90,6 @@ func binaryOperation(pos token.Position, operator token.Kind, x, y Value) Value 
 		throw(pos, errorType, "cannot add %s and %s", x.typeName(), y.typeName())
 	}
 	throw(pos, errorType, "cannot apply %v to %s and %s", operator, x.typeName(), y.typeName())
-	return nilValue
 }
 
 // integerOperation computes an operation between integers. In Go, as in Loch,
@@ -124,7 +144,10 @@ func floatOperation(operator token.Kind, x, y float64) (result float64, ok bool)
 }
 
 // equal implements the == operator (SPEC.md, "Comparison").
-func equal(pos token.Position, x, y Value) bool {
+func (in *Interpreter) equal(pos token.Position, x, y Value) bool {
+	if result, ok := in.equalityMetamethod(pos, x, y); ok {
+		return result
+	}
 	if x.kind() == types.Function && y.kind() == types.Function {
 		throw(pos, types.TypeError, "functions cannot be compared")
 	}
@@ -148,7 +171,7 @@ func equal(pos token.Position, x, y Value) bool {
 }
 
 // ordered implements the operators <, <=, > and >=.
-func ordered(pos token.Position, operator token.Kind, x, y Value) bool {
+func (in *Interpreter) ordered(pos token.Position, operator token.Kind, x, y Value) bool {
 	if t := commonType(x, y); t != nil {
 		switch t.Kind {
 		case types.String:
@@ -160,6 +183,9 @@ func ordered(pos token.Position, operator token.Kind, x, y Value) bool {
 	}
 	if x.kind() == types.Enum && x.typ == y.typ {
 		return compare(operator, x.asInt(), y.asInt())
+	}
+	if result, ok := in.orderMetamethod(pos, operator, x, y); ok {
+		return result
 	}
 	throw(pos, types.TypeError, "cannot compare %s and %s with %v", x.typeName(), y.typeName(), operator)
 	return false

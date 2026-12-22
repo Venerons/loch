@@ -109,11 +109,6 @@ func (p *parser) fail(pos token.Position, format string, args ...any) {
 	})
 }
 
-// notSupported reports the use of a feature that belongs to a later stage.
-func (p *parser) notSupported(pos token.Position, feature string) {
-	p.fail(pos, "not implemented yet: %s", feature)
-}
-
 // current returns the token to be parsed next.
 func (p *parser) current() token.Token {
 	return p.tokens[p.index]

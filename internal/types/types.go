@@ -330,7 +330,7 @@ func (t *Type) IsNumeric() bool {
 // IsOrdered reports whether the values of the type can be compared with each
 // other with <.
 func (t *Type) IsOrdered() bool {
-	return t.IsNumeric() || t.Kind == String || t.Kind == Enum ||
+	return t.IsNumeric() || t.Kind == String || t.Kind == Enum || t.comparesItself("__compare") ||
 		t.Kind == Parameter && t.Constraint == Ordered || t.everyVariant((*Type).IsOrdered)
 }
 
@@ -342,6 +342,9 @@ func (t *Type) IsPredeclaredNumber() bool {
 
 // IsComparable reports whether the values of the type can be compared with ==.
 func (t *Type) IsComparable() bool {
+	if name := t.EqualityMetamethod(); name != "" && t.comparesItself(name) {
+		return true
+	}
 	if t.Kind == Optional {
 		return t.Element.IsComparable()
 	}
@@ -357,8 +360,11 @@ func (t *Type) IsComparable() bool {
 // CanBeKey reports whether the type can be the one of the keys of a map.
 func (t *Type) CanBeKey() bool {
 	switch t.Kind {
-	case Any, Bool, Int, Float, Byte, String, Enum, Struct, Error:
+	case Any, Bool, Int, Float, Byte, String, Enum, Error:
 		return true
+	case Struct:
+		// Keys are compared by identity, and equal values would be different.
+		return t.EqualityMetamethod() == ""
 	case Parameter:
 		// Not those of ordered types, which include the ones with __compare.
 		return t.Constraint == Hashable || t.Constraint == Number || t.everyVariant((*Type).CanBeKey)

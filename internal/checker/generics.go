@@ -401,6 +401,6 @@ func (i *inference) add(parameter, t *types.Type, inside bool) {
 func supports(operator token.Kind, parameter *types.Type) bool {
 	variants := parameter.Variants()
 	return variants != nil && !slices.ContainsFunc(variants, func(t *types.Type) bool {
-		return arithmetic(operator, t, t) != t
+		return operatorResult(operator, t, t) != t
 	})
 }

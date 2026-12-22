@@ -8,12 +8,15 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
 
 // formatter converts values to text.
 type formatter struct {
 	strings.Builder
+	in  *Interpreter
+	pos token.Position // where the text is required, for the metamethods
 	// open contains the arrays, maps and structs being written. If one of them is found
 	// again inside itself, it is written as "..." to avoid an infinite loop.
 	open map[any]bool
@@ -22,21 +25,25 @@ type formatter struct {
 // toString returns the representation of a value used by print and by string
 // interpolation. Strings are written as they are, but those inside arrays and
 // maps are in literal syntax, with quotes.
-func toString(v Value) string {
-	if v.kind() == types.String {
+func (in *Interpreter) toString(pos token.Position, v Value) string {
+	if v.kind() == types.String && in.metamethod(v, "__tostring") == nil {
 		return v.asString()
 	}
-	return toLiteral(v)
+	return in.toLiteral(pos, v)
 }
 
 // toLiteral is like toString, but also writes strings in literal syntax.
-func toLiteral(v Value) string {
-	f := &formatter{open: make(map[any]bool)}
+func (in *Interpreter) toLiteral(pos token.Position, v Value) string {
+	f := &formatter{in: in, pos: pos, open: make(map[any]bool)}
 	f.value(v)
 	return f.String()
 }
 
 func (f *formatter) value(v Value) {
+	if text, ok := f.in.callMetamethod(f.pos, v, "__tostring"); ok {
+		f.WriteString(text.asString())
+		return
+	}
 	switch v.kind() {
 	case types.Nil:
 		f.WriteString("nil")
@@ -118,7 +125,7 @@ func (f *formatter) nested(v Value, opening, closing string, content func()) {
 
 // key writes the key of a map entry, without quotes if it looks like a name.
 func (f *formatter) key(key Value) {
-	if key.kind() == types.String && isName(key.asString()) {
+	if key.kind() == types.String && isName(key.asString()) && f.in.metamethod(key, "__tostring") == nil {
 		f.WriteString(key.asString())
 	} else {
 		f.value(key)

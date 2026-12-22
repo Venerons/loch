@@ -26,6 +26,9 @@ func (c *Checker) unaryResult(n *ast.Unary, t *types.Type, s *scope) *types.Type
 	default:
 		valid = t.IsNumeric()
 	}
+	if m := t.Metamethod("__neg"); m != nil && n.Operator == token.Minus {
+		return m.Results[0]
+	}
 	if !valid && t.Kind != types.Any {
 		c.fail(n.Pos(), "cannot apply %v to %v", n.Operator, t)
 		return types.AnyType
@@ -41,8 +44,11 @@ func (c *Checker) binary(n *ast.Binary, s *scope) *types.Type {
 		n.Static = c.coalesce(n, left, s)
 		return n.Static
 	}
-	right := c.expression(n.Right, s)
-	left, right = c.present(n.Left, left, s), c.present(n.Right, right, s)
+	left = c.present(n.Left, left, s)
+	right := c.rightOperand(n.Operator, left, n.Right, s)
+	if m := swappedMetamethod(n.Operator, left, right); m != nil && dependsOnContext(n.Left) {
+		left = c.expressionFor(n.Left, m.Parameters[0], s)
+	}
 	left, right = c.adapt(n.Left, left, right), c.adapt(n.Right, right, left)
 	switch n.Operator {
 	case token.Less, token.LessEqual, token.Greater, token.GreaterEqual:
@@ -99,13 +105,17 @@ func (c *Checker) operation(pos token.Position, operator token.Kind, x, y *types
 	if x.Kind != types.Nil && y.Kind != types.Nil && (x.Kind == types.Any || y.Kind == types.Any) {
 		return types.AnyType
 	}
-	if t := arithmetic(operator, x, y); t != nil {
+	if t := operatorResult(operator, x, y); t != nil {
 		return t
 	}
+	reason := because(x, y)
+	if name := types.OperatorMetamethod(operator); x.Metamethod(name) != nil {
+		reason = fmt.Sprintf(": the metamethod %s of %v requires %v", name, x, x.Metamethod(name).Parameters[0])
+	}
 	if operator == token.Plus {
-		c.fail(pos, "cannot add %v and %v%s", x, y, because(x, y))
+		c.fail(pos, "cannot add %v and %v%s", x, y, reason)
 	} else {
-		c.fail(pos, "cannot apply %v to %v and %v%s", operator, x, y, because(x, y))
+		c.fail(pos, "cannot apply %v to %v and %v%s", operator, x, y, reason)
 	}
 	return types.AnyType
 }
@@ -120,8 +130,50 @@ func because(x, y *types.Type) string {
 	return fmt.Sprintf(": the constraint of %v is %v", x, x.Constraint)
 }
 
-// arithmetic returns the type of the result of an operator, or nil if it cannot be
-// applied to operands of the given types.
+// operatorResult returns the type of the result of an arithmetic operator, or nil
+// if it cannot be applied to operands of the given types.
+func operatorResult(operator token.Kind, x, y *types.Type) *types.Type {
+	if t := arithmetic(operator, x, y); t != nil {
+		return t
+	}
+	if m := x.Metamethod(types.OperatorMetamethod(operator)); m != nil {
+		if y.Kind != types.Nil && types.Assignable(y, m.Parameters[0]) {
+			return m.Results[0]
+		}
+		return nil
+	}
+	if m := swappedMetamethod(operator, x, y); m != nil && x.Kind != types.Nil && types.Assignable(x, m.Parameters[0]) {
+		return m.Results[0]
+	}
+	return nil
+}
+
+// swappedMetamethod returns the metamethod of the right operand, if it can be
+// used by "x operator y" with the operands swapped: this is what allows 2 * v.
+//
+// This is not possible if the type of the left operand does not tell exactly
+// which values it has: one of them could have the metamethod, which would then
+// be preferred.
+func swappedMetamethod(operator token.Kind, x, y *types.Type) *types.Type {
+	name := types.OperatorMetamethod(operator)
+	if operator != token.Plus && operator != token.Star || x.Metamethod(name) != nil || hasDynamicType(x) {
+		return nil
+	}
+	return y.Metamethod(name)
+}
+
+// rightOperand returns the type of the right operand of a binary operator. If the
+// operator uses a metamethod of the left operand, a literal takes the type of its
+// parameter.
+func (c *Checker) rightOperand(operator token.Kind, left *types.Type, expr ast.Expr, s *scope) *types.Type {
+	var wanted *types.Type
+	if m := left.Metamethod(types.OperatorMetamethod(operator)); m != nil {
+		wanted = m.Parameters[0]
+	}
+	return c.present(expr, c.expressionFor(expr, wanted, s), s)
+}
+
+// arithmetic is like operatorResult, without considering metamethods.
 func arithmetic(operator token.Kind, x, y *types.Type) *types.Type {
 	if x.Kind == types.Parameter && x == y {
 		if supports(operator, x) {
@@ -166,9 +218,10 @@ func (c *Checker) comparison(pos token.Position, x, y *types.Type) {
 	}
 	x, y = base(x), base(y)
 	switch {
+	case comparable(x, y):
 	case x.Kind == types.Function || y.Kind == types.Function:
 		c.fail(pos, "functions cannot be compared")
-	case !comparable(x, y):
+	default:
 		c.fail(pos, "cannot compare %v and %v%s", x, y, because(x, y))
 	}
 }
@@ -176,6 +229,8 @@ func (c *Checker) comparison(pos token.Position, x, y *types.Type) {
 // comparable reports whether a value of type x can be equal to one of type y.
 func comparable(x, y *types.Type) bool {
 	switch {
+	case x == y && x.EqualityMetamethod() != "":
+		return x.IsComparable()
 	case x.Kind == types.Union:
 		// One member is enough. It is compared with y, which can also be a
 		// union: then, the arguments are exchanged by the next case.
@@ -204,6 +259,7 @@ func (c *Checker) ordered(pos token.Position, operator token.Kind, x, y *types.T
 	case x.Kind != types.Nil && y.Kind != types.Nil && (x.Kind == types.Any || y.Kind == types.Any):
 	case types.Common(x, y) != nil:
 	case x == y && x.IsOrdered():
+	case x.Metamethod("__compare") != nil && y.Kind != types.Nil && types.Assignable(y, x.Metamethod("__compare").Parameters[0]):
 	default:
 		c.fail(pos, "cannot compare %v and %v with %v%s", x, y, operator, because(x, y))
 		return false

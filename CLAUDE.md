@@ -52,7 +52,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1 to 5 completed; stage 6 in progress (union types, generics and iterator functions done, metamethods are next). Update this line as stages are completed.
+**Current status:** stages 1 to 5 completed; stage 6 in progress (union types, generics, iterator functions and metamethods done, `loch fmt` is next). Update this line as stages are completed.
 
 ## Key design decisions
 

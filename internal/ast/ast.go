@@ -365,6 +365,7 @@ type (
 		Operator token.Kind // the binary operator, such as token.Plus for +=
 		Target   Expr
 		Value    Expr
+		IsStep   bool // it is x++ or x--
 	}
 
 	Block struct {

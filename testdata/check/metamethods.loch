@@ -1,0 +1,120 @@
+// Mistakes about metamethods.
+
+type Vec struct { x float }
+fn (a Vec) __add(b Vec) Vec { return a }
+fn (a Vec) __mul(k float) Vec { return a }
+fn (a Vec) __eq(b Vec) bool { return a.x == b.x }
+type Plain struct { v int }
+
+// Declarations.
+type A struct { length int }
+fn (a A) __foo() { }                                               // expect check error: there is no metamethod __foo: the names that begin with __ are reserved
+fn (a A) __add() A { return a }                                    // expect check error: the metamethod __add must be declared as __add(other U) R
+fn (a A) __sub(b A) { }                                            // expect check error: the metamethod __sub must be declared as __sub(other U) R
+fn (a A) __mul(b ...A) A { return a }                              // expect check error: the metamethod __mul must be declared as __mul(other U) R
+fn (a A) __neg(b A) A { return a }                                 // expect check error: the metamethod __neg must be declared as __neg() R
+fn (a A) __eq(b int) bool { return true }                          // expect check error: the metamethod __eq must be declared as __eq(other A) bool
+fn (a A) __compare(b A) bool { return true }                       // expect check error: the metamethod __compare must be declared as __compare(other A) int
+fn (a A) __index() int { return 1 }                                // expect check error: the metamethod __index must be declared as __index(key K) V
+fn (a A) __setindex(i int, v int) int { return 1 }                 // expect check error: the metamethod __setindex must be declared as __setindex(key K, value V)
+fn (a A) __length() int { return 1 }                               // expect check error: the type A already has a member length
+fn (a A) __iter() int { return 1 }                                 // expect check error: the metamethod __iter must be declared as __iter() iter[...]
+fn (a A) __tostring() int { return 1 }                             // expect check error: the metamethod __tostring must be declared as __tostring() string
+fn (a A) __iter(n int) iter[int] { yield n }                       // expect check error: the metamethod __iter must be declared as __iter() iter[...]
+fn (a A) __div(b A) A { }                                          // expect check error: missing return: the function can end without returning a value
+type B struct { n int }
+fn (a B) __eq(b B) bool { return true }
+fn (a B) __compare(b B) int { return 0 }                           // expect check error: the type B already has the metamethod __eq, which defines == too
+fn (a B) __eq(b B) bool { return true }                            // expect check error: the type B already has a method __eq
+type C struct { n int }
+fn (a C) __compare(b) { return "a" }                               // expect check error: cannot use "a" (string) as int
+type Meters float
+fn (a Meters) __add(b Meters) Meters { return a }                  // expect check error: __add cannot be declared for Meters: a metamethod cannot redefine the operator +
+fn (a Meters) __neg() Meters { return a }                          // expect check error: __neg cannot be declared for Meters: a metamethod cannot redefine the operator -
+fn (a Meters) __eq(b Meters) bool { return true }                  // expect check error: __eq cannot be declared for Meters: a metamethod cannot redefine the operator ==
+fn (a Meters) __compare(b Meters) int { return 0 }                 // expect check error: __compare cannot be declared for Meters: a metamethod cannot redefine the operator ==
+type Name string
+fn (a Name) __add(b Name) Name { return a }                        // expect check error: __add cannot be declared for Name: a metamethod cannot redefine the operator +
+fn (a Name) __length() int { return 1 }                            // expect check error: __length cannot be declared for Name: a metamethod cannot redefine the member length
+fn (a Name) __iter() iter[int] { yield 1 }                         // expect check error: __iter cannot be declared for Name: a metamethod cannot redefine the iteration
+fn (a Name) __index(i int) int { return 1 }                        // expect check error: __index cannot be declared for Name: a metamethod cannot redefine the access to the elements
+type List []int
+fn (a List) __index(i int) int { return 1 }                        // expect check error: __index cannot be declared for List: a metamethod cannot redefine the access to the elements
+fn (a List) __setindex(i int, v int) { }                           // expect check error: __setindex cannot be declared for List: a metamethod cannot redefine the access to the elements
+fn (a List) __iter() iter[int] { yield 1 }                         // expect check error: __iter cannot be declared for List: a metamethod cannot redefine the iteration
+type Handler fn(int)
+fn (h Handler) __call() { }                                        // expect check error: __call cannot be declared for Handler: a metamethod cannot redefine the call
+type I interface { __foo() }                                       // expect check error: there is no metamethod __foo: the names that begin with __ are reserved
+type J interface { __add(a int, b int) int }                       // expect check error: the metamethod __add must be declared as __add(other U) R
+type K interface { __compare(other string) bool }                  // expect check error: the metamethod __compare must be declared as __compare(other string) int
+
+// Operators.
+var v = Vec{x: 1}
+var plain = Plain{v: 1}
+println(v + 1)                                                     // expect check error: cannot add Vec and int: the metamethod __add of Vec requires Vec
+println(v - v)                                                     // expect check error: cannot apply - to Vec and Vec
+println(v * "a")                                                   // expect check error: cannot apply * to Vec and string: the metamethod __mul of Vec requires float
+println("a" * v)                                                   // expect check error: cannot apply * to string and Vec
+println(v + nil)                                                   // expect check error: cannot add Vec and nil: the metamethod __add of Vec requires Vec
+println(v < v)                                                     // expect check error: cannot compare Vec and Vec with <
+println(plain == v)                                                // expect check error: cannot compare Plain and Vec
+println(plain + plain)                                             // expect check error: cannot add Plain and Plain
+println(-v)                                                        // expect check error: cannot apply - to Vec
+println(+v)                                                        // expect check error: cannot apply + to Vec
+v++                                                                // expect check error: ++ and -- can only be applied to numbers, not to Vec
+v += 1                                                             // expect check error: cannot add Vec and int: the metamethod __add of Vec requires Vec
+v -= v                                                             // expect check error: cannot apply - to Vec and Vec
+v *= 2
+println(v & v)                                                     // expect check error: cannot apply & to Vec and Vec
+var o ?Vec = nil
+fn use(o ?Vec) {
+  println(o + v)                                                   // expect check error: o may be nil: compare it with nil first, or use ??
+  println(v + o)                                                   // expect check error: o may be nil: compare it with nil first, or use ??
+}
+var i int = 3
+i *= v                                                             // expect check error: cannot use Vec as int
+fn dynamic_left[T any](x T, w Vec) { println(x * w) }              // expect check error: cannot apply * to T and Vec
+var u int | Vec = 1
+println(u * v)                                                     // expect check error: cannot apply * to int | Vec and Vec
+var m map[Vec]int = {}                                             // expect check error: Vec cannot be the type of the keys of a map
+fn hash[T hashable](x T) { }
+hash(v)                                                            // expect check error: Vec does not satisfy hashable, the constraint of T
+fn order[T ordered](x T) { }
+order(v)                                                           // expect check error: Vec does not satisfy ordered, the constraint of T
+order(Plain{v: 1})                                                 // expect check error: Plain does not satisfy ordered, the constraint of T
+
+// Access.
+println(v[1])                                                      // expect check error: cannot index Vec
+println(v.length)                                                  // expect check error: Vec has no member length
+println(v(1))                                                      // expect check error: cannot call Vec
+v[1] = 2                                                           // expect check error: cannot index Vec
+for x in v { }                                                     // expect check error: cannot iterate over Vec
+type ReadOnly struct { n int }
+fn (r ReadOnly) __index(k string) int { return 1 }
+fn (r ReadOnly) __length() int { return 1 }
+fn (r ReadOnly) __call(k string) int { return 1 }
+fn (r ReadOnly) __iter() iter[int, string] { yield 1, "a" }
+var r = ReadOnly{n: 1}
+r["a"] = 1                                                         // expect check error: cannot assign to an element of ReadOnly: it has no metamethod __setindex
+println(r[1])                                                      // expect check error: cannot use 1 (int) as string
+r.length = 2                                                       // expect check error: cannot assign to length: its value is computed by the metamethod __length of ReadOnly
+r(1)                                                               // expect check error: cannot use 1 (int) as string
+r()                                                                // expect check error: ReadOnly.__call expects 1 arguments, not 0
+for x in r { }                                                     // expect check error: the iterator gives two values for each iteration: use _ to ignore one of them
+for x, y in r { var z int = y }                                    // expect check error: cannot use y (string) as int
+println(r[1:2])                                                    // expect check error: cannot slice ReadOnly
+
+// Interfaces.
+type Addable[T any] interface { __add(other T) T }
+fn sum[T Addable[T]](a T, b T) T { return a + b }
+println(sum(1, 2))                                                 // expect check error: int does not satisfy Addable[int], the constraint of T: int has no method __add
+println(sum(plain, plain))                                         // expect check error: Plain does not satisfy Addable[Plain], the constraint of T: Plain has no method __add
+type Inherits struct { Vec }
+var w = Inherits{Vec: v}
+println(sum(w, w))                                                 // expect check error: Inherits does not satisfy Addable[Inherits], the constraint of T: its method __add is fn(Vec) Vec, not fn(Inherits) Inherits
+var addable Addable[Vec] = w                                       // expect check error: cannot use w (Inherits) as Addable[Vec]: its metamethod __add is the one of an embedded field, and is not used for Inherits
+println(w + v)                                                     // expect check error: cannot add Inherits and Vec
+fn sub[T Addable[T]](a T, b T) T { return a - b }                  // expect check error: cannot apply - to T and T: the constraint of T is Addable[T]
+fn mixed[T Addable[T]](a T) T { return a + 1 }                     // expect check error: cannot add T and int: the metamethod __add of T requires T
+fn less[T Addable[T]](a T) bool { return a < a }                   // expect check error: cannot compare T and T with <: the constraint of T is Addable[T]
+fn same[T Addable[T]](a T) bool { return a == a }                  // expect check error: cannot compare T and T: the constraint of T is Addable[T]

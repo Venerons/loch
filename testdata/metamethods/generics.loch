@@ -1,0 +1,113 @@
+// Metamethods, generic types and constraints.
+
+// A generic type with metamethods.
+type Set[T hashable] struct { items map[T]bool }
+fn set_of[T hashable](items ...T) Set[T] {
+  var result = Set[T]{items: {}}
+  for item in items { result.items[item] = true }
+  return result
+}
+fn (s Set[T]) __add(other Set[T]) Set[T] {
+  var result = Set[T]{items: clone(s.items)}
+  for item in other { result.items[item] = true }
+  return result
+}
+fn (s Set[T]) __length() int { return s.items.length }
+fn (s Set[T]) __iter() iter[T] { for item in s.items { yield item } }
+fn (s Set[T]) __index(item T) bool { return s.items.has(item) }
+fn (s Set[T]) __tostring() string {
+  var text = ""
+  for item in s { text += "${item};" }
+  return "{" + text + "}"
+}
+fn (s Set[T]) __eq(other Set[T]) bool {
+  if s.length != other.length { return false }
+  for item in s { if !other[item] { return false } }
+  return true
+}
+var a = set_of(1, 2)
+var b = set_of(2, 3)
+println(a + b, (a + b).length, a[2], b[1])   // expect: {1;2;3;} 3 true false
+println(set_of(1, 2) == set_of(2, 1), a == b, typeof(a + b))    // expect: true false Set[int]
+var x any = a
+try { println(x + set_of("a")) } catch e { println(e.message()) }
+// expect: cannot use Set[string] as Set[int] in argument 1 of Set.__add
+
+// ordered accepts the types with __compare, and comparable uses __eq.
+type Version struct { major, minor int }
+fn (a Version) __compare(b Version) int {
+  if a.major != b.major { return a.major - b.major }
+  return a.minor - b.minor
+}
+fn largest[T ordered](list []T) T {
+  var best = list[0]
+  for item in list { if item > best { best = item } }
+  return best
+}
+fn v(major int, minor int) Version { return Version{major: major, minor: minor} }
+println(largest([v(1, 2), v(1, 10), v(0, 99)]))    // expect: Version{major: 1, minor: 10}
+println(largest([3, 9, 2]))                  // expect: 9
+fn index_of[T comparable](list []T, item T) int {
+  for i, other in list { if other == item { return i } }
+  return -1
+}
+println(index_of([set_of(1), set_of(1, 2)], set_of(2, 1)))    // expect: 1
+println(index_of([v(1, 0)], v(1, 0)))        // expect: 0
+fn smallest[T ordered](a T, b T) T { return min(a, b) }
+println(smallest(v(2, 0), v(1, 0)))          // expect: Version{major: 1, minor: 0}
+
+// Interfaces that require metamethods.
+type Addable[T any] interface { __add(other T) T }
+fn total[T Addable[T]](first T, rest []T) T {
+  var result = first
+  for item in rest { result = result + item }
+  result += first
+  return result
+}
+println(total(a, [b, set_of(9)]))            // expect: {1;2;3;9;}
+println(total[any](1, [2, 3]))               // expect: 7
+type Comparable[T any] interface { __compare(other T) int }
+fn sorted[T Comparable[T]](a T, b T) []T {
+  if a <= b && a != b { return [a, b] }
+  return [b, a]
+}
+println(sorted(v(2, 0), v(1, 0)))            // expect: [Version{major: 1, minor: 0}, Version{major: 2, minor: 0}]
+fn through[T Comparable[T]](list []T) T { return largest(list) }
+println(through([v(1, 1), v(1, 2)]))         // expect: Version{major: 1, minor: 2}
+type Vec struct { x float }
+fn (a Vec) __mul(k float) Vec { return Vec{x: a.x * k} }
+fn (a Vec) __neg() Vec { return a * -1 }
+type Scalable[T any] interface {
+  __mul(k float) T
+  __neg() T
+}
+fn opposite_double[T Scalable[T]](x T) T { return 2 * -x }
+println(opposite_double(Vec{x: 3}))          // expect: Vec{x: -6}
+type Sequence interface {
+  __length() int
+  __index(i int) string
+  __iter() iter[string]
+  __call() string
+  __setindex(i int, value string)
+}
+type Words struct { list []string }
+fn (w Words) __length() int { return w.list.length }
+fn (w Words) __index(i int) string { return w.list[i] }
+fn (w Words) __setindex(i int, value string) { w.list[i] = value }
+fn (w Words) __iter() iter[string] { for word in w.list { yield word } }
+fn (w Words) __call() string { return "called" }
+fn show(s Sequence) {
+  s[0] += "!"
+  print(s.length, s[0], s(), "")
+  for word in s { print(word, "") }
+  println()
+}
+show(Words{list: ["a", "b"]})                // expect: 2 a! called a! b 
+fn last[T Sequence](s T) string { return s[s.length - 1] }
+println(last(Words{list: ["a", "b"]}))       // expect: b
+
+// A union as constraint: every member must allow the operation.
+type Euro struct { cents int }
+fn (a Euro) __add(b Euro) Euro { return Euro{cents: a.cents + b.cents} }
+fn twice[T int | Euro](x T) T { return x + x }
+println(twice(4), twice(Euro{cents: 50}))    // expect: 8 Euro{cents: 100}

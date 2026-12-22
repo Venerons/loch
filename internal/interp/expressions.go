@@ -28,7 +28,7 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		var text strings.Builder
 		for i, value := range n.Values {
 			text.WriteString(n.Texts[i])
-			text.WriteString(toString(in.evaluate(value, s)))
+			text.WriteString(in.toString(value.Pos(), in.evaluate(value, s)))
 		}
 		text.WriteString(n.Texts[len(n.Texts)-1])
 		return stringValue(text.String())
@@ -43,7 +43,7 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		m := mapValue(in.actual(n.Static), newMap())
 		for _, entry := range n.Entries {
 			key := in.evaluate(entry.Key, s)
-			setIndex(entry.Key.Pos(), m, key, in.evaluate(entry.Value, s))
+			in.setIndex(entry.Key.Pos(), m, key, in.evaluate(entry.Value, s))
 		}
 		return m
 	case *ast.FunctionLit:
@@ -57,7 +57,7 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		}
 		return value
 	case *ast.Unary:
-		return unaryOperation(n.Pos(), n.Operator, in.evaluate(n.Operand, s))
+		return in.unaryOperation(n.Pos(), n.Operator, in.evaluate(n.Operand, s))
 	case *ast.Binary:
 		return in.evaluateBinary(n, s)
 	case *ast.Selector:
@@ -73,7 +73,7 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 			return in.instantiate(in.evaluate(n.Object, s), n.Instance)
 		}
 		object := in.evaluate(n.Object, s)
-		return getIndex(n.Pos(), object, in.evaluate(n.Key, s))
+		return in.getIndex(n.Pos(), object, in.evaluate(n.Key, s))
 	case *ast.Slice:
 		object := in.evaluate(n.Object, s)
 		return getSlice(n.Pos(), object, in.optional(n.Low, s), in.optional(n.High, s))
@@ -195,7 +195,7 @@ func (in *Interpreter) evaluateBinary(n *ast.Binary, s *scope) Value {
 		return store(n.Right.Pos(), in.evaluate(n.Right, s), in.actual(n.Static), "the result of ??")
 	}
 	left := in.evaluate(n.Left, s)
-	return binaryOperation(n.Pos(), n.Operator, left, in.evaluate(n.Right, s))
+	return in.binaryOperation(n.Pos(), n.Operator, left, in.evaluate(n.Right, s))
 }
 
 // logicalOperand evaluates an operand of && or ||.
@@ -248,6 +248,9 @@ func (in *Interpreter) prepareCall(n *ast.Call, s *scope) (*Function, []Value) {
 
 	if callee.isNil() {
 		throw(n.Pos(), types.NilError, "cannot call nil")
+	}
+	if method := in.metamethod(callee, "__call"); method != nil {
+		callee = functionValue(method)
 	}
 	if callee.kind() != types.Function {
 		throw(n.Pos(), types.TypeError, "cannot call %s", callee.typeName())

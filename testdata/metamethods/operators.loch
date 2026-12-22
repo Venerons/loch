@@ -1,0 +1,133 @@
+// Metamethods used by the operators.
+
+import . "./lib/vectors"
+
+var a = Vec2{x: 1, y: 2}
+var b = Vec2{x: 3, y: 4}
+println(a + b, a - b, -a)                    // expect: (4, 6) (-2, -2) (-1, -2)
+println(a * 2, b / 2, a * 0.5, a % 3)        // expect: (2, 4) (1.5, 2) (0.5, 1) mod 3
+println(typeof(a + b), typeof(a % 1))        // expect: Vec2 string
+println(a + b * 2)                           // expect: (7, 10)
+
+// For + and *, the metamethod can be the one of the right operand.
+println(2 * a, 1.5 * a)                      // expect: (2, 4) (1.5, 3)
+var n = 3
+println(n * a)                               // expect: (3, 6)
+
+// Assignments.
+var c = a
+c += b
+c *= 2
+println(c, a)                                // expect: (8, 12) (1, 2)
+var list = [a, b]
+list[0] -= b
+println(list)                                // expect: [(-2, -2), (3, 4)]
+
+// Equality.
+println(a == Vec2{x: 1, y: 2}, a != Vec2{x: 1, y: 2}, a == b)    // expect: true false false
+var maybe ?Vec2 = Vec2{x: 1, y: 2}
+println(maybe == a, a == maybe)              // expect: true true
+maybe = nil
+println(maybe == a, maybe == nil)            // expect: false true
+switch b {
+  case a: println("a")
+  case Vec2{x: 3, y: 4}: println("b")        // expect: b
+}
+fn same(x any, y any) bool { return x == y }
+println(same(a, Vec2{x: 1, y: 2}), same(a, 1), same(nil, a), same(a, nil))    // expect: true false false false
+var either Vec2 | string = Vec2{x: 1, y: 2}
+println(either == a, either == "a")          // expect: true false
+
+// Text: also inside other values, without quotes.
+println("a is ${a}", tostring(a))            // expect: a is (1, 2) (1, 2)
+println([a], {p: a})                         // expect: [(1, 2)] {p: (1, 2)}
+
+// Dynamic values.
+var x any = a
+var y any = b
+println(x + y, x * 2, 2 * x, -x, x == y)     // expect: (4, 6) (2, 4) (2, 4) (-1, -2) false
+y += x
+println(y)                                   // expect: (4, 6)
+try { println(x + 1) } catch e { println(typeof(e), e.message()) }
+// expect: TypeError cannot use int as Vec2 in argument 1 of Vec2.__add
+try { println(1 - x) } catch e { println(typeof(e), e.message()) }
+// expect: TypeError cannot apply - to int and Vec2
+var nothing any = nil
+try { println(x + nothing) } catch e { println(typeof(e), e.message()) }
+// expect: NilError cannot add Vec2 and nil
+try { println(x < y) } catch e { println(typeof(e), e.message()) }
+// expect: TypeError cannot compare Vec2 and Vec2 with <
+try { x++ } catch e { println(typeof(e), e.message()) }
+// expect: TypeError cannot add Vec2 and int
+try { println(+x) } catch e { println(typeof(e), e.message()) }
+// expect: TypeError cannot apply + to Vec2
+var by_any map[any]int = {}
+try { by_any[x] = 1 } catch e { println(typeof(e), e.message()) }
+// expect: TypeError Vec2 cannot be the key of a map, because it declares __eq
+
+// All the comparisons.
+type Version struct { major, minor int }
+fn (a Version) __compare(b Version) int {
+  if a.major != b.major { return a.major - b.major }
+  return a.minor - b.minor
+}
+fn v(major int, minor int) Version { return Version{major: major, minor: minor} }
+println(v(1, 2) < v(1, 10), v(1, 2) <= v(1, 2), v(2, 0) > v(1, 9), v(1, 0) >= v(1, 1))    // expect: true true true false
+println(v(1, 2) == v(1, 2), v(1, 2) != v(1, 2))    // expect: true false
+println(min(v(3, 1), v(1, 5), v(2, 0)))      // expect: Version{major: 1, minor: 5}
+println(max(v(3, 1), v(1, 5)))               // expect: Version{major: 3, minor: 1}
+x = v(1, 0)
+y = v(0, 9)
+println(x > y, x == v(1, 0), max(y, x))      // expect: true true Version{major: 1, minor: 0}
+
+// Operations that a declared type does not have can be added to it.
+type Meters float
+fn (m Meters) __mod(k Meters) Meters { return m - k * Meters(int(m / k)) }
+fn (m Meters) __tostring() string { return "${float(m)}m" }
+println(Meters(7) % 2, Meters(7) + 1, [Meters(1)])    // expect: 1m 8m [1m]
+type Name string
+fn (n Name) __mul(count int) string {
+  var result = ""
+  for _ in 1..count { result += string(n) }
+  return result
+}
+fn (n Name) __tostring() string { return "<" + string(n) + ">" }
+println(Name("ab") * 3, Name("ab"), "${Name("ab")}")    // expect: ababab <ab> <ab>
+var names map[Name]int = {[Name("ab")]: 1}
+println(names)                               // expect: {<ab>: 1}
+type Color enum { Red, Green }
+fn (c Color) __tostring() string { return "color ${int(c)}" }
+println(Color.Green, [Color.Red])            // expect: color 1 [color 0]
+
+// An operand of another type, or of several ones.
+type Matrix struct { rows [][]float }
+fn (m Matrix) __mul(other float | Matrix) string {
+  switch o := other.(type) {
+    case float: return "by ${o}"
+    case Matrix: return "by a matrix"
+  }
+}
+fn (m Matrix) __add(rows [][]float) int { return rows.length }
+var m = Matrix{rows: [[1]]}
+println(m * 2, m * m, 2 * m, m + [[1], [2, 3]])    // expect: by 2 by a matrix by 2 2
+
+// Metamethods can be called by name, and are not inherited by embedding.
+println(a.__add(b))                          // expect: (4, 6)
+type Point struct {
+  Vec2
+  name string
+}
+var p = Point{Vec2: a, name: "p"}
+println(p)                                   // expect: Point{Vec2: (1, 2), name: "p"}
+println(p.__tostring(), p.__add(b))          // expect: (1, 2) (4, 6)
+println(p == p, p == Point{Vec2: a, name: "p"})    // expect: true false
+var points map[Point]int = {[p]: 1}
+println(points[p])                           // expect: 1
+
+// The exceptions of a metamethod propagate.
+type Broken struct { n int }
+fn (b Broken) __tostring() string { return "${1 / b.n}" }
+try { println([Broken{n: 0}]) } catch e { println(e.message()) }    // expect: division by zero
+type Loop struct { n int }
+fn (l Loop) __tostring() string { return "${l}" }
+try { println(Loop{n: 0}) } catch e { println(typeof(e)) }    // expect: StackOverflowError

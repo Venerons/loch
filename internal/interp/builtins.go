@@ -22,16 +22,16 @@ func (in *Interpreter) newUniverse() *scope {
 		f := &Function{name: name, typ: types.Functions[name], native: native}
 		in.declare(name, f.typ, functionValue(f), universe)
 	}
-	function("print", func(_ token.Position, arguments []Value) []Value {
-		io.WriteString(in.output, joinValues(arguments))
+	function("print", func(pos token.Position, arguments []Value) []Value {
+		io.WriteString(in.output, in.joinValues(pos, arguments))
 		return nil
 	})
-	function("println", func(_ token.Position, arguments []Value) []Value {
-		io.WriteString(in.output, joinValues(arguments)+"\n")
+	function("println", func(pos token.Position, arguments []Value) []Value {
+		io.WriteString(in.output, in.joinValues(pos, arguments)+"\n")
 		return nil
 	})
-	function("tostring", func(_ token.Position, arguments []Value) []Value {
-		return []Value{stringValue(toString(arguments[0]))}
+	function("tostring", func(pos token.Position, arguments []Value) []Value {
+		return []Value{stringValue(in.toString(pos, arguments[0]))}
 	})
 	function("typeof", func(_ token.Position, arguments []Value) []Value {
 		return []Value{stringValue(arguments[0].typeName())}
@@ -40,7 +40,7 @@ func (in *Interpreter) newUniverse() *scope {
 		if !arguments[0].asBool() {
 			message := "assertion failed"
 			if len(arguments) > 1 {
-				message = joinValues(arguments[1:])
+				message = in.joinValues(pos, arguments[1:])
 			}
 			throw(pos, types.AssertionError, "%s", message)
 		}
@@ -53,19 +53,19 @@ func (in *Interpreter) newUniverse() *scope {
 		return in.nextValues(pos, arguments[0])
 	})
 	function("min", func(pos token.Position, arguments []Value) []Value {
-		return []Value{best(pos, token.Less, arguments)}
+		return []Value{in.best(pos, token.Less, arguments)}
 	})
 	function("max", func(pos token.Position, arguments []Value) []Value {
-		return []Value{best(pos, token.Greater, arguments)}
+		return []Value{in.best(pos, token.Greater, arguments)}
 	})
 	return universe
 }
 
 // joinValues converts values to text, separated by spaces.
-func joinValues(values []Value) string {
+func (in *Interpreter) joinValues(pos token.Position, values []Value) string {
 	words := make([]string, len(values))
 	for i, value := range values {
-		words[i] = toString(value)
+		words[i] = in.toString(pos, value)
 	}
 	return strings.Join(words, " ")
 }
@@ -91,12 +91,12 @@ func clone(v Value) Value {
 // best returns the value that comes before all the others in the order defined
 // by the operator: the smallest for <, the largest for >. If the values have
 // different types, the result has the one in which they are compared.
-func best(pos token.Position, operator token.Kind, values []Value) Value {
+func (in *Interpreter) best(pos token.Position, operator token.Kind, values []Value) Value {
 	result := values[0]
 	// Comparing the first value with itself verifies that it can be ordered.
-	ordered(pos, operator, result, result)
+	in.ordered(pos, operator, result, result)
 	for _, value := range values[1:] {
-		better := ordered(pos, operator, value, result)
+		better := in.ordered(pos, operator, value, result)
 		t := commonType(value, result)
 		if better {
 			result = value
