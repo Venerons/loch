@@ -49,6 +49,9 @@ func (in *Interpreter) newUniverse() *scope {
 	function("clone", func(_ token.Position, arguments []Value) []Value {
 		return []Value{clone(arguments[0])}
 	})
+	function("next", func(pos token.Position, arguments []Value) []Value {
+		return in.nextValues(pos, arguments[0])
+	})
 	function("min", func(pos token.Position, arguments []Value) []Value {
 		return []Value{best(pos, token.Less, arguments)}
 	})

@@ -271,7 +271,7 @@ The check is *shallow*: it looks at the run-time type of the value, without insp
 A program checked in *strict mode* (`loch check --strict`, `loch run --strict`) must not rely on implicit dynamic typing. In strict mode it is an error to:
 
 - declare a function parameter without a type;
-- omit the result type of a function that returns values;
+- omit the result type of a function that returns values, or that produces them with `yield`;
 - declare a variable with neither a type nor an initial value, or whose only initial value is `nil`;
 - pass to a [generic function](#type-arguments) a function literal that does not declare its result, if a type argument is inferred from it.
 
@@ -622,7 +622,11 @@ The operations on channels are described in [Concurrency](#channels).
 
 ## Iterator types
 
-An iterator produces a sequence of values on demand. Iterator types are written with the predeclared generic type `iter`: `iter[T]` produces single values of type `T`, `iter[K, V]` produces pairs. Iterators are created by calling [iterator functions](#iterator-functions) and consumed by `for` statements or by the built-in function `next`. An iterator can be consumed only once.
+An iterator produces a sequence of values on demand. Iterator types are written with the predeclared generic type `iter`: `iter[T]` produces single values of type `T`, `iter[K, V]` produces pairs. Iterators are created by calling [iterator functions](#iterator-functions) and consumed by [`for` statements](#for-statements) or by the built-in function [`next`](#built-in-functions). An iterator can be consumed only once.
+
+Member | Description
+--- | ---
+`it.close()` | Ends the iteration, as described in [Iterator functions](#iterator-functions). If the iterator is already over, it does nothing.
 
 ## Optional types
 
@@ -1119,9 +1123,9 @@ println(Vec2{x: 1, y: 2} + Vec2{x: 3, y: 4})     // (4, 6)
 
 ## Iterator functions
 
-A function whose body contains a `yield` statement is an *iterator function*. Its result type, if given, must be an [iterator type](#iterator-types); if omitted, it is `iter[any]`.
+A function whose body contains a `yield` statement is an *iterator function*. Its result type, if given, must be an [iterator type](#iterator-types); if omitted, it is `iter[any]`, or `iter[any, any]` if the first `yield` produces a pair, unless the context [requires another type](#function-literals).
 
-Calling an iterator function does not run its body: it returns an iterator. Each time the iterator is advanced, the body runs until the next `yield`, which produces the next value (or pair of values) and suspends the function; when the body ends, the iteration is over.
+Calling an iterator function does not run its body: it returns an iterator. Each time the iterator is advanced, the body runs until the next `yield`, which produces the next value (or pair of values) and suspends the function; when the body ends, the iteration is over. A `return` statement also ends it, and cannot have a value.
 
 ```
 fn evens(limit int) iter[int] {
@@ -1132,6 +1136,26 @@ fn evens(limit int) iter[int] {
 
 for e in evens(10) { print(e, " ") }    // 0 2 4 6 8
 ```
+
+A function without `yield` whose result is an iterator is an ordinary function, which returns an iterator created by another one.
+
+An iterator can be *closed* before its end. If its body is suspended at a `yield`, it ends there, as if the `yield` were a `return` statement: the calls that it has [deferred](#defer-statements) are executed. If the body has not started, it never will. In this way an iterator function can release the resources that it uses, even if not all the values are needed:
+
+```
+fn numbers_in(path string) iter[int] {
+  var file = os.open(path)
+  defer file.close()
+  for line in file.lines() { yield int(line) }
+}
+
+for n in numbers_in("data.txt") {
+  if n < 0 { break }                    // the file is closed here
+}
+```
+
+A `for` statement always closes its iterator, however it ends. An iterator advanced with `next`, instead, is closed only by calling its method `close`: if the program neither closes it nor consumes it to the end, its deferred calls are not executed.
+
+The body of an iterator function is executed by the task that advances the iterator: if it waits for something, that task is suspended. An exception that the body does not catch ends the iteration, and propagates to the statement that was advancing or closing the iterator. While its body is being executed, an iterator cannot be advanced or closed by the body itself, nor by another task while the body waits: this throws an `IteratorError`.
 
 # Expressions
 
@@ -1597,6 +1621,8 @@ iterator `iter[T]` | value | —
 iterator `iter[K, V]` | — | first value, second value
 type with `__iter` | as its iterator | as its iterator
 
+When the loop ends, for any reason, an iterator is [closed](#iterator-functions): another loop on the same iterator would execute no iteration. To consume an iterator in several parts, use `next`.
+
 The iteration variables are new for each iteration, so closures created in the loop body capture the value of the current iteration. This also applies to the variables declared in the first part of a `for` statement with three parts: each iteration begins with a copy of their values at the end of the previous one. Maps and objects are iterated in insertion order; if the loop body modifies them, the entries it removes are not visited, and those it adds are. Each array element is read when its iteration begins, so changes made by the loop body are seen by later iterations.
 
 ```
@@ -1634,7 +1660,7 @@ ReturnStmt = "return" [ ExpressionList ] .
 
 ## Yield statements
 
-`yield` produces the next value (or pair of values) of an [iterator function](#iterator-functions) and suspends it until the iterator is advanced again. It may only appear in the body of an iterator function, not in function literals nested in it.
+`yield` produces the next value (or pair of values) of an [iterator function](#iterator-functions) and suspends it until the iterator is advanced again. It makes the function that directly contains it an iterator function, so it may not appear at the top level of a module. Each value must be assignable to the corresponding type of the iterator, and all the `yield` statements of a function have the same number of values.
 
 ```
 YieldStmt = "yield" ExpressionList .
@@ -1763,6 +1789,7 @@ Error | Thrown when
 `DivisionError` | An integer is divided by zero.
 `ConversionError` | A [conversion](#conversions) fails; a NaN is used as a map key.
 `ChannelError` | A value is sent on a closed channel, a closed channel is closed again, or a channel is created with a negative capacity.
+`IteratorError` | An iterator is advanced or closed while its body is being executed.
 `StackOverflowError` | Function calls are nested too deeply, usually because a function calls itself forever.
 `TimeoutError` | The time limit given to the `wait` method of a task expires.
 `AssertionError` | A call to `assert` fails.
@@ -1939,7 +1966,7 @@ Function | Description
 `typeof(x any) string` | Returns the name of the actual type of `x`, such as `"int"`, `"[]string"`, `"object"`, `"User"` or `"nil"`.
 `assert(cond bool, values ...any)` | Throws an `AssertionError` if `cond` is false, with a message made of the values.
 `clone(x T) T` | Returns a shallow copy of an array, map, object or struct: a new object containing the same elements, entries or fields. Other values are returned unchanged.
-`next(it iter[T]) (?T, bool)` | Advances an iterator; returns the next value and `true`, or `nil` and `false` when the iteration is over. For `iter[K, V]`, it returns `(?K, ?V, bool)`.
+`next(it iter[T]) (?T, bool)` | Advances an iterator; returns the next value and `true`, or `nil` and `false` when the iteration is over. For `iter[K, V]`, it returns `(?K, ?V, bool)`. Since its results depend on the iterator, `next` can only be called, and not used as a value.
 `min(a T, b ...T) T`, `max(a T, b ...T) T` | Return the smallest or largest of their arguments, which must be ordered. If the arguments have different types, `T` is the one in which they are [compared](#comparison): for numbers, the widest.
 
 # The loch command
@@ -2002,7 +2029,7 @@ check error: cannot use "four" (string) as int
 
 This section is not normative. It describes the reference implementation.
 
-The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. There is only one syntax tree for each generic function, in which these types can mention the type parameters: each call carries its type arguments, and replaces the parameters with them. The instances are created once and remembered, so that identical types are the same object. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. If the queue is empty and no task is waiting for something external, there is a deadlock.
+The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. There is only one syntax tree for each generic function, in which these types can mention the type parameters: each call carries its type arguments, and replaces the parameters with them. The instances are created once and remembered, so that identical types are the same object. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. If the queue is empty and no task is waiting for something external, there is a deadlock. The body of an iterator function also needs a stack of its own, provided by the function `iter.Pull` of Go.
 
 # Appendix A: an example program
 

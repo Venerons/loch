@@ -381,7 +381,7 @@ func (p *parser) functionRest(at ast.At) *ast.FunctionLit {
 	enclosing := p.function
 	p.function = &functionContext{}
 	function.Body = p.block()
-	function.ReturnsValue = p.function.returnsValue
+	function.ReturnsValue, function.Yields = p.function.returnsValue, p.function.yields
 	p.function = enclosing
 	return function
 }

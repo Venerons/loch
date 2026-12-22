@@ -15,6 +15,9 @@ import (
 type Task struct {
 	number int    // 0 for the main program
 	calls  []call // the functions being executed, from the outermost
+	// base is the number of calls that precede the iterator being advanced, or 0:
+	// see Interpreter.enter.
+	base int
 
 	ended   bool
 	results []Value

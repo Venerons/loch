@@ -35,6 +35,7 @@ func TestString(t *testing.T) {
 		{FunctionOf(nil), "fn()"},
 		{VariadicOf([]*Type{IntType, StringType}, BoolType), "fn(int, ...string) bool"},
 		{FunctionOf([]*Type{AnyType}, IntType, StringType), "fn(any) (int, string)"},
+		{IteratorOf(StringType, ArrayOf(IntType)), "iter[string, []int]"},
 		{OptionalOf(OptionalOf(IntType)), "?int"},
 		{OptionalOf(AnyType), "any"},
 		{UnionOf(IntType, StringType, IntType), "int | string"},

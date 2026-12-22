@@ -78,7 +78,7 @@ func (c *Checker) named(expr ast.Expr, s *scope) (*symbol, string) {
 func (c *Checker) isGenericType(sym *symbol) bool {
 	return sym != nil && sym.kind == typeSymbol && (sym.generic != nil ||
 		sym.alias != nil && len(sym.alias.TypeParameters) > 0 ||
-		sym == c.universe.symbols["task"] || sym == c.universe.symbols["channel"])
+		sym == c.universe.symbols["task"] || sym == c.universe.symbols["channel"] || sym == c.universe.symbols["iter"])
 }
 
 // instantiateType returns the type denoted by a generic type with some arguments.
@@ -92,6 +92,12 @@ func (c *Checker) instantiateType(pos token.Position, name string, sym *symbol, 
 			return types.AnyType
 		}
 		return types.ChannelOf(arguments[0])
+	case c.universe.symbols["iter"]:
+		if len(arguments) > 2 {
+			c.fail(pos, "iter requires one or two type arguments, not %d", len(arguments))
+			return types.AnyType
+		}
+		return types.IteratorOf(arguments...)
 	}
 	c.resolveAlias(sym, s)
 	if sym.generic.Type == nil {
@@ -365,7 +371,7 @@ func (i *inference) match(t, argument *types.Type, inside bool) {
 	case t.Kind == types.Function:
 		matchAll(t.Parameters, argument.Parameters)
 		matchAll(t.Results, argument.Results)
-	case t.Kind == types.Task:
+	case t.Kind == types.Task || t.Kind == types.Iterator:
 		matchAll(t.Results, argument.Results)
 	}
 }

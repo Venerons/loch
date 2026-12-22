@@ -51,6 +51,7 @@ type call struct {
 
 	results  []*types.Type   // the types of the results of the function
 	instance *types.Instance // of the function: see Function.instance
+	iterator *Iterator       // if it is the body of an iterator function
 }
 
 // New creates an interpreter that writes the output of programs to output.
@@ -96,7 +97,7 @@ func (in *Interpreter) RunEntry(entry *loader.Module) error {
 }
 
 func (in *Interpreter) runModule(module *loader.Module, s *scope) error {
-	in.current.calls = nil
+	in.current.calls, in.current.base = nil, 0
 	return untilTermination(func() {
 		thrown := in.attempt(func() { in.executeModule(module, s) })
 		if thrown != nil {
@@ -200,6 +201,8 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 		return outcome{kind: continued, label: n.Label}
 	case *ast.Return:
 		return outcome{kind: returned, values: in.returnValues(n, s)}
+	case *ast.Yield:
+		return in.yield(n, s)
 	case *ast.Throw:
 		value := in.evaluate(n.Value, s)
 		if !hasType(value, types.ErrorType) {
@@ -613,6 +616,10 @@ func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 				break
 			}
 		}
+	case types.Iterator:
+		in.iterate(n, value.asIterator(), func(values []Value) bool {
+			return iterate(values[0], values[0], values[len(values)-1])
+		})
 	case types.Nil:
 		throw(n.Value.Pos(), types.NilError, "cannot iterate over nil")
 	default:

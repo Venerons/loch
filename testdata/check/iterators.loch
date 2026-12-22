@@ -1,0 +1,48 @@
+// Mistakes about iterators.
+
+fn none() iter[int] { }                                            // expect check error: missing return: the function can end without returning a value
+fn wrong(a int) int { yield a }                                    // expect check error: a function that contains yield returns an iterator: its result must be iter[T] or iter[K, V], not int
+fn wrong2() string { yield 1 }                                     // expect check error: a function that contains yield returns an iterator: its result must be iter[T] or iter[K, V], not string
+fn wrong3() iter[int] { yield "a" }                                // expect check error: cannot use "a" (string) as int
+fn wrong4() iter[int] { yield 1, 2 }                               // expect check error: yield has 2 values, but the iterator gives 1 for each iteration
+fn wrong5() iter[int, string] { yield 1 }                          // expect check error: yield has 1 values, but the iterator gives 2 for each iteration
+fn wrong6() iter[int] { yield 1; return 2 }                        // expect check error: an iterator function cannot return a value: use yield to produce it
+fn wrong7() { yield 1; yield 1, 2 }                                // expect check error: yield has 2 values, but the iterator gives 1 for each iteration
+fn wrong9() ?iter[int] { yield 1 }                                 // expect check error: a function that contains yield returns an iterator: its result must be iter[T] or iter[K, V], not ?iter[int]
+fn wrong8() (iter[int], int) { yield 1 }                           // expect check error: a function that contains yield returns an iterator: its result must be iter[T] or iter[K, V], not 2 values
+fn bare() iter { yield 1 }                                         // expect check error: the type of the values is missing: use iter[T], or iter[K, V] for an iterator that produces pairs
+fn many() iter[int, int, int] { yield 1 }                          // expect check error: iter requires one or two type arguments, not 3
+fn empty_list() iter[int] { yield nil }                            // expect check error: cannot use nil as int
+fn missing() iter[missing_type] { yield 1 }                        // expect check error: undefined: missing_type
+fn dynamic() any { yield 1 }                                       // expect check error: a function that contains yield returns an iterator: its result must be iter[T] or iter[K, V], not any
+fn numbers() iter[int] { yield 1 }
+fn pairs() iter[int, string] { yield 1, "a" }
+for a, b in numbers() { }                                          // expect check error: the iterator gives only one value for each iteration
+for a in pairs() { }                                               // expect check error: the iterator gives two values for each iteration: use _ to ignore one of them
+for a in numbers() { var s string = a }                            // expect check error: cannot use a (int) as string
+var s iter[float] = numbers()                                      // expect check error: cannot use iter[int] as iter[float]
+var x int = next(numbers())                                        // expect check error: the function returns 2 values, but 1 expected
+var y, ok = next(numbers())
+var z int = y                                                      // expect check error: cannot use y (?int) as int: it may be nil
+println(next(3))                                                   // expect check error: next requires an iterator, not int
+println(next())                                                    // expect check error: next expects 1 arguments, not 0
+println(next(numbers(), 1))                                        // expect check error: next expects 1 arguments, not 2
+var f = next                                                       // expect check error: next cannot be used as a value, but only called: the number of its results depends on the iterator
+var g = iter[int]                                                  // expect check error: iter[int] is a type, not a value
+println(iter)                                                      // expect check error: iter is a type, not a value
+println(numbers().length)                                          // expect check error: iter[int] has no member length
+numbers().close(1)                                                 // expect check error: close expects 0 arguments, not 1
+println(numbers() == pairs())                                      // expect check error: cannot compare iter[int] and iter[int, string]
+var m map[iter[int]]int = {}                                       // expect check error: iter[int] cannot be the type of the keys of a map
+fn take(f fn() iter[int]) { }
+take(fn () { yield "a" })                                          // expect check error: cannot use "a" (string) as int
+take(fn () { yield 1 })
+fn action(f fn()) { }
+action(fn () { yield 1 })                                          // expect check error: cannot use fn() iter[any] as fn()
+var o ?iter[int] = nil
+fn use() { for x in o { } }                                        // expect check error: o may be nil: compare it with nil first, or use ??
+fn use2() { next(o) }                                              // expect check error: o may be nil: compare it with nil first, or use ??
+type Ints iter[int]
+fn ints() Ints { yield 1; yield "a" }                              // expect check error: cannot use "a" (string) as int
+fn text(x string) { }
+text(numbers())                                                    // expect check error: cannot use iter[int] as string

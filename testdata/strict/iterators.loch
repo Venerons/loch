@@ -1,0 +1,5 @@
+fn numbers() { yield 1 }                        // expect check error: strict mode: the function produces values with yield, but does not declare its type
+fn letters() iter[string] { yield "a" }
+fn use(f fn() iter[int]) { }
+use(fn () { yield 1 })
+var f = fn () { yield 1 }                       // expect check error: strict mode: the function produces values with yield, but does not declare its type

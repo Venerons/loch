@@ -43,6 +43,7 @@ type parser struct {
 type functionContext struct {
 	topLevel     bool
 	returnsValue bool        // a return statement with values has been found
+	yields       int         // the number of values of the first yield statement
 	enclosing    []enclosing // statements that contain the current one
 }
 

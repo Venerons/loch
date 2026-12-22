@@ -31,6 +31,7 @@ const (
 	Error // the types of the errors defined in std/errors
 	Task
 	Channel
+	Iterator
 	Mutex // the type defined in std/sync
 
 	Parameter  // a type parameter of a generic function or type
@@ -62,7 +63,8 @@ type Type struct {
 	Variadic   bool
 
 	// Results contains the types of the results of a function or, for a task, of
-	// the function that it executes.
+	// the function that it executes. For an iterator, it contains the types of
+	// the values of each iteration: one or two.
 	Results []*Type
 
 	Constraint *Type     // of type parameters: see Satisfies
@@ -132,6 +134,12 @@ func VariadicOf(parameters []*Type, results ...*Type) *Type {
 // TaskOf returns the type of a task whose function has the given results.
 func TaskOf(results ...*Type) *Type {
 	return &Type{Kind: Task, Results: results}
+}
+
+// IteratorOf returns the type of an iterator that produces, at each iteration,
+// values of the given types.
+func IteratorOf(values ...*Type) *Type {
+	return &Type{Kind: Iterator, Results: values}
 }
 
 func ChannelOf(element *Type) *Type {
@@ -220,6 +228,10 @@ func (t *Type) write(b *strings.Builder) {
 			writeList(b, t.Results)
 			b.WriteString("]")
 		}
+	case Iterator:
+		b.WriteString("iter[")
+		writeList(b, t.Results)
+		b.WriteString("]")
 	case Channel:
 		b.WriteString("channel[")
 		t.Element.write(b)
@@ -374,7 +386,7 @@ func Identical(a, b *Type) bool {
 		return a.Variadic == b.Variadic &&
 			slices.EqualFunc(a.Parameters, b.Parameters, Identical) &&
 			slices.EqualFunc(a.Results, b.Results, Identical)
-	case Task:
+	case Task, Iterator:
 		return slices.EqualFunc(a.Results, b.Results, Identical)
 	case Struct:
 		return slices.EqualFunc(a.Fields, b.Fields, func(x, y Field) bool {

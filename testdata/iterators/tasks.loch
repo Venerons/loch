@@ -1,0 +1,103 @@
+// Iterators and tasks: when the body waits, the task that advances the iterator
+// is suspended.
+
+import (
+  "std/errors"
+  "std/sync"
+  "std/time"
+)
+
+fn slow(name string, count int) iter[string] {
+  defer println("end of", name)
+  for i in 1..count {
+    time.sleep(0)
+    yield "${name}${i}"
+  }
+}
+fn consume(name string) {
+  for x in slow(name, 2) { println(x) }
+}
+var a = spawn consume("a")
+var b = spawn consume("b")
+a.wait()
+b.wait()
+// expect: a1
+// expect: b1
+// expect: a2
+// expect: end of a
+// expect: b2
+// expect: end of b
+
+// While its body waits, an iterator cannot be advanced by another task.
+var ch = channel[int]()
+fn received() iter[int] {
+  for x in ch { yield x }
+}
+var shared = received()
+var first = spawn next(shared)
+time.sleep(0)
+try {
+  next(shared)
+} catch e errors.IteratorError {
+  println(e.message())                       // expect: the iterator is already running
+}
+try {
+  shared.close()
+} catch e errors.IteratorError {
+  println(e.message())                       // expect: the iterator is already running
+}
+ch.send(5)
+println(first.wait())                        // expect: 5 true
+println(typeof(first))                       // expect: task[?int, bool]
+
+// Between two steps it can: here each task takes a value at a time. A try block
+// that contains the yield works also if it continues in another task.
+fn jobs() iter[int] {
+  for i in 1..3 {
+    try {
+      yield i
+      if i == 2 { throw errors.new("job ${i}") }
+    } catch e { println("caught", e.message()) }
+  }
+}
+var queue = jobs()
+fn take(depth int) ?int {
+  if depth > 0 { return take(depth - 1) }
+  var job, _ = next(queue)
+  return job
+}
+println(take(4))                             // expect: 1
+println((spawn take(0)).wait())              // expect: 2
+println((spawn take(7)).wait())              // expect: caught job 2
+                                             // expect: 3
+println(take(0))                             // expect: nil
+
+// The deferred calls can wait too.
+var m = sync.Mutex()
+fn locked() iter[int] {
+  m.lock()
+  defer m.unlock()
+  defer time.sleep(0)
+  yield 1
+  yield 2
+}
+fn use(name string) {
+  for x in locked() { println(name, x); break }
+}
+var t1 = spawn use("x")
+var t2 = spawn use("y")
+t1.wait()                                    // expect: x 1
+t2.wait()                                    // expect: y 1
+
+// An iterator over the values of a channel, produced by a task.
+fn produce(out channel[int]) {
+  for i in 1..3 { out.send(i) }
+  out.close()
+}
+fn stream() iter[int] {
+  var out = channel[int]()
+  spawn produce(out)
+  for x in out { yield x }
+}
+for x in stream() { print(x, "") }
+println()                                    // expect: 1 2 3 

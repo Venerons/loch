@@ -10,11 +10,6 @@ import (
 	"github.com/venerons/loch/internal/token"
 )
 
-// laterFeatures lists the keywords that begin statements not supported yet.
-var laterFeatures = map[token.Kind]string{
-	token.Yield: "yield statements",
-}
-
 func (p *parser) statement() ast.Stmt {
 	statement := p.anyStatement()
 	if p.typeSwitch != nil {
@@ -25,9 +20,6 @@ func (p *parser) statement() ast.Stmt {
 
 func (p *parser) anyStatement() ast.Stmt {
 	start := p.current()
-	if feature, ok := laterFeatures[start.Kind]; ok {
-		p.notSupported(start.Pos, feature)
-	}
 	switch start.Kind {
 	case token.Export:
 		return p.exportedDeclaration()
@@ -57,6 +49,8 @@ func (p *parser) anyStatement() ast.Stmt {
 		return p.jumpStatement()
 	case token.Return:
 		return p.returnStatement()
+	case token.Yield:
+		return p.yieldStatement()
 	case token.Throw:
 		p.advance()
 		return &ast.Throw{At: ast.At{Position: start.Pos}, Value: p.expression()}
@@ -797,6 +791,22 @@ func (p *parser) returnStatement() ast.Stmt {
 	if !p.at(token.Semicolon) && !p.at(token.RightBrace) {
 		statement.Values = p.expressionList()
 		p.function.returnsValue = true
+	}
+	return statement
+}
+
+func (p *parser) yieldStatement() ast.Stmt {
+	statement := &ast.Yield{At: p.here()}
+	p.expect(token.Yield)
+	if p.function.topLevel {
+		p.fail(statement.Pos(), "yield outside a function")
+	}
+	statement.Values = p.expressionList()
+	if len(statement.Values) > 2 {
+		p.fail(statement.Pos(), "yield produces one value or a pair of values, not %d", len(statement.Values))
+	}
+	if p.function.yields == 0 {
+		p.function.yields = len(statement.Values)
 	}
 	return statement
 }

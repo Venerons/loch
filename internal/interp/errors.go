@@ -149,7 +149,10 @@ func fail(pos token.Position, format string, args ...any) {
 
 // attempt executes an action and returns the error thrown by it, if any.
 func (in *Interpreter) attempt(action func()) (thrown *Exception) {
-	depth := len(in.current.calls)
+	// The number of calls is relative to the current iterator. If the action
+	// contains a yield, when it continues it can be inside other calls, or even
+	// in another task.
+	depth := len(in.current.calls) - in.current.base
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -164,7 +167,7 @@ func (in *Interpreter) attempt(action func()) (thrown *Exception) {
 		if err.stack == nil {
 			err.stack = in.current.stackAt(err.Pos)
 		}
-		in.current.calls = in.current.calls[:depth]
+		in.current.calls = in.current.calls[:in.current.base+depth]
 		thrown = err
 	}()
 	action()

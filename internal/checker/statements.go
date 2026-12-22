@@ -77,6 +77,8 @@ func (c *Checker) statement(statement ast.Stmt, s *scope) {
 	case *ast.Return:
 		c.returnStatement(n, s)
 		c.flow.unreachable = true
+	case *ast.Yield:
+		c.yieldStatement(n, s)
 	case *ast.Throw:
 		t := c.present(n.Value, c.expression(n.Value, s), s)
 		if !types.Assignable(t, types.ErrorType) {
@@ -569,6 +571,18 @@ func (c *Checker) forIn(n *ast.ForIn, s *scope) {
 			if len(n.Names) == 2 {
 				c.fail(n.Names[1].Pos(), "a channel gives only one value for each iteration")
 			}
+		case types.Iterator:
+			switch {
+			case len(t.Results) == 1:
+				single = t.Results[0]
+				if len(n.Names) == 2 {
+					c.fail(n.Names[1].Pos(), "the iterator gives only one value for each iteration")
+				}
+			case len(n.Names) == 1:
+				c.fail(n.Names[0].Pos(), "the iterator gives two values for each iteration: use _ to ignore one of them")
+			default:
+				first, second = t.Results[0], t.Results[1]
+			}
 		default:
 			c.fail(n.Value.Pos(), "cannot iterate over %v", t)
 		}
@@ -592,6 +606,10 @@ func (c *Checker) returnStatement(n *ast.Return, s *scope) {
 	function := s.currentFunction()
 	_, isCall := onlyCall(n.Values)
 	switch {
+	case function.yields != nil:
+		if len(n.Values) > 0 {
+			c.fail(n.Pos(), "an iterator function cannot return a value: use yield to produce it")
+		}
 	case len(n.Values) == 0 && (function.untyped || len(function.results) == 0):
 		// An untyped function that also returns values returns nil here.
 	case len(n.Values) == 0:
@@ -603,6 +621,15 @@ func (c *Checker) returnStatement(n *ast.Return, s *scope) {
 	default:
 		c.assign(n.Pos(), function.results, n.Values, s)
 	}
+}
+
+func (c *Checker) yieldStatement(n *ast.Yield, s *scope) {
+	wanted := s.currentFunction().yields
+	if _, isCall := onlyCall(n.Values); !isCall && len(n.Values) != len(wanted) {
+		c.fail(n.Pos(), "yield has %d values, but the iterator gives %d for each iteration", len(n.Values), len(wanted))
+		return
+	}
+	c.assign(n.Pos(), wanted, n.Values, s)
 }
 
 func (c *Checker) try(n *ast.Try, s *scope) {

@@ -67,7 +67,10 @@ type function struct {
 	results []*types.Type
 	// untyped is true if the function does not declare its results.
 	untyped bool
-	order   int // when it was created: see Checker.order
+	// yields contains the types of the values of each yield statement, if this is
+	// an iterator function. In this case, results is empty.
+	yields []*types.Type
+	order  int // when it was created: see Checker.order
 }
 
 func newScope(parent *scope) *scope {

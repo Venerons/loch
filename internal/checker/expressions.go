@@ -180,6 +180,10 @@ func (c *Checker) value(pos token.Position, name string, sym *symbol) *types.Typ
 		c.fail(pos, "%s is a module, not a value", name)
 		return types.AnyType
 	}
+	if sym.builtin == "next" {
+		c.fail(pos, "next cannot be used as a value, but only called: the number of its results depends on the iterator")
+		return types.AnyType
+	}
 	if sym.generic != nil {
 		c.fail(pos, "the type arguments of %s are missing: write them in brackets, as in %s[...]", name, name)
 		return types.AnyType
@@ -387,6 +391,10 @@ func (c *Checker) functionScope(n *ast.FunctionLit, t *types.Type, s *scope) *sc
 		results: t.Results,
 		untyped: n.Signature.Results == nil && len(t.Results) == 1 && t.Results[0] == types.AnyType,
 		order:   c.order,
+	}
+	if n.Yields > 0 {
+		body.function.results, body.function.untyped = nil, false
+		body.function.yields = n.Iterator.Results
 	}
 	for i, parameter := range n.Signature.Parameters {
 		typ := t.Parameters[i]

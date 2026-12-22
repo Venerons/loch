@@ -29,7 +29,7 @@ internal/lexer/    source text -> tokens (including semicolon insertion and stri
 internal/ast/      syntax tree
 internal/parser/   tokens -> syntax tree
 internal/loader/   reads all the modules of a program before its execution
-internal/interp/   tree-walking interpreter, run-time values, tasks, channels, std/errors, std/sync and std/time
+internal/interp/   tree-walking interpreter, run-time values, tasks, channels, iterators, std/errors, std/sync and std/time
 internal/types/    static types and the relations between them (assignability, conversions, members)
 internal/checker/  static checker: verifies all the modules of a program before its execution
 internal/stdlib/   standard library modules (std/os, std/strings, std/json, ...)
@@ -52,7 +52,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1 to 5 completed; stage 6 in progress (union types and generics done, iterator functions and metamethods are next). Update this line as stages are completed.
+**Current status:** stages 1 to 5 completed; stage 6 in progress (union types, generics and iterator functions done, metamethods are next). Update this line as stages are completed.
 
 ## Key design decisions
 
@@ -66,6 +66,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 - **Data**: arrays `[]T`, maps `map[K]V` (insertion-ordered), dynamic objects (`object` = `map[string]any`, with dot access), and declared structs. Structs, arrays and maps are reference types. There are no pointers, no fixed-size arrays and no constants.
 - **Errors**: exceptions with `throw` and `try`/`catch` (multiple typed `catch` clauses), thrown values must implement `error` (`message() string`); block-scoped `defer` replaces `finally`.
 - **Concurrency**: `spawn f()` is an expression that yields a `task[T]`; `t.wait()` returns the result or rethrows the task's exception. An uncaught exception terminates the program if `spawn` was used as a statement; if the task was kept but never waited for, it is reported when the program ends. Channels (`channel[T](capacity)`, with methods `send`, `receive` and `close`) are for streams of values, and `select` waits on several of them. Tasks are scheduled cooperatively: only one runs Loch code at a time, switching only at blocking operations. A deadlock terminates the program and cannot be caught.
+- **Iterators**: a function that contains `yield` returns an `iter[T]` or `iter[K, V]`. A `for` statement always closes its iterator when it ends, which executes the deferred calls of the body as if its `yield` were a `return`; with `next`, the program calls `it.close()`. The body runs in the task that advances the iterator.
 - **Durations** are `float` numbers of seconds, with units in `std/time` (`5 * time.minute`); there is no duration type.
 - **Modules**: one file is one module; `import "std/..."` and `import "./file"`; top-level `export`; top-level statements run on first import.
 - **Syntax**: braces with automatic semicolon insertion, as in Go; one keyword per concept (`fn`, `bool`, `string`): `type A T` creates a new type, `alias A = T` gives another name to a type. Keywords can be the names of fields and map entries.

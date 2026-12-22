@@ -78,6 +78,8 @@ func (f *formatter) value(v Value) {
 		f.WriteString("task")
 	case types.Channel:
 		f.WriteString("channel")
+	case types.Iterator:
+		f.WriteString("iter")
 	case types.Mutex:
 		f.WriteString("mutex")
 	case types.Struct:

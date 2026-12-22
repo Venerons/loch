@@ -13,8 +13,9 @@ func newUniverse() *scope {
 		"object": {kind: typeSymbol, typ: types.ObjectType},
 		// Without type arguments, it is a task that has no result.
 		"task": {kind: typeSymbol, typ: types.TaskOf()},
-		// It always needs a type argument: see typeOf.
+		// These always need type arguments: see typeOf.
 		"channel": {kind: typeSymbol},
+		"iter":    {kind: typeSymbol},
 	}
 	for _, t := range []*types.Type{
 		types.AnyType, types.BoolType, types.IntType, types.FloatType, types.ByteType,
@@ -26,7 +27,7 @@ func newUniverse() *scope {
 
 	for name, t := range types.Functions {
 		sym := &symbol{kind: constantSymbol, typ: t}
-		if name == "clone" || name == "min" || name == "max" {
+		if name == "clone" || name == "min" || name == "max" || name == "next" {
 			sym.builtin = name
 		}
 		symbols[name] = sym

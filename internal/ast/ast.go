@@ -146,7 +146,14 @@ type (
 		// ReturnsValue reports whether the body contains a return statement
 		// with values, not counting those of nested functions.
 		ReturnsValue bool
-		Static       *types.Type
+		// Yields is the number of values of the first yield statement in the
+		// body, not counting those of nested functions. It is 0 if there is
+		// none; otherwise, this is an iterator function.
+		Yields int
+		Static *types.Type
+		// Iterator is the type of the iterators that an iterator function
+		// creates.
+		Iterator *types.Type
 	}
 
 	// StructLit creates a struct. Type is the name of its type, which is an
@@ -447,6 +454,12 @@ type (
 		Values []Expr
 	}
 
+	// Yield produces the next value, or pair of values, of an iterator.
+	Yield struct {
+		At
+		Values []Expr
+	}
+
 	Throw struct {
 		At
 		Value Expr
@@ -523,6 +536,7 @@ func (*ForIn) stmt()        {}
 func (*Break) stmt()        {}
 func (*Continue) stmt()     {}
 func (*Return) stmt()       {}
+func (*Yield) stmt()        {}
 func (*Throw) stmt()        {}
 func (*Try) stmt()          {}
 func (*Defer) stmt()        {}

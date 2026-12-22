@@ -1,1 +1,0 @@
-type A struct { x iter[int] }   // expect check error: not implemented yet: the type iter

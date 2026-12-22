@@ -95,6 +95,9 @@ func (c *Checker) callFor(n *ast.Call, wanted *types.Type, s *scope) results {
 // callSymbol checks a call to the function denoted by a name. The receiver is not nil
 // if the call has the form receiver.name(...).
 func (c *Checker) callSymbol(n *ast.Call, name string, sym *symbol, receiver *argument, wanted *types.Type, s *scope) results {
+	if sym.builtin == "next" {
+		return c.callNext(n, receiver, s)
+	}
 	if sym.builtin != "" {
 		return oneResult(c.callBuiltin(n, sym.builtin, receiver, wanted, s))
 	}
@@ -394,6 +397,35 @@ func (c *Checker) callBuiltin(n *ast.Call, name string, receiver *argument, want
 		}
 	}
 	return result
+}
+
+// callNext checks a call to next. Its results are the values of the iteration,
+// which are nil when the iterator is over, and a bool.
+func (c *Checker) callNext(n *ast.Call, receiver *argument, s *scope) results {
+	list := c.arguments(n, receiver, s)
+	if len(list) != 1 || n.Spread {
+		c.fail(n.Pos(), "next expects 1 arguments, not %d", len(list))
+		return unknownResults
+	}
+	iterator := list[0]
+	if receiver != nil {
+		iterator = c.present(receiver.expr, iterator, s)
+	} else {
+		iterator = c.present(n.Arguments[0], iterator, s)
+	}
+	switch iterator.Kind {
+	case types.Any:
+		return unknownResults
+	case types.Iterator:
+		var r results
+		for _, t := range iterator.Results {
+			r.types = append(r.types, types.OptionalOf(t))
+		}
+		r.types = append(r.types, types.BoolType)
+		return r
+	}
+	c.fail(n.Pos(), "next requires an iterator, not %v", iterator)
+	return unknownResults
 }
 
 // typeName returns the type denoted by an expression, if it does denote one, as

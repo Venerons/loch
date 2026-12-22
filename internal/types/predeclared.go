@@ -9,13 +9,14 @@ var (
 	DivisionError      = newErrorType("DivisionError")
 	ConversionError    = newErrorType("ConversionError")
 	ChannelError       = newErrorType("ChannelError")
+	IteratorError      = newErrorType("IteratorError")
 	StackOverflowError = newErrorType("StackOverflowError")
 	TimeoutError       = newErrorType("TimeoutError")
 	AssertionError     = newErrorType("AssertionError")
 
 	ErrorTypes = []*Type{
 		GenericError, TypeError, NilError, IndexError, DivisionError, ConversionError,
-		ChannelError, StackOverflowError, TimeoutError, AssertionError,
+		ChannelError, IteratorError, StackOverflowError, TimeoutError, AssertionError,
 	}
 )
 
@@ -27,7 +28,8 @@ func newErrorType(name string) *Type {
 //
 // The results of clone, min and max have the type of their arguments, which
 // cannot be described by a function type. The types given here are used when
-// these functions are not called directly.
+// these functions are not called directly. This is not possible for next, since
+// even the number of its results depends on the iterator.
 var Functions = map[string]*Type{
 	"print":    VariadicOf([]*Type{AnyType}),
 	"println":  VariadicOf([]*Type{AnyType}),
@@ -36,6 +38,7 @@ var Functions = map[string]*Type{
 	"assert":   VariadicOf([]*Type{BoolType, AnyType}),
 	"clone":    FunctionOf([]*Type{AnyType}, AnyType),
 	"min":      VariadicOf([]*Type{AnyType, AnyType}, AnyType),
+	"next":     FunctionOf([]*Type{AnyType}, AnyType),
 	"max":      VariadicOf([]*Type{AnyType, AnyType}, AnyType),
 }
 

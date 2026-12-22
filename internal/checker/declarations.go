@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 
@@ -277,11 +278,6 @@ func isMistake(t *types.Type, name *ast.NamedType) bool {
 }
 
 func (c *Checker) resolveNamed(n *ast.NamedType, s *scope) *types.Type {
-	if n.Module == "" && n.Name == "iter" && s.lookup(n.Name) == nil {
-		c.fail(n.Pos(), "not implemented yet: the type %s", n.Name)
-		return types.AnyType
-	}
-
 	var sym *symbol
 	if n.Module == "" {
 		sym = c.find(n.Pos(), n.Name, s)
@@ -320,6 +316,10 @@ func (c *Checker) resolveNamed(n *ast.NamedType, s *scope) *types.Type {
 func (c *Checker) typeOf(pos token.Position, name string, sym *symbol, s *scope) *types.Type {
 	if sym == c.universe.symbols["channel"] {
 		c.fail(pos, "the type of the elements is missing: use channel[T], or channel[any] for values of any type")
+		return types.AnyType
+	}
+	if sym == c.universe.symbols["iter"] {
+		c.fail(pos, "the type of the values is missing: use iter[T], or iter[K, V] for an iterator that produces pairs")
 		return types.AnyType
 	}
 	if isConstraint(sym.typ) {
@@ -365,12 +365,41 @@ func (c *Checker) resolveAlias(sym *symbol, s *scope) {
 // context or nil: see signature.
 func (c *Checker) functionType(n *ast.FunctionLit, expected *types.Type, s *scope) *types.Type {
 	t := c.signature(n.Signature, expected, s)
-	if n.ReturnsValue && len(t.Results) == 0 {
+	if n.Yields > 0 {
+		n.Iterator = c.iteratorType(n, t)
+	} else if n.ReturnsValue && len(t.Results) == 0 {
 		c.implicitAny(n.Pos(), "the function returns a value, but does not declare its type")
 		t.Results = []*types.Type{types.AnyType}
 	}
 	n.Static = t
 	return t
+}
+
+// iteratorType returns the type of the iterators created by an iterator function
+// of type t, to which it adds the result if it is not declared.
+func (c *Checker) iteratorType(n *ast.FunctionLit, t *types.Type) *types.Type {
+	dynamic := types.IteratorOf(slices.Repeat([]*types.Type{types.AnyType}, n.Yields)...)
+	switch {
+	case len(t.Results) == 0:
+		c.implicitAny(n.Pos(), "the function produces values with yield, but does not declare its type")
+		t.Results = []*types.Type{dynamic}
+		return dynamic
+	case len(t.Results) == 1 && t.Results[0].Kind == types.Iterator:
+		return t.Results[0]
+	case n.Signature.Results == nil && len(t.Results) == 1 && t.Results[0].Kind == types.Any:
+		return dynamic // the context accepts any result
+	}
+	if n.Signature.Results != nil {
+		if named, ok := n.Signature.Results[0].(*ast.NamedType); ok && isMistake(t.Results[0], named) {
+			return dynamic
+		}
+	}
+	found := fmt.Sprintf("%d values", len(t.Results))
+	if len(t.Results) == 1 {
+		found = t.Results[0].String()
+	}
+	c.fail(n.Pos(), "a function that contains yield returns an iterator: its result must be iter[T] or iter[K, V], not %s", found)
+	return dynamic
 }
 
 // signature returns the function type with the given parameters and results. If

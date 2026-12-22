@@ -356,6 +356,11 @@ func (in *Interpreter) callLoch(pos token.Position, function *Function, argument
 			in.declare(parameter.Name, t, arguments[i], s)
 		}
 	}
+	if function.literal.Yields > 0 {
+		iterator := in.newIterator(name, function, s)
+		in.current.calls = in.current.calls[:len(in.current.calls)-1]
+		return []Value{iterator}
+	}
 	result := in.executeBlock(function.literal.Body, s)
 
 	// If the body throws an exception this line is not reached: see attempt.
