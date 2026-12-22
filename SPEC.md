@@ -11,7 +11,7 @@ Errors are reported with exceptions (`throw`, `try`/`catch`), and resources are 
 The reference runtime is written in Go. The design takes ideas from several languages:
 
 - from **Go**: the syntax, structs and methods, interfaces, lightweight tasks (goroutines in Go), channels and `select`;
-- from **TypeScript** and **Python**: gradual typing, a strict mode, exceptions, and modules as files;
+- from **TypeScript** and **Python**: gradual typing, union types, a strict mode, exceptions, and modules as files;
 - from **Lua** and **JavaScript**: dynamic objects with field access by name, and metamethods;
 - from **Nim**: uniform function call syntax, range expressions and iterator functions with `yield`;
 - from **Swift**, **Kotlin** and **Zig**: optional types `?T` with narrowing, and block-scoped `defer`.
@@ -106,15 +106,19 @@ Identifiers that begin with two underscores (`__`) are reserved for [metamethods
 
 ## Keywords
 
-The following keywords are reserved and may not be used as identifiers.
+The following keywords are reserved and may not be used as identifiers. They can only be used as the names of struct fields and of map entries, where they cannot have their usual meaning: `{type: "a"}`, `event.type`.
 
 ```
-break        else         if           return       throw
-case         enum         import       select       try
-catch        export       in           spawn        type
-continue     fn           interface    struct       var
-default      for          map          switch       yield
-defer
+alias        defer        if           select       type
+break        else         import       spawn        var
+case         enum         in           struct       yield
+catch        export       interface    switch
+continue     fn           map          throw
+default      for          return       try
+```
+
+```
+MemberName = identifier | keyword .
 ```
 
 ## Operators and punctuation
@@ -313,11 +317,12 @@ fn sign(x int) string {
 A type determines a set of values together with the operations and methods that apply to them. Types are denoted by a type name, possibly with type arguments, or by a type literal that composes a type from other types.
 
 ```
-Type     = TypeName [ TypeArgs ] | TypeLit | "(" Type ")" .
-TypeName = identifier | QualifiedIdent .
-TypeArgs = "[" Type { "," Type } [ "," ] "]" .
-TypeLit  = ArrayType | MapType | StructType | FunctionType | InterfaceType |
-           EnumType | OptionalType .
+Type      = UnionTerm { "|" UnionTerm } .
+UnionTerm = TypeName [ TypeArgs ] | TypeLit | "(" Type ")" .
+TypeName  = identifier | QualifiedIdent .
+TypeArgs  = "[" Type { "," Type } [ "," ] "]" .
+TypeLit   = ArrayType | MapType | StructType | FunctionType | InterfaceType |
+            EnumType | OptionalType .
 ```
 
 The predeclared types are `any`, `bool`, `int`, `float`, `byte`, `string`, `object`, `error` and the generic `iter`, `task` and `channel`. Other types are introduced with [type declarations](#type-declarations).
@@ -413,7 +418,7 @@ MapType = "map" "[" KeyType "]" ElementType .
 KeyType = Type .
 ```
 
-The key type must be comparable: `bool`, a numeric type, `string`, an enum type, a struct type (compared by identity), or `any` (in which case keys are checked at run time). A floating-point NaN cannot be used as a key.
+The key type must be comparable: `bool`, a numeric type, `string`, an enum type, a struct type (compared by identity), a [union](#union-types) of these types, or `any` (in which case keys are checked at run time). A floating-point NaN cannot be used as a key.
 
 ```
 var ages map[string]int = { "ada": 36, "alan": 41 }
@@ -460,7 +465,7 @@ A struct is a value with a fixed set of named, typed *fields*. Struct types are 
 
 ```
 StructType    = "struct" "{" { FieldDecl ";" } "}" .
-FieldDecl     = IdentifierList Type | EmbeddedField .
+FieldDecl     = MemberName { "," MemberName } Type | EmbeddedField .
 EmbeddedField = TypeName [ TypeArgs ] .
 ```
 
@@ -623,7 +628,7 @@ An iterator produces a sequence of values on demand. Iterator types are written 
 Apart from `any`, no type includes the value `nil`. The *optional type* `?T` contains all the values of `T` plus `nil`, which represents the absence of a value.
 
 ```
-OptionalType = "?" Type .
+OptionalType = "?" UnionTerm .
 ```
 
 A value of type `T` can be used where a `?T` is expected, but not the reverse: before a `?T` can be used as a `T`, the program must make sure it is not `nil`, either with a check that [narrows](#narrowing) its type or with the [`??` operator](#the--operator).
@@ -687,6 +692,43 @@ if next := node.next; next != nil {
 }
 ```
 
+## Union types
+
+The *union type* `A | B` contains all the values of `A` and all the values of `B`, which are its *members*. The order of the members does not matter, repeated members count once, and a union inside a union is flattened.
+
+```
+fn show(x float | string) string {
+  switch v := x.(type) {
+    case float:  return "number ${v}"
+    case string: return "text " + v
+  }
+}
+
+show(2.5)            // "number 2.5"
+show(1)              // "number 1": 1 is converted to float
+show(true)           // check-time error: a bool is neither a float nor a string
+```
+
+The `|` binds less tightly than the other type operators: `[]int | string` is an array or a string, while an array of both is written `[](int | string)`. The result type of a function type extends as far as possible: `fn() int | string` returns a union.
+
+A member cannot be `any` or an optional type. A union that also contains `nil` is written `?(A | B)`; `A | B | nil` is a check-time error.
+
+A union type is only a static type: at run time, each value has its actual type, which is the one returned by [`typeof`](#built-in-functions). For this reason, a [type declaration](#type-declarations) cannot create a new type from a union, and `type Id int | string` is a check-time error. To give a name to a union, use an alias: `alias Id = int | string`.
+
+A value of a type that is a member of the union is assigned to it unchanged. Any other value must be assignable to a member, and a number is converted to the narrowest member that accepts it: a `byte` assigned to `int | float` becomes an `int`. A literal takes the type that it would have without a context, if that is a member. If there is more than one choice and none is narrower than the others, the assignment is a check-time error, or a `TypeError` for a value of type `any`. In the other direction, a union can be assigned to a type if all its members can.
+
+Only the following operations are possible on a value of union type:
+
+- selecting a field, method or built-in member that all the members have, with the same type: `length` for a `string | []int`;
+- the comparisons `==` and `!=`, if at least one member can be compared with the other operand;
+- a [conversion](#conversions) `T(x)`, if every member can be converted to `T`;
+- [string interpolation](#string-interpolation), and passing the value to functions that accept it;
+- [type assertions](#type-assertions) and [type switches](#type-switches), which recover the actual type.
+
+In particular, arithmetic is not defined, not even for `int | float`: use `float(x)`.
+
+A union is never inferred from the values: `[1, "a"]` has type `[]any`. In an expression, `|` is the bitwise operator, so a conversion to a union requires a name, as in `Id(x)`; it accepts the same values as an assignment.
+
 ## The dynamic type any
 
 `any` is the type of values whose type is not known at check time. Any value, including `nil`, can be assigned to a variable of type `any`, and a value of type `any` can be used in any operation: field access, indexing, calls, arithmetic, iteration. These operations are resolved at run time according to the actual value, and throw a `TypeError` if they are not valid for it, or a `NilError` if the value is `nil`.
@@ -700,7 +742,9 @@ The built-in function [`typeof`](#built-in-functions) returns the name of the ac
 
 ## Generics
 
-Functions and types may have *type parameters*, listed in square brackets after the name. Each type parameter has a *constraint*: an interface, or one of the predeclared constraints `comparable` (types supporting `==`), `ordered` (types supporting `<`: numbers and strings) and `number` (`int`, `float`, `byte`).
+Functions and types may have *type parameters*, listed in square brackets after the name. Each type parameter has a *constraint*: an interface, or a [union](#union-types), or one of the predeclared constraints `comparable` (types supporting `==`), `ordered` (types supporting `<`: numbers and strings) and `number`, which is `int | float | byte`.
+
+If the constraint is a union, the type argument must be one of its members. All the values of type `T` then have the same type, so, unlike on values of union type, the operations that every member supports with operands of its own type are allowed: with `T number`, the sum of two values of type `T` is a `T`.
 
 ```
 TypeParameters = "[" TypeParamDecl { "," TypeParamDecl } [ "," ] "]" .
@@ -736,7 +780,9 @@ A value `x` of static type `V` can be assigned to a variable of type `T` (and, i
 4. `x` is a numeric literal representable in `T`, or `V` [converts implicitly](#numeric-types) to `T`;
 5. `T` is an interface type and `V` implements it;
 6. `T` is `?U` and `x` is assignable to `U`;
-7. `V` is `any`: the assignment is allowed, and the value is [checked at run time](#boundaries-between-dynamic-and-typed-code).
+7. `T` is a [union](#union-types) and `x` is assignable to one of its members;
+8. `V` is a union and all its members are assignable to `T`;
+9. `V` is `any`: the assignment is allowed, and the value is [checked at run time](#boundaries-between-dynamic-and-typed-code).
 
 Two named types are identical only if they are the same declaration. Type literals are identical if they have the same structure.
 
@@ -753,7 +799,7 @@ The operators `==` and `!=` compare two values; `<`, `<=`, `>` and `>=` order th
 - Values of type `any` are equal if their actual values are equal according to the rules above; values of unrelated types are not equal.
 - Functions are not comparable.
 
-Comparing two values whose static types are unrelated, such as an `int` and a `string`, is a check-time error, because they can never be equal. A value of an interface type can be compared with the values of the types that implement it.
+Comparing two values whose static types are unrelated, such as an `int` and a `string`, is a check-time error, because they can never be equal. A value of an interface type can be compared with the values of the types that implement it, and a value of a union type with the values that can be compared with one of its members.
 
 Types that define the [metamethods](#metamethods) `__eq`, `__lt` or `__le` use them for the corresponding operators. Comparing a value with `nil` is allowed only for optional types and `any`.
 
@@ -821,7 +867,7 @@ A module is executed the first time it is imported. Its own imports are executed
 # Declarations
 
 ```
-Declaration = VarDecl | TypeDecl | FunctionDecl | MethodDecl .
+Declaration = VarDecl | TypeDecl | AliasDecl | FunctionDecl | MethodDecl .
 ```
 
 ## Variable declarations
@@ -862,14 +908,15 @@ data := load()
 
 ## Type declarations
 
-A type declaration binds a name to a type. An *alias* (`type A = T`) is another name for the same type; a *definition* (`type A T`) creates a new, distinct type with the same structure.
+A *type declaration* `type A T` creates a new type, distinct from `T` but with the same structure. `T` cannot be a [union](#union-types). An *alias declaration* `alias A = T` gives another name to the type `T`: the two names denote the same type.
 
 ```
-TypeDecl = "type" identifier [ TypeParameters ] [ "=" ] Type .
+TypeDecl  = "type" identifier [ TypeParameters ] Type .
+AliasDecl = "alias" identifier [ TypeParameters ] "=" Type .
 ```
 
 ```
-type Bytes = []byte          // alias
+alias Bytes = []byte         // another name for []byte
 type Meters float            // a new type, distinct from float
 type Tree[T ordered] struct {
   left, right ?Tree[T]
@@ -899,7 +946,7 @@ fn divmod(a, b int) (int, int) {
 }
 ```
 
-If the function declares results, its body must end with a `return` or `throw` statement on every path. A loop without condition that contains no `break` for it never ends, so nothing is required after it; a `switch` covers every path only if it has a `default` clause. A function declaration without a body declares a function implemented by the runtime; it may only appear in modules of the standard library.
+If the function declares results, its body must end with a `return` or `throw` statement on every path. A loop without condition that contains no `break` for it never ends, so nothing is required after it; a `switch` covers every path only if it has a `default` clause, or if it is a [type switch](#type-switches) on a union type whose cases include all the members. A function declaration without a body declares a function implemented by the runtime; it may only appear in modules of the standard library.
 
 ## Methods
 
@@ -926,7 +973,7 @@ r.scale(2)
 r.area()                          // 24
 ```
 
-Methods can only be declared at the top level of a module. The receiver type must be a named type declared in the same module, and must not be an interface or optional type. Since structs, arrays and maps are references, a method can modify the receiver; for value types, such as `type Meters float`, the receiver is a copy. The *method set* of a type is the set of methods declared for it, plus those promoted from embedded fields.
+Methods can only be declared at the top level of a module. The receiver type must be a named type declared in the same module, and must not be an interface, optional or union type. Since structs, arrays and maps are references, a method can modify the receiver; for value types, such as `type Meters float`, the receiver is a copy. The *method set* of a type is the set of methods declared for it, plus those promoted from embedded fields.
 
 ### Metamethods
 
@@ -993,9 +1040,9 @@ Composite literals create new arrays, maps, objects and structs each time they a
 CompositeLit = ArrayLit | MapLit | StructLit .
 ArrayLit     = "[" [ ExpressionList [ "," ] ] "]" .
 MapLit       = "{" [ KeyValue { "," KeyValue } [ "," ] ] "}" .
-KeyValue     = ( identifier | "[" Expression "]" | Expression ) ":" Expression .
+KeyValue     = ( MemberName | "[" Expression "]" | Expression ) ":" Expression .
 StructLit    = TypeName [ TypeArgs ] "{" [ FieldValue { "," FieldValue } [ "," ] ] "}" .
-FieldValue   = identifier ":" Expression .
+FieldValue   = MemberName ":" Expression .
 ```
 
 ### Array literals
@@ -1011,7 +1058,7 @@ var d = []                   // []any
 
 ### Map and object literals
 
-A map literal lists the entries of a new map. A key written as a plain identifier stands for the string with that name, as in JavaScript: `{name: "ada"}` is the same as `{"name": "ada"}`. To use the value of a variable as a key, enclose it in brackets: `{[key]: value}`. Other keys, such as numbers, are written as expressions.
+A map literal lists the entries of a new map. A key written as a plain name stands for the string with that name, as in JavaScript: `{name: "ada"}` is the same as `{"name": "ada"}`. To use the value of a variable as a key, enclose it in brackets: `{[key]: value}`. Other keys, such as numbers, are written as expressions.
 
 The type of a map literal is taken from the context, if it is assigned to a variable, passed to a parameter or returned as a result of known map type. Otherwise, it is an [`object`](#objects), and its keys must be strings.
 
@@ -1087,7 +1134,7 @@ PrimaryExpr   = Operand | Conversion |
                 PrimaryExpr Selector | PrimaryExpr Index | PrimaryExpr Slice |
                 PrimaryExpr TypeAssertion | PrimaryExpr Arguments .
 
-Selector      = "." identifier .
+Selector      = "." MemberName .
 Index         = "[" Expression "]" .
 Slice         = "[" [ Expression ] ":" [ Expression ] "]" .
 TypeAssertion = "." "(" Type ")" .
@@ -1103,7 +1150,7 @@ The selector `x.f` denotes, in order of precedence:
 3. the entry with key `"f"`, if `x` is an [object](#objects);
 4. a call with [uniform function call syntax](#uniform-function-call-syntax), if `x.f` is called and a function `f` is in scope.
 
-If `x` has static type `any`, rules 1 to 3 are applied at run time to the actual value; rule 4 is decided at check time. A selector that matches nothing is a check-time error, or a `TypeError` at run time. A selector on `nil` throws a `NilError`; on a value of optional type, it is a check-time error unless the value has been [narrowed](#narrowing).
+If `x` has static type `any`, rules 1 to 3 are applied at run time to the actual value; rule 4 is decided at check time. A selector that matches nothing is a check-time error, or a `TypeError` at run time. A selector on `nil` throws a `NilError`; on a value of optional type, it is a check-time error unless the value has been [narrowed](#narrowing). On a value of [union](#union-types) type, all the members must have `f`, with the same type.
 
 ### Uniform function call syntax
 
@@ -1141,7 +1188,7 @@ a[:2]                // [1, 2]
 
 ## Type assertions
 
-For a value `x` of type `any` or of an interface type, `x.(T)` asserts that `x` holds a value of type `T` (or, if `T` is an interface, of a type implementing it), and yields that value with static type `T`. If the assertion fails, a `TypeError` is thrown. An assertion that can never succeed, because `T` does not implement the interface type of `x`, is a check-time error; the same applies to the cases of a [type switch](#type-switches).
+For a value `x` of type `any`, of an interface type or of a [union](#union-types) type, `x.(T)` asserts that `x` holds a value of type `T` (or, if `T` is an interface, of a type implementing it), and yields that value with static type `T`. If the assertion fails, a `TypeError` is thrown. An assertion that can never succeed, because `T` does not implement the interface type of `x` or no member of its union type can be a `T`, is a check-time error; the same applies to the cases of a [type switch](#type-switches).
 
 In the form `v, ok := x.(T)`, a failed assertion does not throw: `ok` is `false` and `v` is `nil`, and `v` has type `?T`. To use `v` as a `T`, compare it with `nil`: `ok` is only useful when `T` itself is optional or when the value is not needed.
 
@@ -1381,7 +1428,7 @@ switch {
 
 ### Type switches
 
-A type switch compares the actual type of a value of type `any` or of an interface type with a list of types.
+A type switch compares the actual type of a value of type `any`, of an interface type or of a [union](#union-types) type, also optional, with a list of types.
 
 ```
 TypeSwitchStmt  = "switch" [ SimpleStmt ";" ] [ identifier ":=" ] PrimaryExpr "." "(" "type" ")"
@@ -1389,7 +1436,9 @@ TypeSwitchStmt  = "switch" [ SimpleStmt ";" ] [ identifier ":=" ] PrimaryExpr ".
 TypeCaseClause  = ( "case" Type { "," Type } | "default" ) ":" { Statement ";" } .
 ```
 
-In a case that lists a single type, the declared variable has that type. The case `nil` matches a `nil` value.
+In a case that lists a single type, the declared variable has that type. The case `nil` matches a `nil` value. Otherwise, the variable has the type of the value being compared. If that is a union, though, the variable has the union of the types listed in the case or, in the `default` clause, of the members that no other case includes.
+
+A type switch on a union does not have to consider all the members. If it does, including `nil` for an optional union, the `default` clause is not needed to cover every path of a [function with results](#function-declarations). Adding a member to the union then makes the checker report the functions that ignore it.
 
 ```
 fn describe(x any) string {
@@ -1506,7 +1555,7 @@ CatchClause = "catch" [ identifier [ Type ] ] Block .
 
 If an exception is thrown in the `try` block, or in a function called from it, the `catch` clauses are examined in order, and the first matching one is executed:
 
-- `catch e T { … }` matches exceptions whose type is `T` or, if `T` is an interface, implements it; in the block, `e` has type `T`;
+- `catch e T { … }` matches exceptions whose type is `T` or, if `T` is an interface, implements it; in the block, `e` has type `T`. With a [union](#union-types), as in `catch e errors.NotFound | errors.TimeoutError { … }`, it matches the exceptions of all its members;
 - `catch e { … }` matches any exception; in the block, `e` has type `error`;
 - `catch { … }` matches any exception, without naming it.
 
@@ -1889,5 +1938,5 @@ Stage | Content
 3. Data types | Structs and methods, interfaces, enums, type assertions and type switches, uniform function call syntax, imports of files and exports, conversions.
 4. Checker | Static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
 5. Concurrency | Tasks with cooperative scheduling, `wait`, channels, `select`, `std/sync`, `std/time`.
-6. Advanced features | Iterator functions, metamethods, generics, `loch fmt`.
+6. Advanced features | Union types, iterator functions, metamethods, generics, `loch fmt`.
 7. Beyond | Optional experiments: a bytecode virtual machine, true parallelism.

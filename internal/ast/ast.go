@@ -303,7 +303,7 @@ type (
 		Static   *types.Type // of the receiver
 	}
 
-	// TypeDecl is "type name type", or "type name = type" for an alias.
+	// TypeDecl is "type name type", or "alias name = type".
 	TypeDecl struct {
 		At
 		Name     string

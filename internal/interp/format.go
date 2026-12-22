@@ -8,7 +8,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
 
@@ -111,21 +110,21 @@ func (f *formatter) nested(v Value, opening, closing string, content func()) {
 
 // key writes the key of a map entry, without quotes if it looks like a name.
 func (f *formatter) key(key Value) {
-	if key.kind() == types.String && isIdentifier(key.asString()) {
+	if key.kind() == types.String && isName(key.asString()) {
 		f.WriteString(key.asString())
 	} else {
 		f.value(key)
 	}
 }
 
-func isIdentifier(s string) bool {
+// isName reports whether a string is an identifier or a keyword.
+func isName(s string) bool {
 	for i, r := range s {
 		if r != '_' && !unicode.IsLetter(r) && (i == 0 || !unicode.IsDigit(r)) {
 			return false
 		}
 	}
-	_, isKeyword := token.Keywords[s]
-	return s != "" && !isKeyword
+	return s != ""
 }
 
 // formatFloat uses the smallest number of digits that identify the value, and

@@ -1,5 +1,5 @@
 type User struct { name string }
-type Id = int
+alias Id = int
 type Meters float
 
 fn describe(x any) string {

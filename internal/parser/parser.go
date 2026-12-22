@@ -157,6 +157,23 @@ func (p *parser) expect(kind token.Kind) token.Token {
 	return p.advance()
 }
 
+// atMemberName reports whether the current token can be the name of a field or of
+// an entry of a map. Keywords can be used too: where such a name is expected,
+// they cannot have their usual meaning.
+func (p *parser) atMemberName() bool {
+	return p.at(token.Ident) || p.current().Kind.IsKeyword()
+}
+
+// memberName parses the name of a field.
+func (p *parser) memberName() *ast.Ident {
+	if !p.atMemberName() {
+		p.expect(token.Ident) // which fails
+	}
+	name := &ast.Ident{At: p.here()}
+	name.Name = p.advance().String()
+	return name
+}
+
 // here returns the position of the current token, ready to be put in a node.
 func (p *parser) here() ast.At {
 	return ast.At{Position: p.current().Pos}

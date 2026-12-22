@@ -1,0 +1,24 @@
+// Keywords can be the names of entries and fields, where they cannot have their
+// usual meaning.
+var o = {type: "a", fn: 1, default: nil, "in": 2}
+println(o.type, o.fn, o.in)                 // expect: a 1 2
+o.return = 3
+var last = o.return
+println(last, o["return"], o.alias)         // expect: 3 3 nil
+
+type Event struct {
+  type string
+  import, export int
+}
+var e = Event{type: "click", import: 1, export: 2}
+e.import += 1
+println(e.type, e.import)                   // expect: click 2
+println(Event({type: "key", import: 1, export: 2}).type)   // expect: key
+
+println({type: 1}, e)                       // expect: {type: 1} Event{type: "click", import: 2, export: 2}
+
+// Elsewhere they keep their meaning.
+var any_value any = 1
+switch v := any_value.(type) {
+  case int: println("int", v)               // expect: int 1
+}

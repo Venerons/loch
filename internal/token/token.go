@@ -127,6 +127,7 @@ const (
 	Coalesce      // ??
 
 	// Keywords.
+	Alias
 	Break
 	Case
 	Catch
@@ -214,6 +215,7 @@ var kindNames = [...]string{
 	Question:      "?",
 	Coalesce:      "??",
 
+	Alias:     "alias",
 	Break:     "break",
 	Case:      "case",
 	Catch:     "catch",
@@ -246,11 +248,16 @@ func (k Kind) String() string {
 	return kindNames[k]
 }
 
+// IsKeyword reports whether the kind is that of a keyword.
+func (k Kind) IsKeyword() bool {
+	return Alias <= k && k <= Yield
+}
+
 // Operators maps the text of every operator and punctuation mark to its kind.
 var Operators = kindsByName(Plus, Coalesce)
 
 // Keywords maps every keyword to its kind.
-var Keywords = kindsByName(Break, Yield)
+var Keywords = kindsByName(Alias, Yield)
 
 func kindsByName(first, last Kind) map[string]Kind {
 	kinds := make(map[string]Kind)

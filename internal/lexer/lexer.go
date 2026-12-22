@@ -217,13 +217,16 @@ func (l *lexer) generalComment() {
 	}
 }
 
+// identifier reads an identifier or a keyword. After a dot there can only be the
+// name of a member, so a keyword is an identifier like any other: o.type.
 func (l *lexer) identifier() {
 	pos, start := l.pos, l.offset
 	for isLetter(l.peek()) || unicode.IsDigit(l.peek()) {
 		l.advance()
 	}
 	name := l.source[start:l.offset]
-	if keyword, ok := token.Keywords[name]; ok {
+	afterDot := len(l.tokens) > 0 && l.tokens[len(l.tokens)-1].Kind == token.Dot
+	if keyword, ok := token.Keywords[name]; ok && !afterDot {
 		l.emit(keyword, "", pos)
 	} else {
 		l.emit(token.Ident, name, pos)

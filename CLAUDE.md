@@ -49,7 +49,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 3. **Data types**: structs and methods, interfaces, enums, type assertions and switches, uniform function call syntax, imports of files and exports, conversions.
 4. **Checker**: static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
 5. **Concurrency**: tasks (`spawn`, `wait`) with cooperative scheduling (global lock), channels, `select`, `std/sync`, `std/time`.
-6. **Advanced features**: iterator functions, metamethods, generics, `loch fmt`.
+6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
 **Current status:** stages 1, 2, 3 and 4 completed; stage 5 is next. Update this line as stages are completed.
@@ -58,6 +58,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 
 - **Gradual typing.** Annotated or inferred code is checked before execution; unannotated code has the dynamic type `any` and is checked at run time. Values of type `any` flowing into typed variables are checked at run time (shallow check). `--strict` reports every implicit `any`.
 - **nil** exists only in `any` and in optional types `?T`, with narrowing and the `??` operator. Typed variables must be initialized (definite assignment for locals). No implicit zero values.
+- **Unions** `A | B` are static types only, like interfaces: values keep their actual type. No `nil` member (`?(A | B)`), no arithmetic, never inferred; only an `alias` can name a union. An incomplete type switch is not an error by itself.
 - **Conditions must be `bool`**: there is no truthiness.
 - **Numbers**: only `int` (64-bit, wrapping), `float` (64-bit) and `byte`, with implicit widening `byte` -> `int` -> `float`.
 - **Strings**: immutable UTF-8 bytes; `s[i]` is a byte, `for c in s` yields one-character strings; interpolation with `"${expr}"`.
@@ -66,7 +67,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 - **Concurrency**: `spawn f()` is an expression that yields a `task[T]`; `t.wait()` returns the result or rethrows the task's exception. An uncaught exception terminates the program if `spawn` was used as a statement; if the task was kept but never waited for, it is reported when the program ends. Channels (`channel[T](capacity)`, with methods `send`, `receive` and `close`) are for streams of values, and `select` waits on several of them. Tasks are scheduled cooperatively: only one runs Loch code at a time, switching only at blocking operations. A deadlock terminates the program and cannot be caught.
 - **Durations** are `float` numbers of seconds, with units in `std/time` (`5 * time.minute`); there is no duration type.
 - **Modules**: one file is one module; `import "std/..."` and `import "./file"`; top-level `export`; top-level statements run on first import.
-- **Syntax**: braces with automatic semicolon insertion, as in Go; one keyword per concept (`fn`, `bool`, `string`).
+- **Syntax**: braces with automatic semicolon insertion, as in Go; one keyword per concept (`fn`, `bool`, `string`): `type A T` creates a new type, `alias A = T` gives another name to a type. Keywords can be the names of fields and map entries.
 - **Formatting**: Loch code (examples, test scripts, `loch fmt` output) is indented with two spaces, and `case` clauses are indented inside `switch` and `select`. Other indentation is legal, but `loch fmt` has no options and never changes the content of string literals. This does not apply to the Go sources, which follow `gofmt`.
 
 Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, the built-in functions `make` and `close`, truthiness, `when`.

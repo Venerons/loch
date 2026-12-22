@@ -42,7 +42,7 @@ func (p *parser) anyStatement() ast.Stmt {
 			return p.methodDeclaration()
 		}
 		// Otherwise it is a function literal, which is called immediately.
-	case token.Type:
+	case token.Type, token.Alias:
 		return p.typeDeclaration()
 	case token.LeftBrace:
 		return p.block()
@@ -180,7 +180,7 @@ func (p *parser) exportedDeclaration() ast.Stmt {
 		p.fail(export.Pos, "only declarations at the top level of a module can be exported")
 	}
 	start := p.current()
-	if start.Kind != token.Var && start.Kind != token.Type && start.Kind != token.Fn {
+	if !slices.Contains([]token.Kind{token.Var, token.Type, token.Alias, token.Fn}, start.Kind) {
 		p.fail(start.Pos, "expected a declaration after export, found %v", start)
 	}
 	declaration := p.anyStatement()
@@ -311,13 +311,18 @@ func (p *parser) methodDeclaration() ast.Stmt {
 	return method
 }
 
+// typeDeclaration parses "type name type" or "alias name = type".
 func (p *parser) typeDeclaration() ast.Stmt {
-	p.expect(token.Type)
-	decl := &ast.TypeDecl{At: p.here(), Name: p.expect(token.Ident).Text}
+	isAlias := p.advance().Kind == token.Alias
+	decl := &ast.TypeDecl{At: p.here(), Name: p.expect(token.Ident).Text, Alias: isAlias}
 	if p.at(token.LeftBracket) && p.peek(1).Kind != token.RightBracket {
 		p.notSupported(p.current().Pos, "generic types")
 	}
-	decl.Alias = p.accept(token.Assign)
+	if isAlias {
+		p.expect(token.Assign)
+	} else if p.at(token.Assign) {
+		p.fail(p.current().Pos, "type creates a new type: to give another name to a type, use alias %s = ...", decl.Name)
+	}
 	decl.Type = p.typ()
 	return decl
 }

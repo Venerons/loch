@@ -1,6 +1,6 @@
-type Numbers = List
-type List = []Id
-type Id = int
+alias Numbers = List
+alias List = []Id
+alias Id = int
 println(typeof(Numbers([1])), typeof(Id(2.5)))  // expect: []int int
 
 type A B

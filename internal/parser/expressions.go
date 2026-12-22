@@ -147,7 +147,8 @@ func (p *parser) structLiteral(typeName ast.Expr) ast.Expr {
 	literal := &ast.StructLit{At: ast.At{Position: typeName.Pos()}, Type: typeName}
 	p.expect(token.LeftBrace)
 	p.commaSeparated(token.RightBrace, func() {
-		field := ast.FieldValue{At: p.here(), Name: p.expect(token.Ident).Text}
+		name := p.memberName()
+		field := ast.FieldValue{At: name.At, Name: name.Name}
 		p.expect(token.Colon)
 		field.Value = p.expression()
 		literal.Fields = append(literal.Fields, field)
@@ -321,9 +322,9 @@ func (p *parser) interpolation() ast.Expr {
 func (p *parser) mapEntry() ast.MapEntry {
 	var key ast.Expr
 	switch {
-	case p.at(token.Ident) && p.peek(1).Kind == token.Colon:
-		at := p.here()
-		key = &ast.StringLit{At: at, Value: p.advance().Text}
+	case p.atMemberName() && p.peek(1).Kind == token.Colon:
+		name := p.memberName()
+		key = &ast.StringLit{At: name.At, Value: name.Name}
 	case p.accept(token.LeftBracket):
 		key = p.expression()
 		p.expect(token.RightBracket)

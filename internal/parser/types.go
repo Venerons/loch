@@ -189,9 +189,9 @@ func (p *parser) structType() ast.Type {
 			add(ast.Field{At: at, Name: typ.Name, Type: typ, Embedded: true})
 			return
 		}
-		names := []*ast.Ident{p.identifier()}
+		names := []*ast.Ident{p.memberName()}
 		for p.accept(token.Comma) {
-			names = append(names, p.identifier())
+			names = append(names, p.memberName())
 		}
 		typ := p.typ()
 		for _, name := range names {
