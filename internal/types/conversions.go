@@ -1,0 +1,43 @@
+package types
+
+// Convertible reports whether the conversion to(x) is allowed for a value of
+// type from (SPEC.md, "Conversions"). It may still fail at run time.
+func Convertible(from, to *Type) bool {
+	if Assignable(from, to) || SameStructure(from, to) {
+		return true
+	}
+	switch {
+	case to.Kind == Optional:
+		return Convertible(from, to.Element)
+	case from.IsNumeric() && to.IsNumeric():
+		return true
+	case from.Kind == String:
+		return to.Kind == String || to.Kind == Int || to.Kind == Float ||
+			to.Kind == Array && to.Element.Kind == Byte
+	case from.Kind == Array && to.Kind == String:
+		return from.Element.Kind == Byte || from.Element.Kind == Any
+	case from.Kind == Array && to.Kind == Array:
+		return Convertible(from.Element, to.Element)
+	case from.IsInteger() && to.Kind == Enum, from.Kind == Enum && to.Kind == Int:
+		return true
+	case from.Kind == Map && to.Kind == Struct:
+		return from.Key.Kind == String
+	case from.Kind == Struct && to.Kind == Map:
+		return to.Key == StringType && to.Element == AnyType
+	}
+	return false
+}
+
+// SameStructure reports whether two types only differ in their names, like a
+// declared type and the type it is defined from.
+func SameStructure(a, b *Type) bool {
+	if a.Kind != b.Kind || a.Kind == Enum {
+		return false
+	}
+	if a.Kind == Bool || a.Kind == String {
+		return true
+	}
+	x, y := *a, *b
+	x.Name, y.Name = "", ""
+	return Identical(&x, &y)
+}
