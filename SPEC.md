@@ -1726,6 +1726,7 @@ Command | Description
 `loch run file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
 `loch check file.loch` | Checks a program without running it.
 `loch fmt file.loch…` | Rewrites source files in the [canonical format](#formatting).
+`loch version` | Prints the version of Loch, such as `loch v0.1.0`.
 `loch` | Starts an interactive session (REPL).
 
 `loch run` and `loch check` accept the option `--strict`, which enables [strict mode](#strict-mode).
