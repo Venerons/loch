@@ -1517,7 +1517,9 @@ fn copy_file(src string, dst string) {
 }   // output is closed first, then input, even if io.copy throws
 ```
 
-Because `defer` is bound to the block, a `defer` inside a loop body is executed at the end of each iteration.
+Because `defer` is bound to the block, a `defer` inside a loop body is executed at the end of each iteration. A `defer` at the top level of a module is executed when all the statements of the module have been executed.
+
+In a `return` statement, the results are evaluated before the deferred calls are executed.
 
 ## Select statements
 
@@ -1530,12 +1532,14 @@ CommClause = ( "case" [ identifier ":=" ] Expression | "default" ) ":" { Stateme
 
 # Errors and exceptions
 
-Errors are values that implement the predeclared interface `error`, which has a single method `message() string`. They are thrown with `throw` and caught with `try`/`catch`. When an error is thrown, the runtime records the stack trace at that point; it is available through `errors.stack(e)`.
+Errors are values that implement the predeclared interface `error`, which has a single method `message() string`. They are thrown with `throw` and caught with `try`/`catch`. When an error is thrown for the first time, the runtime records its position and the stack trace, that is, the calls being executed at that point. If the same error is thrown again, as in `catch e { throw e }`, the original position and stack trace are kept.
 
 The standard module `std/errors` provides:
 
-- `errors.new(message string) error`, which creates a generic error;
-- `errors.wrap(cause error, message string) error`, which creates an error that adds context to another one; `errors.cause(e)` returns the original error;
+- `errors.new(message string) error`, which creates a generic error, of type `errors.Error`;
+- `errors.wrap(cause error, message string) error`, which creates a generic error that adds context to another one: its message is `message`, followed by a colon and the message of the original error;
+- `errors.cause(e error) ?error`, which returns the original error of an error created by `errors.wrap`, or `nil` for the other errors;
+- `errors.stack(e error) string`, which returns the stack trace of an error, with one line for each call. It is empty if the error has not been thrown, or if it was thrown at the top level of a module;
 - the error types thrown by the runtime and by the standard library, listed below.
 
 Programs can define their own error types, as structs with a `message` method:
@@ -1711,7 +1715,7 @@ Function | Description
 --- | ---
 `print(values ...any)` | Writes the values to standard output, separated by spaces.
 `println(values ...any)` | Like `print`, followed by a newline.
-`tostring(x any) string` | Returns a readable representation of `x`: numbers in decimal, `nil` as `"nil"`, enum values by name, arrays, maps, objects and structs in literal syntax, with the strings they contain in quotes. A `float` is written with the fewest digits that identify it: `4.0` as `4`, `0.1` as `0.1`. An object that contains itself is written as `...` when it is found again. Types with a `__tostring` metamethod use it.
+`tostring(x any) string` | Returns a readable representation of `x`: numbers in decimal, `nil` as `"nil"`, enum values by name, arrays, maps, objects and structs in literal syntax, with the strings they contain in quotes. A `float` is written with the fewest digits that identify it: `4.0` as `4`, `0.1` as `0.1`. Errors defined in `std/errors` are written as their type and message, as in `DivisionError: division by zero`. An object that contains itself is written as `...` when it is found again. Types with a `__tostring` metamethod use it.
 `typeof(x any) string` | Returns the name of the actual type of `x`, such as `"int"`, `"[]string"`, `"object"`, `"User"` or `"nil"`.
 `assert(cond bool, values ...any)` | Throws an `AssertionError` if `cond` is false, with a message made of the values.
 `clone(x T) T` | Returns a shallow copy of an array, map, object or struct: a new object containing the same elements, entries or fields. Other values are returned unchanged.
@@ -1849,8 +1853,8 @@ This appendix is not normative. It suggests an order in which to build the inter
 Stage | Content
 --- | ---
 1. Dynamic core | Lexer and parser, tree-walking interpreter without checker (annotations are parsed and ignored): `nil`, `bool`, `int`, `float`, `string`, arrays, objects and maps, variables, functions and closures, `if`, `for`, `switch`, `print`, modules as scripts.
-2. Errors and tools | `throw`, `try`/`catch`, `defer`, run-time errors with stack traces, built-in functions, REPL.
-3. Data types | Structs and methods, interfaces, enums, type assertions and type switches, uniform function call syntax, imports and exports, conversions.
+2. Errors and tools | `throw`, `try`/`catch`, `defer`, run-time errors with stack traces, `std/errors`, built-in functions, REPL.
+3. Data types | Structs and methods, interfaces, enums, type assertions and type switches, uniform function call syntax, imports of files and exports, conversions.
 4. Checker | Static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
 5. Concurrency | Tasks with cooperative scheduling, `wait`, channels, `select`, `std/sync`, `std/time`.
 6. Advanced features | Iterator functions, metamethods, generics, `loch fmt`.

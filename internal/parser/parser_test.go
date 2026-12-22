@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/token"
 )
 
 // describe writes an expression with explicit parentheses, to show how
@@ -218,6 +219,11 @@ func TestStatements(t *testing.T) {
 		"fn f() { return }",
 		"{ var x = 1 }",
 		"a.b, c[0], _ = 1, 2, 3",
+		"import \"a\"\nimport (\n  . \"b\"\n  c \"d\"\n)\nf()",
+		"throw f()",
+		"try { } catch { }",
+		"try { } catch e { } catch e a.B { } catch e []int { }",
+		"defer a.b()",
 	}
 	for _, source := range tests {
 		if _, err := Parse("test.loch", source); err != nil {
@@ -264,7 +270,11 @@ func TestErrors(t *testing.T) {
 		{"var x = \"${}\"", "expected an expression, found } in string"},
 		{"fn f() {", "expected }, found end of file"},
 		{"}", "expected an expression, found }"},
-		{`import "std/os"`, "not implemented yet: imports"},
+		{"f()\nimport \"std/os\"", "2:1: imports must come before everything else"},
+		{"export var x = 1", "not implemented yet: exports"},
+		{"try { }", "expected catch on the same line as the closing brace"},
+		{"try { }\ncatch { }", "expected catch on the same line as the closing brace, found end of line"},
+		{"defer f", "defer must be followed by a function call"},
 		{"var x = P{a: 1}", "not implemented yet: struct literals"},
 	}
 	for _, test := range tests {
@@ -273,6 +283,42 @@ func TestErrors(t *testing.T) {
 			t.Errorf("%q: no error, want %q", test.source, test.want)
 		} else if !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%q: got error %q, want %q", test.source, err, test.want)
+		}
+	}
+}
+
+func TestEntries(t *testing.T) {
+	complete := []string{"1 + 2", "var x = 1", "x", "fn f() {\n}", "a, b = 1, 2"}
+	for _, source := range complete {
+		if _, err := ParseEntry("test", source); err != nil {
+			t.Errorf("%q: %v", source, err)
+		}
+	}
+
+	tests := []struct {
+		source     string
+		incomplete bool
+	}{
+		{"fn f() {", true},
+		{"fn f() {\n  g()\n", true},
+		{"1 +", true},
+		{"f(1,", true},
+		{"var x =", true},
+		{"/* comment", true},
+		{"`string", true},
+		{`"string`, false},
+		{"1 2", false},
+		{"[1", false}, // in a file, too, a newline is not allowed here
+		{"{ 1 }", false},
+		{"return", false},
+	}
+	for _, test := range tests {
+		_, err := ParseEntry("test", test.source)
+		syntaxError, ok := err.(*token.Error)
+		if !ok {
+			t.Errorf("%q: got error %v, want a *token.Error", test.source, err)
+		} else if syntaxError.Incomplete != test.incomplete {
+			t.Errorf("%q: got incomplete %v, want %v", test.source, syntaxError.Incomplete, test.incomplete)
 		}
 	}
 }

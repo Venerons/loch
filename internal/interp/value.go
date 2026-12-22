@@ -20,6 +20,9 @@ const (
 	KindArray
 	KindMap
 	KindFunction
+	KindError
+	KindType   // for now, only the types of errors
+	KindModule // an imported module
 )
 
 // Value is a Loch value: its kind, and its data in one of the other fields.
@@ -33,7 +36,7 @@ const (
 type Value struct {
 	kind Kind
 	bits uint64 // bool (0 or 1), int, float (IEEE 754 encoding), byte
-	ref  any    // string, *Array, *Map, *Function
+	ref  any    // string, *Array, *Map, *Function, *Error, *Type, *Module
 }
 
 // Array is the object that array values refer to.
@@ -54,6 +57,17 @@ type Function struct {
 	native func(pos token.Position, arguments []Value) []Value
 }
 
+// Type is a type used in an expression, such as errors.TypeError.
+type Type struct {
+	name string
+}
+
+// Module is an imported module, with the values of its exported names.
+type Module struct {
+	path    string
+	exports map[string]Value
+}
+
 var nilValue = Value{}
 
 func boolValue(b bool) Value {
@@ -69,6 +83,9 @@ func byteValue(b byte) Value          { return Value{kind: KindByte, bits: uint6
 func stringValue(s string) Value      { return Value{kind: KindString, ref: s} }
 func mapValue(m *Map) Value           { return Value{kind: KindMap, ref: m} }
 func functionValue(f *Function) Value { return Value{kind: KindFunction, ref: f} }
+func errorValue(e *Error) Value       { return Value{kind: KindError, ref: e} }
+func typeValue(t *Type) Value         { return Value{kind: KindType, ref: t} }
+func moduleValue(m *Module) Value     { return Value{kind: KindModule, ref: m} }
 
 func arrayValue(elements []Value) Value {
 	return Value{kind: KindArray, ref: &Array{elements: elements}}
@@ -82,6 +99,9 @@ func (v Value) asString() string      { return v.ref.(string) }
 func (v Value) asArray() *Array       { return v.ref.(*Array) }
 func (v Value) asMap() *Map           { return v.ref.(*Map) }
 func (v Value) asFunction() *Function { return v.ref.(*Function) }
+func (v Value) asError() *Error       { return v.ref.(*Error) }
+func (v Value) asType() *Type         { return v.ref.(*Type) }
+func (v Value) asModule() *Module     { return v.ref.(*Module) }
 
 // asInt returns the value of an int or byte.
 func (v Value) asInt() int64 { return int64(v.bits) }
@@ -120,7 +140,13 @@ func (v Value) typeName() string {
 		return "array"
 	case KindMap:
 		return "map"
-	default:
+	case KindFunction:
 		return "function"
+	case KindError:
+		return v.asError().Type.name
+	case KindType:
+		return "type"
+	default:
+		return "module"
 	}
 }

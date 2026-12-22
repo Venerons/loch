@@ -62,6 +62,12 @@ func (l *lexer) fail(pos token.Position, format string, args ...any) {
 	panic(&token.Error{Pos: pos, Message: fmt.Sprintf(format, args...)})
 }
 
+// failIncomplete reports that the file ends inside something that can span
+// several lines.
+func (l *lexer) failIncomplete(pos token.Position, message string) {
+	panic(&token.Error{Pos: pos, Message: message, Incomplete: true})
+}
+
 // peek returns the next character without consuming it, or eof.
 func (l *lexer) peek() rune {
 	if l.offset >= len(l.source) {
@@ -206,7 +212,7 @@ func (l *lexer) generalComment() {
 				return
 			}
 		case l.advance() == eof:
-			l.fail(start, "comment not closed")
+			l.failIncomplete(start, "comment not closed")
 		}
 	}
 }
@@ -340,7 +346,7 @@ func (l *lexer) rawString() {
 	for {
 		switch r := l.advance(); r {
 		case eof:
-			l.fail(pos, "string not closed")
+			l.failIncomplete(pos, "string not closed")
 		case '`':
 			l.emit(token.String, text.String(), pos)
 			return

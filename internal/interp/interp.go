@@ -7,6 +7,7 @@
 package interp
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/venerons/loch/internal/ast"
@@ -20,9 +21,16 @@ const maxCallDepth = 10_000
 
 // Interpreter executes programs.
 type Interpreter struct {
-	output    io.Writer
-	universe  *scope // the predeclared names
-	callDepth int
+	output   io.Writer
+	universe *scope // the predeclared names
+	session  *scope // the module of the interactive session, if there is one
+	calls    []call // the functions being executed, from the outermost
+}
+
+// call is a call to a function written in Loch.
+type call struct {
+	function *Function
+	pos      token.Position // of the call
 }
 
 // New creates an interpreter that writes the output of programs to output.
@@ -32,32 +40,50 @@ func New(output io.Writer) *Interpreter {
 	return in
 }
 
-// Run executes a program. If an error interrupts it, Run returns a
-// *RuntimeError.
-func (in *Interpreter) Run(file *ast.File) (err error) {
+// Run executes a program. The error it returns is an *Error if it is an
+// exception that the program has not caught, or a *token.Error if it is a
+// mistake in the program found during the execution.
+func (in *Interpreter) Run(file *ast.File) error {
+	return in.runModule(file, newScope(in.universe))
+}
+
+// RunEntry executes an entry of the interactive session. All the entries belong
+// to the same module. The values of expressions are printed.
+func (in *Interpreter) RunEntry(file *ast.File) error {
+	if in.session == nil {
+		in.session = newScope(in.universe)
+		in.session.redeclarable = true
+	}
+	return in.runModule(file, in.session)
+}
+
+func (in *Interpreter) runModule(file *ast.File, module *scope) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			runtimeError, ok := r.(*RuntimeError)
+			mistake, ok := r.(*token.Error)
 			if !ok {
 				panic(r) // a bug in the interpreter
 			}
-			err = runtimeError
+			err = mistake
 		}
 	}()
 
-	in.callDepth = 0
-	module := newScope(in.universe)
-	// The functions of a module are visible everywhere in it, also before
-	// their declaration, so they are declared before executing anything.
-	for _, statement := range file.Statements {
-		if declaration, ok := statement.(*ast.FunctionDecl); ok {
-			in.declareFunction(declaration, module)
+	in.calls = nil
+	thrown := in.attempt(func() {
+		for _, spec := range file.Imports {
+			in.importModule(spec, module)
 		}
-	}
-	for _, statement := range file.Statements {
-		if _, ok := statement.(*ast.FunctionDecl); !ok {
-			in.execute(statement, module)
+		// The functions of a module are visible everywhere in it, also before
+		// their declaration, so they are declared before executing the rest.
+		for _, statement := range file.Statements {
+			if declaration, ok := statement.(*ast.FunctionDecl); ok {
+				in.declareFunction(declaration, module)
+			}
 		}
+		in.executeStatements(file.Statements, file.HasDefer, module)
+	})
+	if thrown != nil {
+		return thrown
 	}
 	return nil
 }
@@ -95,9 +121,12 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 			in.declareVariables(declaration, s)
 		}
 	case *ast.FunctionDecl:
-		in.declareFunction(n, s)
+		// Those at the top level have already been declared by runModule.
+		if s.parent != in.universe {
+			in.declareFunction(n, s)
+		}
 	case *ast.ExprStmt:
-		in.call(n.Call, s)
+		in.executeExpression(n, s)
 	case *ast.Assignment:
 		in.assign(n, s)
 	case *ast.Update:
@@ -120,19 +149,121 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 		return outcome{kind: continued, label: n.Label}
 	case *ast.Return:
 		return outcome{kind: returned, values: in.evaluateList(n.Values, s)}
+	case *ast.Throw:
+		value := in.evaluate(n.Value, s)
+		if value.kind != KindError {
+			throw(n.Pos(), typeError, "cannot throw %s: it is not an error", value.typeName())
+		}
+		err := value.asError()
+		if err.stack == nil { // otherwise it is being thrown again
+			err.Pos = n.Pos()
+		}
+		panic(err)
+	case *ast.Try:
+		return in.executeTry(n, s)
+	case *ast.Defer:
+		// The function and its arguments are evaluated now, but the call
+		// happens when the block ends.
+		function, arguments := in.prepareCall(n.Call, s)
+		s.deferred = append(s.deferred, func() { in.invoke(n.Call.Pos(), function, arguments) })
 	}
 	return outcome{}
+}
+
+// executeExpression executes an expression used as a statement, discarding its
+// value. In the interactive session, the value is printed instead.
+func (in *Interpreter) executeExpression(n *ast.ExprStmt, s *scope) {
+	var values []Value
+	if call, isCall := n.Expr.(*ast.Call); isCall {
+		values = in.call(call, s)
+	} else {
+		values = []Value{in.evaluate(n.Expr, s)}
+	}
+	if s == in.session {
+		for _, value := range values {
+			fmt.Fprintln(in.output, toLiteral(value))
+		}
+	}
 }
 
 // executeBlock executes the statements of a block in the given scope, which
 // the caller has created for the block.
 func (in *Interpreter) executeBlock(block *ast.Block, s *scope) outcome {
-	for _, statement := range block.Statements {
+	return in.executeStatements(block.Statements, block.HasDefer, s)
+}
+
+func (in *Interpreter) executeStatements(statements []ast.Stmt, hasDefer bool, s *scope) outcome {
+	if hasDefer {
+		// The statements are executed by the recursive call, and the deferred
+		// calls after it. Most blocks do not need this extra work.
+		return in.withDeferred(s, func() outcome {
+			return in.executeStatements(statements, false, s)
+		})
+	}
+	for _, statement := range statements {
 		if o := in.execute(statement, s); o.kind != completed {
 			return o
 		}
 	}
 	return outcome{}
+}
+
+// withDeferred executes the body of a block, then the calls deferred by it, the
+// last one first. It does so also if the body throws an exception, which
+// continues to propagate afterwards. An exception thrown by a deferred call
+// replaces the previous one, and does not prevent the other calls.
+func (in *Interpreter) withDeferred(s *scope, body func() outcome) outcome {
+	var o outcome
+	thrown := in.attempt(func() { o = body() })
+	for len(s.deferred) > 0 {
+		last := len(s.deferred) - 1
+		deferred := s.deferred[last]
+		s.deferred = s.deferred[:last]
+		if err := in.attempt(deferred); err != nil {
+			thrown = err
+		}
+	}
+	if thrown != nil {
+		panic(thrown)
+	}
+	return o
+}
+
+func (in *Interpreter) executeTry(n *ast.Try, s *scope) outcome {
+	var o outcome
+	thrown := in.attempt(func() { o = in.execute(n.Body, s) })
+	if thrown == nil {
+		return o
+	}
+	for _, clause := range n.Catches {
+		if clause.Type != nil && !in.hasType(thrown, clause.Type, s) {
+			continue
+		}
+		clauseScope := newScope(s)
+		if clause.Name != "" {
+			clauseScope.declare(clause.Name, variable{value: errorValue(thrown)})
+		}
+		return in.execute(clause.Body, clauseScope)
+	}
+	panic(thrown)
+}
+
+// hasType reports whether an error is of the type named in a catch clause.
+func (in *Interpreter) hasType(err *Error, typ ast.Type, s *scope) bool {
+	named, ok := typ.(*ast.NamedType)
+	if !ok || len(named.Arguments) > 0 {
+		fail(typ.Pos(), "this is not a type of error")
+	}
+	var expr ast.Expr = &ast.Ident{At: named.At, Name: named.Name}
+	if named.Module != "" {
+		module := &ast.Ident{At: named.At, Name: named.Module}
+		expr = &ast.Selector{At: named.At, Object: module, Name: named.Name}
+	}
+	value := in.evaluate(expr, s)
+	if value.kind != KindType {
+		fail(typ.Pos(), "%s is not a type", named.Name)
+	}
+	return value.asType() == errorInterface || value.asType() == err.Type
 }
 
 func (in *Interpreter) declareVariables(n *ast.VarDecl, s *scope) {
@@ -154,7 +285,7 @@ func (in *Interpreter) declareVariables(n *ast.VarDecl, s *scope) {
 		anyNew = anyNew || name.Name != "_"
 	}
 	if n.Short && !anyNew {
-		throw(n.Pos(), undefinedError, "no new variables on the left of :=")
+		fail(n.Pos(), "no new variables on the left of :=")
 	}
 }
 
@@ -165,8 +296,8 @@ func (in *Interpreter) declareFunction(n *ast.FunctionDecl, s *scope) {
 }
 
 func (in *Interpreter) checkNew(pos token.Position, name string, s *scope) {
-	if s.declares(name) {
-		throw(pos, undefinedError, "%s is already declared in this block", name)
+	if s.declares(name) && !s.redeclarable {
+		fail(pos, "%s is already declared in this block", name)
 	}
 }
 
@@ -221,10 +352,10 @@ func assignVariable(name *ast.Ident, s *scope, value Value) {
 	}
 	v := s.lookup(name.Name)
 	if v == nil {
-		throw(name.Pos(), undefinedError, "undefined: %s", name.Name)
+		fail(name.Pos(), "undefined: %s", name.Name)
 	}
 	if v.constant {
-		throw(name.Pos(), undefinedError, "cannot assign to %s: it is not a variable", name.Name)
+		fail(name.Pos(), "cannot assign to %s: it is not a variable", name.Name)
 	}
 	v.value = value
 }

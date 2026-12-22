@@ -1,0 +1,5 @@
+import "std/errors"
+fn f() {
+  throw errors.new("no")   // expect runtime error: Error: no
+}
+f()

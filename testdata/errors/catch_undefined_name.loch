@@ -1,0 +1,3 @@
+try {
+  missing()   // expect check error: undefined: missing
+} catch { println("mistakes cannot be caught") }

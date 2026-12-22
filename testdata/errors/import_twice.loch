@@ -1,0 +1,2 @@
+import "std/errors"
+import "std/errors"   // expect check error: errors is already declared in this block

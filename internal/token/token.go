@@ -20,6 +20,10 @@ func (p Position) String() string {
 type Error struct {
 	Pos     Position
 	Message string
+	// Incomplete is true if the source code ends too early, so that adding
+	// something to it could correct the error. The interactive session uses it
+	// to know when to read another line.
+	Incomplete bool
 }
 
 func (e *Error) Error() string {

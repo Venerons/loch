@@ -7,7 +7,8 @@ import (
 )
 
 // member returns x.name, where name is a built-in member of strings, arrays
-// and maps, or the key of an entry of a map used as an object.
+// maps and errors, the key of an entry of a map used as an object, or a name
+// exported by a module.
 func member(pos token.Position, x Value, name string) Value {
 	var result Value
 	found := false
@@ -24,6 +25,17 @@ func member(pos token.Position, x Value, name string) Value {
 			// Reading an entry that does not exist gives nil.
 			result, _ = x.asMap().get(stringValue(name))
 			found = true
+		}
+	case KindError:
+		if name == "message" {
+			result, found = method(name, 0, func(token.Position, []Value) []Value {
+				return []Value{stringValue(x.asError().Message)}
+			})
+		}
+	case KindModule:
+		result, found = x.asModule().exports[name]
+		if !found {
+			fail(pos, "undefined: %s is not exported by %s", name, x.asModule().path)
 		}
 	}
 	if !found {
@@ -171,7 +183,7 @@ func checkInteger(pos token.Position, v Value, what string) int64 {
 // checkKey verifies that a value can be the key of a map, and returns it.
 func checkKey(pos token.Position, key Value) Value {
 	switch key.kind {
-	case KindNil, KindArray, KindMap, KindFunction:
+	case KindNil, KindArray, KindMap, KindFunction, KindType, KindModule:
 		throw(pos, typeError, "%s cannot be the key of a map", key.typeName())
 	case KindFloat:
 		if f := key.asFloat(); f != f { // only NaN is different from itself

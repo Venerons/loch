@@ -1,0 +1,2 @@
+import "std/errors"
+println(errors.nothing)   // expect check error: nothing is not exported by std/errors

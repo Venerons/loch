@@ -1,0 +1,2 @@
+fn f(a) { }
+defer f()   // expect runtime error: TypeError: f expects 1 arguments, not 0

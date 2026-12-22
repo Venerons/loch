@@ -1,0 +1,2 @@
+var x = 1
+assert(x > 1, "x is", x)   // expect runtime error: AssertionError: x is 1

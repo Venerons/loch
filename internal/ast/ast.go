@@ -22,7 +22,17 @@ func (a At) Pos() token.Position { return a.Position }
 // File is the content of a source file.
 type File struct {
 	Name       string
+	Imports    []*Import
 	Statements []Stmt
+	HasDefer   bool // like Block.HasDefer
+}
+
+// Import is the import of a module. Name is "." if the exported names are
+// imported directly, and empty if it is not specified.
+type Import struct {
+	At
+	Name string
+	Path string
 }
 
 // Expr is an expression. The marker method expr prevents other nodes from being
@@ -188,10 +198,11 @@ type (
 		Function *FunctionLit
 	}
 
-	// ExprStmt is a function call used as a statement.
+	// ExprStmt is an expression used as a statement. It is always a function
+	// call, except in the interactive session.
 	ExprStmt struct {
 		At
-		Call *Call
+		Expr Expr
 	}
 
 	// Assignment is "targets = values".
@@ -213,6 +224,9 @@ type (
 	Block struct {
 		At
 		Statements []Stmt
+		// HasDefer reports whether some of the statements, not counting those
+		// of nested blocks, are defer statements.
+		HasDefer bool
 	}
 
 	// If is an if statement. Init may be nil; Else is nil, a *Block or an *If.
@@ -270,7 +284,32 @@ type (
 		At
 		Values []Expr
 	}
+
+	Throw struct {
+		At
+		Value Expr
+	}
+
+	Try struct {
+		At
+		Body    *Block
+		Catches []*Catch
+	}
+
+	// Defer schedules a call for when the enclosing block ends.
+	Defer struct {
+		At
+		Call *Call
+	}
 )
+
+// Catch is a clause of a try statement. Name and Type may be missing.
+type Catch struct {
+	At
+	Name string
+	Type Type
+	Body *Block
+}
 
 // Case is a clause of a switch statement.
 type Case struct {
@@ -294,6 +333,9 @@ func (*ForIn) stmt()        {}
 func (*Break) stmt()        {}
 func (*Continue) stmt()     {}
 func (*Return) stmt()       {}
+func (*Throw) stmt()        {}
+func (*Try) stmt()          {}
+func (*Defer) stmt()        {}
 
 // Type is a type annotation.
 type Type interface {

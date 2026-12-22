@@ -1,2 +1,2 @@
-println(x)   // expect runtime error: undefined: x
+println(x)   // expect check error: undefined: x
 var x = 1

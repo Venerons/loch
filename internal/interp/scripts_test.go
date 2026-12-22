@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/venerons/loch/internal/parser"
+	"github.com/venerons/loch/internal/token"
 )
 
 // expectations is what a script declares about its own execution, with the
@@ -69,6 +70,9 @@ func testScript(t *testing.T, path string) {
 		errorLine = lineOf(errorText)
 	} else if err := New(&output).Run(tree); err != nil {
 		errorKind, errorText = "runtime", err.Error()
+		if _, isMistake := err.(*token.Error); isMistake {
+			errorKind = "check" // for now, some mistakes are found during the execution
+		}
 		errorLine = lineOf(errorText)
 	}
 

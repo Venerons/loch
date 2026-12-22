@@ -28,7 +28,7 @@ internal/token/    token kinds and source positions
 internal/lexer/    source text -> tokens (including semicolon insertion and string interpolation)
 internal/ast/      syntax tree
 internal/parser/   tokens -> syntax tree
-internal/interp/   tree-walking interpreter and run-time values
+internal/interp/   tree-walking interpreter, run-time values and std/errors
 internal/checker/  static checker (stage 4)
 internal/stdlib/   standard library modules (std/os, std/strings, std/json, ...)
 testdata/          Loch test scripts with expected output
@@ -41,14 +41,14 @@ Run-time values are a Go struct that carries the value's actual type and its dat
 Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with passing tests.
 
 1. **Dynamic core**: lexer, parser, tree-walking interpreter without the checker (type annotations are parsed and ignored); `nil`, `bool`, `int`, `float`, `string`, arrays, objects and maps, variables, functions and closures, `if`, `for`, `switch`, `print`, modules as scripts.
-2. **Errors and tools**: `throw`, `try`/`catch`, `defer`, run-time errors with stack traces, built-in functions, REPL.
-3. **Data types**: structs and methods, interfaces, enums, type assertions and switches, uniform function call syntax, imports and exports, conversions.
+2. **Errors and tools**: `throw`, `try`/`catch`, `defer`, run-time errors with stack traces, `std/errors`, built-in functions, REPL.
+3. **Data types**: structs and methods, interfaces, enums, type assertions and switches, uniform function call syntax, imports of files and exports, conversions.
 4. **Checker**: static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
 5. **Concurrency**: tasks (`spawn`, `wait`) with cooperative scheduling (global lock), channels, `select`, `std/sync`, `std/time`.
 6. **Advanced features**: iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stage 1 completed; stage 2 not started. Update this line as stages are completed.
+**Current status:** stage 1 completed; stage 2 in progress. Update this line as stages are completed.
 
 ## Key design decisions
 

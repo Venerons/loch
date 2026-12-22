@@ -1,0 +1,57 @@
+import "std/errors"
+
+fn attempt(action) {
+  try {
+    action()
+    return "completed"
+  } catch e errors.DivisionError {
+    return "division: " + e.message()
+  } catch e errors.IndexError {
+    return "index: " + e.message()
+  } catch e {
+    return "other: ${e}"
+  }
+}
+println(attempt(fn () { }))                 // expect: completed
+println(attempt(fn () { _ = 1 / 0 }))       // expect: division: division by zero
+println(attempt(fn () { [].pop() }))        // expect: index: pop on an empty array
+println(attempt(fn () { nil.x() }))         // expect: other: NilError: cannot access x: the value is nil
+println(attempt(fn () { throw errors.new("custom") }))   // expect: other: Error: custom
+
+// If no clause matches, the exception reaches the enclosing try statement.
+try {
+  try {
+    throw errors.new("inner")
+  } catch e errors.TypeError {
+    println("never")
+  }
+  println("never")
+} catch e error {
+  println("outer:", e.message())            // expect: outer: inner
+}
+
+// An exception thrown again, or thrown by a catch clause.
+try {
+  try { [1][5] = 0 } catch e { throw e }
+} catch e { println(e) }                    // expect: IndexError: index 5 out of range
+try {
+  try { [1][5] = 0 } catch { throw errors.new("replaced") }
+} catch e { println(e) }                    // expect: Error: replaced
+
+// break, continue and return go through try statements.
+for i in 1..5 {
+  try {
+    if i == 2 { continue }
+    if i == 4 { break }
+    println(i)
+  } catch { }
+}
+// expect: 1
+// expect: 3
+
+// After an exception the calls that were abandoned are forgotten.
+fn deep(n) { return deep(n + 1) }
+for i in 1..3 {
+  try { deep(0) } catch e errors.StackOverflowError { print(i, "") }
+}
+println()                                   // expect: 1 2 3

@@ -1,0 +1,1 @@
+try { _ = 1 / 0 } catch e println { }   // expect check error: println is not a type

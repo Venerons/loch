@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -46,7 +47,7 @@ func main() {
 }
 
 // run executes "loch run" with the given arguments and returns the exit status:
-// 1 if the program ends with an error, 2 if it cannot be executed.
+// 1 if the program ends with an exception, 2 if the program is not valid.
 func run(arguments []string) int {
 	flags := flag.NewFlagSet("loch run", flag.ExitOnError)
 	strict := flags.Bool("strict", false, "report every implicit use of the type any")
@@ -70,11 +71,17 @@ func run(arguments []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	if err := interp.New(os.Stdout).Run(tree); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	err = interp.New(os.Stdout).Run(tree)
+	if err == nil {
+		return 0
+	}
+	fmt.Fprintln(os.Stderr, err)
+	var thrown *interp.Error
+	if errors.As(err, &thrown) {
+		fmt.Fprint(os.Stderr, thrown.StackTrace())
 		return 1
 	}
-	return 0
+	return 2
 }
 
 // version returns the version of this executable.

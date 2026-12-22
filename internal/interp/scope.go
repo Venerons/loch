@@ -14,6 +14,14 @@ type variable struct {
 type scope struct {
 	parent    *scope
 	variables map[string]*variable // nil until the first declaration
+
+	// deferred contains the calls scheduled by the defer statements of the
+	// block, in the order in which they were executed.
+	deferred []func()
+
+	// redeclarable is true for the module of the interactive session, where a
+	// name can be declared again.
+	redeclarable bool
 }
 
 func newScope(parent *scope) *scope {

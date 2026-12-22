@@ -62,11 +62,11 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 
 func lookup(name *ast.Ident, s *scope) Value {
 	if name.Name == "_" {
-		throw(name.Pos(), undefinedError, "_ cannot be used as a value")
+		fail(name.Pos(), "_ cannot be used as a value")
 	}
 	v := s.lookup(name.Name)
 	if v == nil {
-		throw(name.Pos(), undefinedError, "undefined: %s", name.Name)
+		fail(name.Pos(), "undefined: %s", name.Name)
 	}
 	return v.value
 }
@@ -164,6 +164,13 @@ func newFunction(name string, literal *ast.FunctionLit, s *scope) *Function {
 
 // call evaluates a function call and returns its results.
 func (in *Interpreter) call(n *ast.Call, s *scope) []Value {
+	function, arguments := in.prepareCall(n, s)
+	return in.invoke(n.Pos(), function, arguments)
+}
+
+// prepareCall evaluates the function and the arguments of a call, and verifies
+// that they are compatible.
+func (in *Interpreter) prepareCall(n *ast.Call, s *scope) (*Function, []Value) {
 	callee := in.evaluate(n.Function, s)
 	arguments := in.evaluateList(n.Arguments, s)
 
@@ -174,15 +181,18 @@ func (in *Interpreter) call(n *ast.Call, s *scope) []Value {
 		throw(n.Pos(), typeError, "cannot call %s", callee.typeName())
 	}
 	function := callee.asFunction()
-
 	if n.Spread {
 		arguments = spread(n.Pos(), function, arguments)
 	}
 	checkArguments(n.Pos(), function, len(arguments))
+	return function, arguments
+}
+
+func (in *Interpreter) invoke(pos token.Position, function *Function, arguments []Value) []Value {
 	if function.native != nil {
-		return function.native(n.Pos(), arguments)
+		return function.native(pos, arguments)
 	}
-	return in.callLoch(n.Pos(), function, arguments)
+	return in.callLoch(pos, function, arguments)
 }
 
 // spread replaces the last argument, an array, with its elements.
@@ -215,10 +225,10 @@ func checkArguments(pos token.Position, function *Function, count int) {
 
 // callLoch calls a function written in Loch.
 func (in *Interpreter) callLoch(pos token.Position, function *Function, arguments []Value) []Value {
-	if in.callDepth == maxCallDepth {
+	if len(in.calls) == maxCallDepth {
 		throw(pos, stackOverflowError, "too many nested function calls")
 	}
-	in.callDepth++
+	in.calls = append(in.calls, call{function: function, pos: pos})
 
 	// The parent of the new scope is the one where the function was created,
 	// not the one of the caller: the body sees the variables that surround it
@@ -235,7 +245,8 @@ func (in *Interpreter) callLoch(pos token.Position, function *Function, argument
 	}
 	result := in.executeBlock(function.literal.Body, s)
 
-	in.callDepth--
+	// If the body throws an exception this line is not reached: see attempt.
+	in.calls = in.calls[:len(in.calls)-1]
 
 	// A function without result types that returns a value somewhere always
 	// has one result, which is nil if no value is given.

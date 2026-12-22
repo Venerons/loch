@@ -1,18 +1,16 @@
 package parser
 
 import (
+	"slices"
+
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 )
 
 // laterFeatures lists the keywords that begin statements not supported yet.
 var laterFeatures = map[token.Kind]string{
-	token.Import: "imports",
 	token.Export: "exports",
 	token.Type:   "type declarations",
-	token.Throw:  "throw statements",
-	token.Try:    "try statements",
-	token.Defer:  "defer statements",
 	token.Select: "select statements",
 	token.Yield:  "yield statements",
 }
@@ -42,6 +40,15 @@ func (p *parser) statement() ast.Stmt {
 		return p.jumpStatement()
 	case token.Return:
 		return p.returnStatement()
+	case token.Throw:
+		p.advance()
+		return &ast.Throw{At: ast.At{Position: start.Pos}, Value: p.expression()}
+	case token.Try:
+		return p.tryStatement()
+	case token.Defer:
+		return p.deferStatement()
+	case token.Import:
+		p.fail(start.Pos, "imports must come before everything else in the file")
 	case token.Ident:
 		if p.peek(1).Kind == token.Colon {
 			return p.labeledStatement()
@@ -60,6 +67,10 @@ func (p *parser) endOfStatement() {
 // statementList parses statements up to a token that cannot begin one: the
 // closing brace of a block or the next clause of a switch.
 func (p *parser) statementList() []ast.Stmt {
+	interactive := p.interactive
+	p.interactive = false // expressions are only printed at the top level
+	defer func() { p.interactive = interactive }()
+
 	var statements []ast.Stmt
 	for !p.at(token.RightBrace) && !p.at(token.Case) && !p.at(token.Default) && !p.at(token.EOF) {
 		if p.accept(token.Semicolon) {
@@ -80,8 +91,44 @@ func (p *parser) block() *ast.Block {
 	p.withHeader(false, func() {
 		block.Statements = p.statementList()
 	})
+	block.HasDefer = hasDefer(block.Statements)
 	p.expect(token.RightBrace)
 	return block
+}
+
+func hasDefer(statements []ast.Stmt) bool {
+	return slices.ContainsFunc(statements, func(statement ast.Stmt) bool {
+		_, isDefer := statement.(*ast.Defer)
+		return isDefer
+	})
+}
+
+// importDeclaration parses "import spec" or "import ( specs )".
+func (p *parser) importDeclaration() []*ast.Import {
+	p.expect(token.Import)
+	if !p.accept(token.LeftParen) {
+		return []*ast.Import{p.importSpec()}
+	}
+	var imports []*ast.Import
+	for !p.at(token.RightParen) {
+		imports = append(imports, p.importSpec())
+		if !p.at(token.RightParen) {
+			p.expect(token.Semicolon)
+		}
+	}
+	p.expect(token.RightParen)
+	return imports
+}
+
+func (p *parser) importSpec() *ast.Import {
+	spec := &ast.Import{At: p.here()}
+	if p.accept(token.Dot) {
+		spec.Name = "."
+	} else if p.at(token.Ident) {
+		spec.Name = p.advance().Text
+	}
+	spec.Path = p.expect(token.String).Text
+	return spec
 }
 
 func (p *parser) varDeclaration() ast.Stmt {
@@ -192,8 +239,8 @@ func (p *parser) simpleStatement() ast.Stmt {
 		return update
 	}
 
-	call, ok := left[0].(*ast.Call)
-	if !ok || len(left) > 1 {
+	_, isCall := left[0].(*ast.Call)
+	if !isCall && !p.interactive || len(left) > 1 {
 		// If the expression is followed by something unexpected, that is
 		// probably the real mistake.
 		if !p.at(token.Semicolon) && !p.at(token.RightBrace) && !p.at(token.EOF) {
@@ -201,7 +248,7 @@ func (p *parser) simpleStatement() ast.Stmt {
 		}
 		p.fail(start.Position, "this expression is not used: only calls can be statements")
 	}
-	return &ast.ExprStmt{At: call.At, Call: call}
+	return &ast.ExprStmt{At: start, Expr: left[0]}
 }
 
 // updateOperators gives the operation performed by each assignment operator.
@@ -334,6 +381,7 @@ func (p *parser) caseClause() *ast.Case {
 	}
 	p.expect(token.Colon)
 	clause.Body = &ast.Block{At: p.here(), Statements: p.statementList()}
+	clause.Body.HasDefer = hasDefer(clause.Body.Statements)
 	return clause
 }
 
@@ -473,4 +521,37 @@ func (p *parser) returnStatement() ast.Stmt {
 		p.function.returnsValue = true
 	}
 	return statement
+}
+
+func (p *parser) tryStatement() ast.Stmt {
+	statement := &ast.Try{At: p.here()}
+	p.expect(token.Try)
+	statement.Body = p.block()
+	if !p.at(token.Catch) {
+		p.fail(p.current().Pos, "expected catch on the same line as the closing brace, found %v", p.current())
+	}
+	for p.at(token.Catch) {
+		clause := &ast.Catch{At: p.here()}
+		p.advance()
+		if p.at(token.Ident) {
+			clause.Name = p.advance().Text
+			if !p.at(token.LeftBrace) {
+				clause.Type = p.typ()
+			}
+		}
+		clause.Body = p.block()
+		statement.Catches = append(statement.Catches, clause)
+	}
+	return statement
+}
+
+func (p *parser) deferStatement() ast.Stmt {
+	at := p.here()
+	p.expect(token.Defer)
+	expr := p.expression()
+	call, ok := expr.(*ast.Call)
+	if !ok {
+		p.fail(expr.Pos(), "defer must be followed by a function call")
+	}
+	return &ast.Defer{At: at, Call: call}
 }

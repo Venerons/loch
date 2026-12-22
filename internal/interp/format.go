@@ -26,6 +26,11 @@ func toString(v Value) string {
 	if v.kind == KindString {
 		return v.asString()
 	}
+	return toLiteral(v)
+}
+
+// toLiteral is like toString, but also writes strings in literal syntax.
+func toLiteral(v Value) string {
 	f := &formatter{open: make(map[any]bool)}
 	f.value(v)
 	return f.String()
@@ -69,6 +74,12 @@ func (f *formatter) value(v Value) {
 		if name := v.asFunction().name; name != "" {
 			f.WriteString(" " + name)
 		}
+	case KindError:
+		f.WriteString(v.asError().Description())
+	case KindType:
+		f.WriteString(v.asType().name)
+	case KindModule:
+		f.WriteString("module " + v.asModule().path)
 	}
 }
 

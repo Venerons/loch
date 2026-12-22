@@ -1,0 +1,1 @@
+import "./other"   // expect check error: not implemented yet: importing files

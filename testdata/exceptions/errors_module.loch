@@ -1,0 +1,13 @@
+import e "std/errors"
+import . "std/errors"
+
+var first = e.new("disk full")
+var second = e.wrap(first, "cannot save")
+println(second.message())                       // expect: cannot save: disk full
+println(e.cause(second) == first, e.cause(first))   // expect: true nil
+println(typeof(first), typeof(second))          // expect: Error Error
+println("[${stack(first)}]")                    // expect: []
+
+try { _ = "a" - 1 } catch err TypeError { println(err) }  // expect: TypeError: cannot apply - to string and int
+
+try { throw e.new(5) } catch err { println(err) }   // expect: TypeError: the message of an error must be a string, not int

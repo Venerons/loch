@@ -18,6 +18,10 @@ type parser struct {
 	tokens []token.Token
 	index  int // index of the current token
 
+	// interactive is true at the top level of an entry of the interactive
+	// session, where any expression can be a statement.
+	interactive bool
+
 	// inHeader is true in the header of an if, for or switch statement, where
 	// a "{" begins the block and not a map literal: in "for x in items {" the
 	// brace does not belong to the expression. Inside parentheses or brackets
@@ -43,7 +47,17 @@ type enclosing struct {
 
 // Parse parses a source file. The error, if any, is a *token.Error that
 // describes the first problem found.
-func Parse(file, source string) (tree *ast.File, err error) {
+func Parse(file, source string) (*ast.File, error) {
+	return parse(file, source, false)
+}
+
+// ParseEntry parses an entry of the interactive session. Unlike a file, an
+// entry may contain expressions that are not calls, whose value is printed.
+func ParseEntry(name, source string) (*ast.File, error) {
+	return parse(name, source, true)
+}
+
+func parse(file, source string, interactive bool) (tree *ast.File, err error) {
 	tokens, err := lexer.Tokenize(file, source)
 	if err != nil {
 		return nil, err
@@ -60,23 +74,31 @@ func Parse(file, source string) (tree *ast.File, err error) {
 		}
 	}()
 
-	p := &parser{tokens: tokens, function: &functionContext{topLevel: true}}
+	p := &parser{tokens: tokens, interactive: interactive, function: &functionContext{topLevel: true}}
 	tree = &ast.File{Name: file}
 	for !p.at(token.EOF) {
-		if p.accept(token.Semicolon) {
-			continue // an empty statement
-		}
-		if p.at(token.Ident) && p.peek(1).Kind == token.Define {
+		switch {
+		case p.accept(token.Semicolon): // an empty statement
+			continue
+		case p.at(token.Import) && len(tree.Statements) == 0:
+			tree.Imports = append(tree.Imports, p.importDeclaration()...)
+		case p.at(token.Ident) && p.peek(1).Kind == token.Define:
 			p.fail(p.peek(1).Pos, "module variables must be declared with var, not :=")
+		default:
+			tree.Statements = append(tree.Statements, p.statement())
 		}
-		tree.Statements = append(tree.Statements, p.statement())
 		p.endOfStatement()
 	}
+	tree.HasDefer = hasDefer(tree.Statements)
 	return tree, nil
 }
 
 func (p *parser) fail(pos token.Position, format string, args ...any) {
-	panic(&token.Error{Pos: pos, Message: fmt.Sprintf(format, args...)})
+	panic(&token.Error{
+		Pos:        pos,
+		Message:    fmt.Sprintf(format, args...),
+		Incomplete: p.at(token.EOF) && pos == p.current().Pos,
+	})
 }
 
 // notSupported reports the use of a feature that belongs to a later stage.
