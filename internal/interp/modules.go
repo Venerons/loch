@@ -58,43 +58,13 @@ func (in *Interpreter) importFile(spec *ast.Import, source *loader.Module) *Modu
 	in.calls = in.calls[:len(in.calls)-1]
 
 	module := &Module{path: spec.Path, exports: make(map[string]*variable)}
-	for _, name := range exportedNames(source.File) {
+	for _, name := range source.File.ExportedNames() {
 		if v := s.variables[name]; v != nil { // nil for the blank identifier
 			module.exports[name] = v
 		}
 	}
 	in.modules[source] = module
 	return module
-}
-
-func exportedNames(file *ast.File) []string {
-	var names []string
-	addVariables := func(decl *ast.VarDecl) {
-		for _, name := range decl.Names {
-			if decl.Exported {
-				names = append(names, name.Name)
-			}
-		}
-	}
-	for _, statement := range file.Statements {
-		switch n := statement.(type) {
-		case *ast.VarDecl:
-			addVariables(n)
-		case *ast.VarGroup:
-			for _, decl := range n.Decls {
-				addVariables(decl)
-			}
-		case *ast.TypeDecl:
-			if n.Exported {
-				names = append(names, n.Name)
-			}
-		case *ast.FunctionDecl:
-			if n.Exported {
-				names = append(names, n.Name)
-			}
-		}
-	}
-	return names
 }
 
 func (in *Interpreter) newErrorsModule() *Module {

@@ -1,1 +1,1 @@
-type A = []A   // expect check error: undefined: A
+type A = []A   // expect check error: the type A is defined in terms of itself

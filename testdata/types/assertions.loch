@@ -22,12 +22,14 @@ var x any = "hello"
 println(x.(string).length)          // expect: 5
 var n, ok = x.(int)
 println(n, ok)                      // expect: nil false
-n, ok = (5).(Id)
+var five any = 5
+n, ok = five.(Id)
 println(n, ok)                      // expect: 5 true
-println((5).(any), nil.(?int), (5).(?int))  // expect: 5 nil 5
+var nothing
+println(five.(any), nothing.(?int), five.(?int))  // expect: 5 nil 5
 
 // An assertion does not convert the value.
-_, ok = (5).(float)
+_, ok = five.(float)
 println(ok)                         // expect: false
 
 loop:

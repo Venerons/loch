@@ -1,0 +1,17 @@
+var n int = "four"        // expect check error: cannot use "four" (string) as int
+var text = "a"
+n = text                  // expect check error: cannot use text (string) as int
+var i = 1
+i = 2.5                   // expect check error: cannot use 2.5 (float) as int
+i, text = 2, 3            // expect check error: cannot use 3 (int) as string
+var a, d int = 1, "b"     // expect check error: cannot use "b" (string) as int
+var two, results = pair()
+two = results             // expect check error: cannot use results (string) as int
+var p, q int = pair()     // expect check error: cannot use string as int
+fn pair() (int, string) { return 1, "a" }
+var one = pair()          // expect check error: the function returns 2 values, but 1 expected
+{
+  x := 1
+  x, y := "a", 2          // expect check error: cannot use "a" (string) as int
+  println(x, y)
+}

@@ -22,7 +22,8 @@ println(g.names)                        // expect: ["a", "b"]
 
 // Types of other modules can be used everywhere.
 println(geometry.Side.Right, geometry.Side(0))  // expect: Right Left
-var _, ok = p.(geometry.Point)
+var value any = p
+var _, ok = value.(geometry.Point)
 println(ok)                             // expect: true
 type Shape struct {
   geometry.Point
@@ -30,6 +31,6 @@ type Shape struct {
 }
 var s = Shape{Point: p, side: g.Side.Left}
 println(s.norm(), s.side)               // expect: 25 Left
-switch p.(type) {
+switch value.(type) {
   case g.Point: println("a point")      // expect: a point
 }

@@ -1,1 +1,2 @@
-println([1].size)   // expect runtime error: TypeError: array has no member size
+var x any = [1]
+println(x.size)   // expect runtime error: TypeError: array has no member size

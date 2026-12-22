@@ -1,2 +1,3 @@
 fn f(a) { }
-defer f()   // expect runtime error: TypeError: f expects 1 arguments, not 0
+var g any = f
+defer g()   // expect runtime error: TypeError: f expects 1 arguments, not 0

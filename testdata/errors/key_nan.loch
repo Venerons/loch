@@ -1,2 +1,2 @@
-var m = {}
+var m map[float]int = {}
 m[0.0 / 0] = 1   // expect runtime error: ConversionError: NaN cannot be the key of a map

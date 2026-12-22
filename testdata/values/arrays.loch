@@ -1,4 +1,4 @@
-var a = [1, 2, 3]
+var a []any = [1, 2, 3]
 a.push(4)
 a.push(5, 6)
 println(a, a.length)            // expect: [1, 2, 3, 4, 5, 6] 6
@@ -23,7 +23,7 @@ d.clear()
 println(b, b.length)            // expect: [] 0
 
 // An array that contains itself.
-var cycle = [1]
+var cycle []any = [1]
 cycle.push(cycle)
 println(cycle)                  // expect: [1, [...]]
 var twice = [[1]]

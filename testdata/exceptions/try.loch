@@ -15,7 +15,8 @@ fn attempt(action) {
 println(attempt(fn () { }))                 // expect: completed
 println(attempt(fn () { _ = 1 / 0 }))       // expect: division: division by zero
 println(attempt(fn () { [].pop() }))        // expect: index: pop on an empty array
-println(attempt(fn () { nil.x() }))         // expect: other: NilError: cannot access x: the value is nil
+var nothing
+println(attempt(fn () { nothing.x() }))     // expect: other: NilError: cannot access x: the value is nil
 println(attempt(fn () { throw errors.new("custom") }))   // expect: other: Error: custom
 
 // If no clause matches, the exception reaches the enclosing try statement.

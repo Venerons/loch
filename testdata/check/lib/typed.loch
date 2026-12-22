@@ -1,0 +1,4 @@
+export type Size struct { width, height float }
+export type Side enum { Left, Right }
+export var unit = Size{width: 1, height: 1}
+export fn area(width, height float) float { return width * height }

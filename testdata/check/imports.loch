@@ -1,0 +1,14 @@
+import "./lib/typed"
+import "std/errors"
+import . "std/errors"
+
+println(typed.area(2, "3"))       // expect check error: cannot use "3" (string) as float
+println(typed.unit.missing)       // expect check error: Size has no member missing
+var size typed.Size = 5           // expect check error: cannot use 5 (int) as Size
+typed.unit = size                 // expect check error: cannot assign to unit: it belongs to another module
+println(typed)                    // expect check error: typed is a module, not a value
+println(typed.Size)               // expect check error: Size is a type, not a value
+println(typed.Missing(1))         // expect check error: Missing is not exported by ./lib/typed
+println(errors.wrap("a", "b"))    // expect check error: cannot use "a" (string) as error: string has no method message
+println(cause(new("a")).code)     // expect check error: error has no member code
+println(typed.Side.Up)            // expect check error: Side has no enumerator Up

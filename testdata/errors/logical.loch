@@ -1,1 +1,2 @@
-println(true && 1)   // expect runtime error: TypeError: the operands of && must be bool, not int
+var x any = 1
+println(true && x)   // expect runtime error: TypeError: the operands of && must be bool, not int

@@ -1,2 +1,3 @@
 type E enum { A }
-println(E.A < 1)   // expect runtime error: TypeError: cannot compare E and int
+var x any = 1
+println(E.A < x)   // expect runtime error: TypeError: cannot compare E and int

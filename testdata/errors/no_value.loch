@@ -1,2 +1,3 @@
 fn f() { }
-println(f())   // expect runtime error: TypeError: the function does not return a value
+var g any = f
+println(g())   // expect runtime error: TypeError: the function does not return a value

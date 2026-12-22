@@ -24,7 +24,8 @@ var p = Puppy{Dog: d, age: 1}
 println(p.name, p.breed, p.sound()) // expect: max beagle woof, not ...
 
 type Describer interface { describe() string }
-println(p.(Describer).describe())   // expect: I am max
+var describer Describer = p
+println(describer.describe())   // expect: I am max
 
 // An embedded interface promotes the methods of the value it contains.
 type Loud struct { Describer }

@@ -1,0 +1,13 @@
+var b byte = 255
+var c byte = 300          // expect check error: cannot use 300 (int) as byte
+b = -1                    // expect check error: cannot use -1 (int) as byte
+b++
+b += 1
+b += 300                  // expect check error: cannot use int as byte
+b = b + 1                 // expect check error: cannot use int as byte
+var whole int = 2.0
+var half int = 2.5        // expect check error: cannot use 2.5 (float) as int
+var f float = b
+f = 1
+whole = f                 // expect check error: cannot use f (float) as int
+whole /= 0.5              // expect check error: cannot use float as int

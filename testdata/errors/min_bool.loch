@@ -1,1 +1,2 @@
-println(max(true))   // expect runtime error: TypeError: cannot compare bool and bool
+var x any = true
+println(max(x))   // expect runtime error: TypeError: cannot compare bool and bool

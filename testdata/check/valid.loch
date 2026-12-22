@@ -1,0 +1,69 @@
+// Programs that the checker must accept, because the types are right or because
+// they are only known at run time.
+import "std/errors"
+
+// Dynamic values can be used everywhere.
+var data any = {users: [{name: "ada", tags: ["x"]}]}
+println(data.users[0].name + "!", data.users[0].tags[0])  // expect: ada! x
+var name string = data.users[0].name
+fn later() { return declared_later * 2 }
+var declared_later = 21
+println(later())                    // expect: 42
+
+// Literals take the type required by the context.
+var bytes []byte = [1, 2, 255]
+var floats []float = [1, 2.5]
+var nested map[string][]float = {a: [1], b: []}
+var optional ?[]string = []
+type Handler fn(int) int
+type Options struct {
+  handler Handler
+  sizes map[string]float
+  note ?string
+}
+var options = Options{handler: fn (x) { return x + 1 }, sizes: {a: 1}, note: nil}
+println(options.handler(1), options.sizes)  // expect: 2 {a: 1}
+fn sizes() []float { return [1, 2] }
+println(sizes(), bytes, nested, optional)   // expect: [1, 2] [1, 2, 255] {a: [1], b: []} []
+
+// A declared type and the one it is defined from can be converted.
+fn increment(x int) int { return x + 1 }
+var handler = Handler(increment)
+println(handler(1))                 // expect: 2
+type Flag bool
+type Pair struct { a, b int }
+type Couple Pair
+if Flag(true) { println(Couple(Pair{a: 1, b: 2})) }   // expect: Couple{a: 1, b: 2}
+
+// Numbers.
+println(max(1, 2.5) / 2, min(1, 2.5) / 2)   // expect: 1.25 0.5
+var whole int = 3.0
+type Meters float
+println(Meters(1) + whole, 2 * Meters(1.5)) // expect: 4 3
+
+// Values that may be nil: for now they are not verified.
+var ages map[string]int = {ada: 36}
+ages["ada"] += 1
+println(ages["ada"] + 1, (ages["alan"] ?? 0) + 1)     // expect: 38 1
+var first, second ?string = nil, "b"
+println((first ?? second ?? "c").length)    // expect: 1
+
+// Interfaces.
+type Named interface { name() string }
+type User struct { id int }
+fn (u User) name() string { return "user ${u.id}" }
+fn show(values ...Named) { for v in values { print(v.name(), "") } }
+show(User{id: 1}, User{id: 2})
+println()                           // expect: user 1 user 2
+var users = [User{id: 3}]
+var list []Named = [users[0]]
+var named Named = users[0]
+println(named == users[0], list.length)     // expect: true 1
+
+// Errors.
+try {
+  throw errors.new("a")
+} catch e errors.IndexError {
+} catch e {
+  println(e.message().length)       // expect: 1
+}

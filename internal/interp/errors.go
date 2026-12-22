@@ -155,8 +155,9 @@ func (in *Interpreter) describe(exception *Exception) {
 }
 
 // fail stops the program because of a mistake in its text, such as an undefined
-// name. These are not exceptions, and cannot be caught: in stage 4 the checker
-// will find them before the program is executed.
+// name. These are not exceptions, and cannot be caught. The checker finds nearly
+// all of them before the program is executed; what remains is, for example, a
+// function called before the declaration of a module variable that it uses.
 func fail(pos token.Position, format string, args ...any) {
 	panic(&token.Error{Pos: pos, Message: fmt.Sprintf(format, args...)})
 }

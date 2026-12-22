@@ -10,6 +10,6 @@ println(yes("c") || yes("d"))
 // expect: true
 println(!true, !false && true)              // expect: false true
 
-println(nil ?? 1, 2 ?? 1, false ?? 1)       // expect: 1 2 false
+println(nil ?? 1, 2 ?? 1, false ?? true)    // expect: 1 2 false
 println(nil ?? nil ?? "x")                  // expect: x
 println(1 ?? yes("never"))                  // expect: 1

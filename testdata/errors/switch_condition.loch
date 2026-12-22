@@ -1,3 +1,4 @@
+var x any = 1
 switch {
-  case 1:   // expect runtime error: TypeError: a condition must be a bool, not int
+  case x:   // expect runtime error: TypeError: a condition must be a bool, not int
 }

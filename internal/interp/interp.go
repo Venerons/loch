@@ -2,8 +2,9 @@
 // of statement and expression corresponds to a method that executes it, calling
 // itself recursively for the nodes it contains.
 //
-// For now there is no checker: type annotations are ignored, and every
-// operation is verified when it is executed.
+// Programs are first verified by the package checker, but for now the types that
+// it finds are not used here: type annotations are ignored, and every operation
+// is verified when it is executed.
 package interp
 
 import (

@@ -1,1 +1,2 @@
-println(string(5))   // expect runtime error: TypeError: cannot convert int to string: use tostring
+var x any = 5
+println(string(x))   // expect runtime error: TypeError: cannot convert int to string: use tostring

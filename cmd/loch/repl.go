@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/checker"
 	"github.com/venerons/loch/internal/interp"
 	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/parser"
@@ -24,8 +25,7 @@ const (
 //
 // This is often called a REPL: read, evaluate, print, loop.
 func interact(input io.Reader, output io.Writer) {
-	interpreter := interp.New(output)
-	modules := loader.New()
+	s := session{loader.New(), checker.New(), interp.New(output)}
 	reader := bufio.NewReader(input)
 	entry := ""
 	for {
@@ -45,7 +45,7 @@ func interact(input io.Reader, output io.Writer) {
 		}
 		entry = ""
 		if err == nil {
-			err = execute(interpreter, modules, tree)
+			err = s.execute(tree)
 		}
 		if atEnd {
 			fmt.Fprintln(output) // leave the line of the prompt
@@ -59,19 +59,39 @@ func interact(input io.Reader, output io.Writer) {
 	}
 }
 
-// execute loads the modules imported by an entry and executes it. The paths of
-// the modules are relative to the current directory.
-func execute(interpreter *interp.Interpreter, modules *loader.Loader, tree *ast.File) error {
-	entry, err := modules.LoadImports(tree, ".")
+// session contains what remembers the previous entries.
+type session struct {
+	modules     *loader.Loader
+	checker     *checker.Checker
+	interpreter *interp.Interpreter
+}
+
+// execute loads the modules imported by an entry, whose paths are relative to
+// the current directory, then checks the entry and executes it.
+func (s *session) execute(tree *ast.File) error {
+	entry, err := s.modules.LoadImports(tree, ".")
 	if err != nil {
 		return err
 	}
-	return interpreter.RunEntry(entry)
+	var mistakes []error
+	for _, mistake := range s.checker.CheckEntry(entry) {
+		mistakes = append(mistakes, mistake)
+	}
+	if len(mistakes) > 0 {
+		return errors.Join(mistakes...)
+	}
+	return s.interpreter.RunEntry(entry)
 }
 
 // reportEntryError describes an error without its position, which is not useful
 // when the entry is just above.
 func reportEntryError(output io.Writer, err error) {
+	if list, ok := err.(interface{ Unwrap() []error }); ok { // see errors.Join
+		for _, err := range list.Unwrap() {
+			reportEntryError(output, err)
+		}
+		return
+	}
 	var thrown *interp.Exception
 	var mistake *token.Error
 	switch {

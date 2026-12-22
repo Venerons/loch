@@ -1,0 +1,393 @@
+package checker
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+
+	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
+)
+
+// loosen returns T for the type ?T, and the other types as they are.
+//
+// An optional value should not be used before making sure that it is not nil.
+// However, to recognize a program that does so, the checker must follow the
+// paths of the execution, which it is not able to do yet. For now, it is the
+// interpreter that finds the values that are nil by mistake.
+func loosen(t *types.Type) *types.Type {
+	if t.Kind == types.Optional {
+		return t.Element
+	}
+	return t
+}
+
+// assignable is types.Assignable, with the tolerance described in loosen.
+func assignable(from, to *types.Type) bool {
+	return types.Assignable(from, to) || types.Assignable(loosen(from), to)
+}
+
+// expression returns the type of an expression that must have one value.
+func (c *Checker) expression(expr ast.Expr, s *scope) *types.Type {
+	return c.expressionFor(expr, nil, s)
+}
+
+// expect checks an expression used where a value of the given type is required,
+// and returns its type.
+func (c *Checker) expect(expr ast.Expr, wanted *types.Type, s *scope) *types.Type {
+	t := c.expressionFor(expr, wanted, s)
+	if !assignable(t, wanted) {
+		c.mismatch(expr.Pos(), describe(expr, t), t, wanted)
+	}
+	return t
+}
+
+// mismatch reports that a value cannot be used where another type is required.
+func (c *Checker) mismatch(pos token.Position, value string, t, wanted *types.Type) {
+	if target := loosen(wanted); target.Kind == types.Interface && t.Kind != types.Nil {
+		c.fail(pos, "cannot use %s as %v: %s", value, wanted, whyNotImplemented(loosen(t), target))
+		return
+	}
+	c.fail(pos, "cannot use %s as %v", value, wanted)
+}
+
+// whyNotImplemented explains why a type does not implement an interface.
+func whyNotImplemented(t, interfaceType *types.Type) string {
+	name := types.MissingMethod(t, interfaceType)
+	required := interfaceType.Methods[name]
+	if member := t.Member(name); member != nil && !member.IsField {
+		return fmt.Sprintf("its method %s is %v, not %v", name, member.Type, required)
+	}
+	return fmt.Sprintf("%v has no method %s", t, name)
+}
+
+// expressionFor returns the type of an expression. If wanted is not nil it is
+// the type required by the context: literals take it if they can, since the
+// type of [1, 2] or fn (x) { ... } depends on where they are used. For the
+// other expressions, and if the literal has mistakes, the result may be a
+// different type.
+func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *types.Type {
+	if wanted != nil {
+		wanted = loosen(wanted)
+		if t := literalType(expr, wanted); t != nil {
+			return t
+		}
+	}
+	switch n := expr.(type) {
+	case *ast.Ident:
+		sym := c.find(n.Pos(), n.Name, s)
+		if sym == nil {
+			return types.AnyType
+		}
+		return c.value(n.Pos(), n.Name, sym)
+	case *ast.IntLit:
+		return types.IntType
+	case *ast.FloatLit:
+		return types.FloatType
+	case *ast.StringLit:
+		return types.StringType
+	case *ast.Interpolation:
+		for _, value := range n.Values {
+			c.expression(value, s)
+		}
+		return types.StringType
+	case *ast.ArrayLit:
+		return c.arrayLiteral(n, wanted, s)
+	case *ast.MapLit:
+		return c.mapLiteral(n, wanted, s)
+	case *ast.FunctionLit:
+		if wanted != nil && wanted.Kind != types.Function {
+			wanted = nil
+		}
+		t := c.signature(n.Signature, n.ReturnsValue, wanted, s)
+		c.checkBody(n, c.functionScope(n, t, s))
+		if wanted != nil && types.SameStructure(t, wanted) {
+			return wanted // which may be a declared type
+		}
+		return t
+	case *ast.StructLit:
+		return c.structLiteral(n, s)
+	case *ast.TypeAssertion:
+		return c.typeAssertion(n, s)
+	case *ast.Unary:
+		return c.unary(n, s)
+	case *ast.Binary:
+		return c.binary(n, s)
+	case *ast.Selector:
+		return c.selector(n, s)
+	case *ast.Index:
+		return c.index(n, s)
+	case *ast.Slice:
+		object := loosen(c.expression(n.Object, s))
+		for _, limit := range []ast.Expr{n.Low, n.High} {
+			if limit != nil {
+				c.integer(limit, "an index", s)
+			}
+		}
+		switch object.Kind {
+		case types.Any, types.Array, types.String:
+			return object
+		}
+		c.fail(n.Pos(), "cannot slice %v", object)
+		return types.AnyType
+	default:
+		return c.singleResult(expr.(*ast.Call), wanted, s) // the only kind left
+	}
+}
+
+// value returns the type of the value of a symbol.
+func (c *Checker) value(pos token.Position, name string, sym *symbol) *types.Type {
+	switch sym.kind {
+	case typeSymbol:
+		c.fail(pos, "%s is a type, not a value", name)
+		return types.AnyType
+	case moduleSymbol:
+		c.fail(pos, "%s is a module, not a value", name)
+		return types.AnyType
+	}
+	return sym.typ
+}
+
+// literalType returns the type taken by a numeric literal where a value of the
+// given type is required. It is nil if the expression is not a numeric literal,
+// or if it cannot have that type.
+func literalType(expr ast.Expr, wanted *types.Type) *types.Type {
+	negative := false
+	if n, ok := expr.(*ast.Unary); ok && n.Operator == token.Minus {
+		negative = true
+		expr = n.Operand
+	}
+	var fits bool
+	switch n := expr.(type) {
+	case *ast.IntLit:
+		value := n.Value
+		if negative {
+			value = -value
+		}
+		fits = wanted.IsNumeric() && (wanted.Kind != types.Byte || 0 <= value && value <= 255)
+	case *ast.FloatLit:
+		value := n.Value
+		if negative {
+			value = -value
+		}
+		switch wanted.Kind {
+		case types.Float:
+			fits = true
+		case types.Int:
+			fits = value == math.Trunc(value) && value >= -(1<<63) && value < 1<<63
+		case types.Byte:
+			fits = value == math.Trunc(value) && 0 <= value && value <= 255
+		}
+	}
+	if !fits {
+		return nil
+	}
+	return wanted
+}
+
+// describe returns the description of an expression for error messages: its
+// text, if it is short, and its type.
+func describe(expr ast.Expr, t *types.Type) string {
+	text := source(expr)
+	if text == "" || text == t.String() {
+		return t.String()
+	}
+	return fmt.Sprintf("%s (%v)", text, t)
+}
+
+// source returns the text of simple expressions, and an empty string for the
+// others.
+func source(expr ast.Expr) string {
+	switch n := expr.(type) {
+	case *ast.Ident:
+		return n.Name
+	case *ast.IntLit:
+		return strconv.FormatInt(n.Value, 10)
+	case *ast.FloatLit:
+		return strconv.FormatFloat(n.Value, 'g', -1, 64)
+	case *ast.StringLit:
+		if len(n.Value) <= 20 {
+			return strconv.Quote(n.Value)
+		}
+	case *ast.Unary:
+		if operand := source(n.Operand); operand != "" {
+			return n.Operator.String() + operand
+		}
+	case *ast.Selector:
+		if object := source(n.Object); object != "" {
+			return object + "." + n.Name
+		}
+	}
+	return ""
+}
+
+func (c *Checker) arrayLiteral(n *ast.ArrayLit, wanted *types.Type, s *scope) *types.Type {
+	if wanted != nil && wanted.Kind == types.Array {
+		for _, element := range n.Elements {
+			c.expect(element, wanted.Element, s)
+		}
+		return wanted
+	}
+	// Without a type required by the context, it depends on the elements.
+	var common *types.Type
+	for i, element := range n.Elements {
+		t := c.expression(element, s)
+		switch {
+		case i == 0:
+			common = t
+		case !types.Identical(t, common):
+			common = types.AnyType
+		}
+	}
+	if common == nil || common.Kind == types.Nil {
+		common = types.AnyType
+	}
+	return types.ArrayOf(common)
+}
+
+func (c *Checker) mapLiteral(n *ast.MapLit, wanted *types.Type, s *scope) *types.Type {
+	if wanted != nil && wanted.Kind == types.Map {
+		for _, entry := range n.Entries {
+			c.expect(entry.Key, wanted.Key, s)
+			c.expect(entry.Value, wanted.Element, s)
+		}
+		return wanted
+	}
+	for _, entry := range n.Entries {
+		if key := c.expression(entry.Key, s); !assignable(key, types.StringType) {
+			c.fail(entry.Key.Pos(), "the keys of an object must be strings, not %v: for other keys, "+
+				"the literal must be used where a map type is required", key)
+		}
+		c.expression(entry.Value, s)
+	}
+	return types.ObjectType
+}
+
+func (c *Checker) structLiteral(n *ast.StructLit, s *scope) *types.Type {
+	t, isType := c.typeName(n.Type, s)
+	if !isType || t.Kind != types.Struct {
+		errors := len(c.errors)
+		if !isType {
+			c.expression(n.Type, s) // to report undefined names
+		}
+		isMistake := isType && t.Kind == types.Any && source(n.Type) != "any"
+		if len(c.errors) == errors && !isMistake {
+			c.fail(n.Pos(), "a struct literal must begin with the name of a struct type")
+		}
+		for _, field := range n.Fields {
+			c.expression(field.Value, s)
+		}
+		return types.AnyType
+	}
+
+	given := make(map[string]bool)
+	for _, f := range n.Fields {
+		if given[f.Name] {
+			c.fail(f.Pos(), "the field %s is given twice", f.Name)
+		}
+		given[f.Name] = true
+		if field := t.Field(f.Name); field != nil {
+			c.expect(f.Value, field.Type, s)
+		} else {
+			c.fail(f.Pos(), "%v has no field %s", t, f.Name)
+			c.expression(f.Value, s)
+		}
+	}
+	for _, field := range t.Fields {
+		if !given[field.Name] && field.Type.Kind != types.Any {
+			c.fail(n.Pos(), "the field %s of %v has no value", field.Name, t)
+		}
+	}
+	return t
+}
+
+// functionScope returns the scope for the body of a function of type t, with
+// its parameters.
+func (c *Checker) functionScope(n *ast.FunctionLit, t *types.Type, s *scope) *scope {
+	body := newScope(s)
+	body.function = &function{
+		results: t.Results,
+		untyped: n.Signature.Results == nil && len(t.Results) == 1 && t.Results[0] == types.AnyType,
+		order:   c.order,
+	}
+	for i, parameter := range n.Signature.Parameters {
+		typ := t.Parameters[i]
+		if parameter.Variadic {
+			typ = types.ArrayOf(typ)
+		}
+		c.declareVariable(&ast.Ident{At: parameter.At, Name: parameter.Name}, typ, body)
+	}
+	return body
+}
+
+// checkBody checks the body of a function, in the given scope. It does so later,
+// because a function can use the module variables declared after it.
+func (c *Checker) checkBody(n *ast.FunctionLit, body *scope) {
+	c.later(func() { c.statements(n.Body.Statements, body) })
+}
+
+// hasDynamicType reports whether the values of a type can have different types
+// at run time, so that it makes sense to ask which one it is.
+func hasDynamicType(t *types.Type) bool {
+	t = loosen(t)
+	return t.Kind == types.Any || t.Kind == types.Interface
+}
+
+// possibleType verifies that a value of an interface type can be of type t.
+func (c *Checker) possibleType(pos token.Position, value, t *types.Type) {
+	value, t = loosen(value), loosen(t)
+	if value.Kind != types.Interface || t.Kind == types.Interface || t.Kind == types.Any {
+		return
+	}
+	if types.MissingMethod(t, value) != "" {
+		c.fail(pos, "a value of type %v cannot be %v: %s", value, t, whyNotImplemented(t, value))
+	}
+}
+
+func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
+	value, t := c.expression(n.Object, s), c.resolve(n.Type, s)
+	if !hasDynamicType(value) {
+		c.fail(n.Pos(), "a type assertion requires a value of type any or of an interface type, not %v", value)
+		return t
+	}
+	c.possibleType(n.Pos(), value, t)
+	return t
+}
+
+func (c *Checker) index(n *ast.Index, s *scope) *types.Type {
+	object := loosen(c.expression(n.Object, s))
+	c.key(n, object, s)
+	switch object.Kind {
+	case types.String:
+		return types.ByteType
+	case types.Array:
+		return object.Element
+	case types.Map:
+		return types.OptionalOf(object.Element)
+	}
+	return types.AnyType
+}
+
+// key checks the key of x[key], given the type of x.
+func (c *Checker) key(n *ast.Index, object *types.Type, s *scope) {
+	switch object.Kind {
+	case types.String, types.Array:
+		c.integer(n.Key, "an index", s)
+	case types.Map:
+		c.expect(n.Key, object.Key, s)
+	default:
+		if object.Kind != types.Any {
+			c.fail(n.Pos(), "cannot index %v", object)
+		}
+		c.expression(n.Key, s)
+	}
+}
+
+// integer checks an expression that must be an integer. What it is used for
+// appears in the error message.
+func (c *Checker) integer(expr ast.Expr, what string, s *scope) {
+	if t := loosen(c.expression(expr, s)); !t.IsInteger() && t.Kind != types.Any {
+		c.fail(expr.Pos(), "%s must be an int, not %v", what, t)
+	}
+}

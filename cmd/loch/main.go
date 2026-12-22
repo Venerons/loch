@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime/debug"
 
+	"github.com/venerons/loch/internal/checker"
 	"github.com/venerons/loch/internal/interp"
 	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/token"
@@ -36,8 +37,10 @@ func main() {
 	switch command := os.Args[1]; command {
 	case "run":
 		os.Exit(run(os.Args[2:]))
-	case "check", "fmt":
-		fail(command + ": not implemented yet")
+	case "check":
+		os.Exit(check(os.Args[2:]))
+	case "fmt":
+		fail("fmt: not implemented yet")
 	case "version", "--version":
 		fmt.Println("loch " + version())
 	case "help", "-h", "--help":
@@ -51,28 +54,13 @@ func main() {
 // run executes "loch run" with the given arguments and returns the exit status:
 // 1 if the program ends with an exception, 2 if the program is not valid.
 func run(arguments []string) int {
-	flags := flag.NewFlagSet("loch run", flag.ExitOnError)
-	strict := flags.Bool("strict", false, "report every implicit use of the type any")
-	flags.Parse(arguments)
-	if flags.NArg() == 0 {
-		fail("run: no file given")
-	}
-	if *strict {
-		fail("run: --strict is not implemented yet")
-	}
-
-	// The other arguments are for the program, which will be able to read them
-	// when the module std/os is available.
-	program, err := loader.New().Load(flags.Arg(0))
-	if err != nil {
-		var sourceError *token.Error
-		if !errors.As(err, &sourceError) {
-			fail(err.Error())
-		}
-		fmt.Fprintln(os.Stderr, err)
+	// The arguments after the file are for the program, which will be able to
+	// read them when the module std/os is available.
+	program := loadAndCheck(parseFlags("run", arguments)[0])
+	if program == nil {
 		return 2
 	}
-	err = interp.New(os.Stdout).Run(program)
+	err := interp.New(os.Stdout).Run(program)
 	if err == nil {
 		return 0
 	}
@@ -83,6 +71,56 @@ func run(arguments []string) int {
 		return 1
 	}
 	return 2
+}
+
+// check executes "loch check" with the given arguments and returns the exit
+// status: 2 if the program is not valid.
+func check(arguments []string) int {
+	files := parseFlags("check", arguments)
+	if len(files) > 1 {
+		fail("check: only one file can be given; the modules it imports are checked too")
+	}
+	if loadAndCheck(files[0]) == nil {
+		return 2
+	}
+	return 0
+}
+
+// parseFlags interprets the options of a command that requires a file, and
+// returns the arguments that follow them.
+func parseFlags(command string, arguments []string) []string {
+	flags := flag.NewFlagSet("loch "+command, flag.ExitOnError)
+	strict := flags.Bool("strict", false, "report every implicit use of the type any")
+	flags.Parse(arguments)
+	if flags.NArg() == 0 {
+		fail(command + ": no file given")
+	}
+	if *strict {
+		fail(command + ": --strict is not implemented yet")
+	}
+	return flags.Args()
+}
+
+// loadAndCheck reads and checks a program. If there are mistakes, it writes
+// them to standard error and returns nil.
+func loadAndCheck(file string) *loader.Module {
+	program, err := loader.New().Load(file)
+	if err != nil {
+		var sourceError *token.Error
+		if !errors.As(err, &sourceError) {
+			fail(err.Error())
+		}
+		fmt.Fprintln(os.Stderr, err)
+		return nil
+	}
+	mistakes := checker.New().Check(program)
+	for _, mistake := range mistakes {
+		fmt.Fprintln(os.Stderr, mistake)
+	}
+	if len(mistakes) > 0 {
+		return nil
+	}
+	return program
 }
 
 // version returns the version of this executable.

@@ -1,1 +1,2 @@
-println([1]["0"])   // expect runtime error: TypeError: an index must be an int, not string
+var key any = "0"
+println([1][key])   // expect runtime error: TypeError: an index must be an int, not string

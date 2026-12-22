@@ -8,6 +8,8 @@ println(e.cause(second) == first, e.cause(first))   // expect: true nil
 println(typeof(first), typeof(second))          // expect: Error Error
 println("[${stack(first)}]")                    // expect: []
 
-try { _ = "a" - 1 } catch err TypeError { println(err) }  // expect: TypeError: cannot apply - to string and int
+var text any = "a"
+try { _ = text - 1 } catch err TypeError { println(err) }  // expect: TypeError: cannot apply - to string and int
 
-try { throw e.new(5) } catch err { println(err) }   // expect: TypeError: the message of an error must be a string, not int
+var number any = 5
+try { throw e.new(number) } catch err { println(err) }   // expect: TypeError: the message of an error must be a string, not int

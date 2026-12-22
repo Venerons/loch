@@ -1,5 +1,5 @@
 var a int = 1
-var b, c = 2, "three"
+var b, c any = 2, "three"
 var d
 var (
   e = 5

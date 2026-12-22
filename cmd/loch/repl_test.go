@@ -23,11 +23,25 @@ func TestInteract(t *testing.T) {
 		{"incomplete at the end", "fn f() {", "> \ncheck error: expected }, found end of file\n"},
 		{"import", "import \"./lib\"\nlib.next()\nlib.next()\nimport \"./none\"\nlib.count\n",
 			"> > 1\n> 2\n> check error: the file none.loch does not exist\n> 2\n> \n"},
+		{"check errors", "var xs = [1, 2]\nxs.push(\"four\")\nxs.length + \"a\" + b\nxs\n",
+			"> > check error: cannot use \"four\" (string) as int\n" +
+				"> check error: cannot add int and string\ncheck error: undefined: b\n> [1, 2]\n> \n"},
+		// An entry with mistakes leaves no trace.
+		{"rejected entry", "type A int\nfn (a A) m() { }; var x = 1 + \"a\"\nx\nA(1).m()\n",
+			"> > check error: cannot add int and string\n> check error: undefined: x\n" +
+				"> check error: A has no member m\n> \n"},
+		{"rejected import", "import \"./wrong\"\nimport \"./wrong\"\n",
+			"> check error: undefined: x\n> check error: undefined: x\n> \n"},
+		{"types of the session", "type A struct { x int }\nfn (a A) double() int { return a.x * 2 }\nvar a = A{x: 2}\na.double()\na.y\n",
+			"> > > > 4\n> check error: A has no member y\n> \n"},
 	}
 
 	t.Chdir(t.TempDir())
 	library := "export var count = 0\nexport fn next() { count++; return count }"
 	if err := os.WriteFile("lib.loch", []byte(library), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("wrong.loch", []byte("println(x)"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range tests {

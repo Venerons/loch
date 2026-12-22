@@ -1,1 +1,2 @@
-for x in 5 { }   // expect runtime error: TypeError: cannot iterate over int
+var x any = 5
+for y in x { }   // expect runtime error: TypeError: cannot iterate over int

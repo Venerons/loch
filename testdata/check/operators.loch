@@ -1,0 +1,23 @@
+println(1 + "a")          // expect check error: cannot add int and string
+println("a" * 2)          // expect check error: cannot apply * to string and int
+println(1.5 & 1)          // expect check error: cannot apply & to float and int
+println(-"a")             // expect check error: cannot apply - to string
+println(!1)               // expect check error: cannot apply ! to int
+println(nil + 1)          // expect check error: cannot add nil and int
+println(true && 1)        // expect check error: the operands of && must be bool, not int
+println(1 < "a")          // expect check error: cannot compare int and string with <
+println(true < false)     // expect check error: cannot compare bool and bool with <
+println(1 == "1")         // expect check error: cannot compare int and string
+println(1 == nil)         // expect check error: a value of type int is never nil
+println(println == print) // expect check error: functions cannot be compared
+println(min(1, "a"))      // expect check error: cannot compare string and int with <
+var name ?string = nil
+println((name ?? 5))      // expect check error: cannot use 5 (int) as string
+
+type Meters float
+type Feet float
+println(Meters(1) + Feet(1))    // expect check error: cannot add Meters and Feet
+type Color enum { Red }
+println(Color.Red + 1)    // expect check error: cannot add Color and int
+println(Color.Red == 0)   // expect check error: cannot compare Color and int
+println(Color.Blue)       // expect check error: Color has no enumerator Blue

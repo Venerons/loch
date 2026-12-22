@@ -1,0 +1,28 @@
+type Point struct { x, y float }
+fn (p Point) norm() float { return p.x * p.x + p.y * p.y }
+
+var p = Point{x: 1, y: 2}
+println(p.z)              // expect check error: Point has no member z
+p.z = 1                   // expect check error: Point has no field z
+p.x = "a"                 // expect check error: cannot use "a" (string) as float
+p.norm = 1                // expect check error: cannot assign to norm: it is a method of Point
+p.norm(1)                 // expect check error: Point.norm expects 0 arguments, not 1
+var q = Point{x: 1, y: "b"}         // expect check error: cannot use "b" (string) as float
+var r = Point{x: 1}       // expect check error: the field y of Point has no value
+
+var list = [1, 2]
+list.push("three")        // expect check error: cannot use "three" (string) as int
+list[0] = "a"             // expect check error: cannot use "a" (string) as int
+list["a"] = 1             // expect check error: an index must be an int, not string
+list.length = 0           // expect check error: cannot assign to the built-in member length
+println(list[1:"a"])      // expect check error: an index must be an int, not string
+println(list.size)        // expect check error: []int has no member size
+println(5[0], 1)          // expect check error: cannot index int
+"abc"[0] = 1              // expect check error: strings cannot be modified
+
+var ages map[string]int = {ada: 36, alan: "41"}   // expect check error: cannot use "41" (string) as int
+ages[1] = 1               // expect check error: cannot use 1 (int) as string
+println(ages.ada)         // expect check error: map[string]int has no member ada: use ["ada"] for the entry
+var object = {[1]: 2}     // expect check error: the keys of an object must be strings, not int
+object.length = 1         // expect check error: cannot assign to the built-in member length: use ["length"]
+nil.x()                   // expect check error: cannot access x: the value is nil

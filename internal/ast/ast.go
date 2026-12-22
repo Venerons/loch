@@ -31,6 +31,38 @@ type File struct {
 	HasDefer   bool // like Block.HasDefer
 }
 
+// ExportedNames returns the names declared with export, in order. It may include
+// the blank identifier.
+func (f *File) ExportedNames() []string {
+	var names []string
+	addVariables := func(decl *VarDecl) {
+		for _, name := range decl.Names {
+			if decl.Exported {
+				names = append(names, name.Name)
+			}
+		}
+	}
+	for _, statement := range f.Statements {
+		switch n := statement.(type) {
+		case *VarDecl:
+			addVariables(n)
+		case *VarGroup:
+			for _, decl := range n.Decls {
+				addVariables(decl)
+			}
+		case *TypeDecl:
+			if n.Exported {
+				names = append(names, n.Name)
+			}
+		case *FunctionDecl:
+			if n.Exported {
+				names = append(names, n.Name)
+			}
+		}
+	}
+	return names
+}
+
 // Import is the import of a module. Name is the name given to the module, or "."
 // if its exported names are imported directly.
 type Import struct {

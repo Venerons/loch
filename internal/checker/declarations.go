@@ -1,0 +1,308 @@
+package checker
+
+import (
+	"maps"
+	"slices"
+
+	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
+)
+
+// definition is the declaration of a type, and the scope that contains it.
+type definition struct {
+	decl  *ast.TypeDecl
+	scope *scope
+}
+
+// declareAll declares the types, methods and functions of a module, which are
+// visible everywhere in it, also before their declaration.
+func (c *Checker) declareAll(statements []ast.Stmt) {
+	s := c.module.scope
+	var decls []*ast.TypeDecl
+	for _, statement := range statements {
+		if decl, ok := statement.(*ast.TypeDecl); ok {
+			decls = append(decls, decl)
+		}
+	}
+	for _, t := range c.declareTypes(decls, s) {
+		c.module.declared[t] = true
+	}
+
+	for _, statement := range statements {
+		switch n := statement.(type) {
+		case *ast.FunctionDecl:
+			c.declareFunction(n, s)
+		case *ast.MethodDecl:
+			c.declareMethod(n, s)
+		}
+	}
+}
+
+func (c *Checker) declareFunction(n *ast.FunctionDecl, s *scope) {
+	t := c.signature(n.Function.Signature, n.Function.ReturnsValue, nil, s)
+	c.declare(n.Pos(), n.Name, &symbol{kind: constantSymbol, typ: t}, s)
+	c.checkBody(n.Function, c.functionScope(n.Function, t, s))
+}
+
+// declareTypes declares a group of types that may refer to each other, and
+// returns the new ones. This is done in steps: first all the names are declared,
+// with types still to be completed, and then each type is completed.
+func (c *Checker) declareTypes(decls []*ast.TypeDecl, s *scope) (declared []*types.Type) {
+	var positions []token.Position // of the new types
+	for _, decl := range decls {
+		if decl.Alias {
+			c.declare(decl.Pos(), decl.Name, &symbol{kind: typeSymbol, alias: decl}, s)
+			continue
+		}
+		t := &types.Type{Name: decl.Name}
+		c.definitions[t] = definition{decl, s}
+		c.declare(decl.Pos(), decl.Name, &symbol{kind: typeSymbol, typ: t}, s)
+		declared = append(declared, t)
+		positions = append(positions, decl.Pos())
+	}
+
+	for _, decl := range decls {
+		if decl.Alias {
+			c.resolveNamed(&ast.NamedType{At: decl.At, Name: decl.Name}, s)
+		}
+	}
+	for _, t := range declared {
+		c.complete(t)
+	}
+	for i, t := range declared {
+		if containsItself(t) {
+			c.fail(positions[i], "the type %v contains itself: use an optional type for the field", t)
+		}
+	}
+	return declared
+}
+
+// complete gives to a declared type the structure written in its declaration.
+func (c *Checker) complete(t *types.Type) {
+	def, ok := c.definitions[t]
+	if !ok {
+		return // already done, or being done
+	}
+	delete(c.definitions, t)
+
+	source := c.resolve(def.decl.Type, def.scope)
+	c.complete(source)
+	if source.Kind == types.Incomplete {
+		c.fail(def.decl.Pos(), "the type %s is defined in terms of itself", def.decl.Name)
+		source = types.AnyType
+	}
+	name := t.Name
+	*t = *source
+	t.Name = name
+	// A new type does not have the methods of the type it is defined from,
+	// unless these are part of its definition.
+	if t.Kind == types.Interface || t.Kind == types.Error {
+		t.Methods = maps.Clone(source.Methods)
+	} else {
+		t.Methods = make(map[string]*types.Type)
+	}
+}
+
+// containsItself reports whether a struct has a field of its own type, directly
+// or inside another struct. It would be impossible to create one.
+func containsItself(t *types.Type) bool {
+	visited := make(map[*types.Type]bool)
+	var reaches func(from *types.Type) bool
+	reaches = func(from *types.Type) bool {
+		for _, field := range from.Fields {
+			if field.Type == t {
+				return true
+			}
+			if !visited[field.Type] {
+				visited[field.Type] = true
+				if reaches(field.Type) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return reaches(t)
+}
+
+// resolve returns the type denoted by a type annotation.
+func (c *Checker) resolve(typ ast.Type, s *scope) *types.Type {
+	switch n := typ.(type) {
+	case *ast.NamedType:
+		return c.resolveNamed(n, s)
+	case *ast.ArrayType:
+		return types.ArrayOf(c.resolve(n.Element, s))
+	case *ast.MapType:
+		key := c.resolve(n.Key, s)
+		c.later(func() { // the type of the key may still be incomplete
+			if !key.CanBeKey() {
+				c.fail(n.Key.Pos(), "%v cannot be the type of the keys of a map", key)
+			}
+		})
+		return types.MapOf(key, c.resolve(n.Value, s))
+	case *ast.OptionalType:
+		return types.OptionalOf(c.resolve(n.Base, s))
+	case *ast.FunctionType:
+		return c.signature(n.Signature, false, nil, s)
+	case *ast.StructType:
+		t := &types.Type{Kind: types.Struct}
+		for _, field := range n.Fields {
+			t.Fields = append(t.Fields, types.Field{
+				Name: field.Name, Type: c.resolve(field.Type, s), Embedded: field.Embedded,
+			})
+		}
+		return t
+	case *ast.InterfaceType:
+		return c.resolveInterface(n, s)
+	default:
+		t := &types.Type{Kind: types.Enum}
+		for _, member := range typ.(*ast.EnumType).Members {
+			t.Enumerators = append(t.Enumerators, member.Name)
+		}
+		return t
+	}
+}
+
+func (c *Checker) resolveInterface(n *ast.InterfaceType, s *scope) *types.Type {
+	t := &types.Type{Kind: types.Interface, Methods: make(map[string]*types.Type)}
+	add := func(pos token.Position, name string, method *types.Type) {
+		if other, exists := t.Methods[name]; exists && !types.Identical(other, method) {
+			c.fail(pos, "the method %s is declared twice, with different types", name)
+		}
+		t.Methods[name] = method
+	}
+	for _, name := range n.Embedded {
+		embedded := c.resolveNamed(name, s)
+		c.complete(embedded)
+		if embedded.Kind != types.Interface {
+			if !isMistake(embedded, name) {
+				c.fail(name.Pos(), "%v is not an interface", embedded)
+			}
+			continue
+		}
+		for _, method := range slices.Sorted(maps.Keys(embedded.Methods)) {
+			add(name.Pos(), method, embedded.Methods[method])
+		}
+	}
+	for _, method := range n.Methods {
+		add(method.Pos(), method.Name, c.signature(method.Signature, false, nil, s))
+	}
+	return t
+}
+
+// isMistake reports whether a name has been resolved to any because of an error,
+// which has already been reported.
+func isMistake(t *types.Type, name *ast.NamedType) bool {
+	return t == types.AnyType && name.Name != "any"
+}
+
+func (c *Checker) resolveNamed(n *ast.NamedType, s *scope) *types.Type {
+	isFuture := n.Name == "iter" || n.Name == "task" || n.Name == "channel"
+	if len(n.Arguments) > 0 || n.Module == "" && isFuture && s.lookup(n.Name) == nil {
+		c.fail(n.Pos(), "not implemented yet: the type %s", n.Name)
+		return types.AnyType
+	}
+
+	var sym *symbol
+	if n.Module == "" {
+		sym = c.find(n.Pos(), n.Name, s)
+	} else if imported := c.find(n.Pos(), n.Module, s); imported != nil {
+		if imported.kind != moduleSymbol {
+			if imported.typ != types.AnyType { // see importModule
+				c.fail(n.Pos(), "%s is not a module", n.Module)
+			}
+			return types.AnyType
+		}
+		sym = c.findExported(n.Pos(), imported, n.Name)
+	}
+	if sym == nil {
+		return types.AnyType
+	}
+	if sym.kind != typeSymbol {
+		c.fail(n.Pos(), "%s is not a type", n.Name)
+		return types.AnyType
+	}
+	return c.typeOf(n.Pos(), n.Name, sym, s)
+}
+
+// typeOf returns the type that a typeSymbol stands for. If it is an alias that
+// has not been used yet, its declaration must be examined first.
+func (c *Checker) typeOf(pos token.Position, name string, sym *symbol, s *scope) *types.Type {
+	if decl := sym.alias; decl != nil {
+		// If the alias refers to itself, we will be here again before typ is
+		// known.
+		sym.alias = nil
+		// The declaration is in the scope that contains the symbol.
+		for s.symbols[decl.Name] != sym {
+			s = s.parent
+		}
+		sym.typ = c.resolve(decl.Type, s)
+	}
+	if sym.typ == nil {
+		c.fail(pos, "the type %s is defined in terms of itself", name)
+		return types.AnyType
+	}
+	return sym.typ
+}
+
+// signature returns the type of a function. If the function is a literal used
+// where a function of type expected is required, the types that it does not
+// specify are taken from there; otherwise, expected is nil.
+func (c *Checker) signature(n ast.Signature, returnsValue bool, expected *types.Type, s *scope) *types.Type {
+	t := &types.Type{Kind: types.Function, Variadic: n.Variadic()}
+	if expected != nil && (len(expected.Parameters) != len(n.Parameters) || expected.Variadic != t.Variadic) {
+		expected = nil
+	}
+	for i, parameter := range n.Parameters {
+		switch {
+		case parameter.Type != nil:
+			t.Parameters = append(t.Parameters, c.resolve(parameter.Type, s))
+		case expected != nil:
+			t.Parameters = append(t.Parameters, expected.Parameters[i])
+		default:
+			t.Parameters = append(t.Parameters, types.AnyType)
+		}
+	}
+	switch {
+	case n.Results != nil:
+		for _, result := range n.Results {
+			t.Results = append(t.Results, c.resolve(result, s))
+		}
+	case expected != nil && len(expected.Results) > 0:
+		t.Results = expected.Results
+	case returnsValue:
+		t.Results = []*types.Type{types.AnyType}
+	}
+	return t
+}
+
+func (c *Checker) declareMethod(n *ast.MethodDecl, s *scope) {
+	receiver := c.resolve(n.Receiver.Type, s)
+	t := c.signature(n.Function.Signature, n.Function.ReturnsValue, nil, s)
+	body := c.functionScope(n.Function, t, s)
+	c.declareVariable(&ast.Ident{At: n.Receiver.At, Name: n.Receiver.Name}, receiver, body)
+	c.checkBody(n.Function, body)
+
+	switch {
+	case isMistake(receiver, n.Receiver.Type.(*ast.NamedType)):
+		return
+	case !c.module.declared[receiver]:
+		c.fail(n.Receiver.Pos(), "methods can only be declared for the types of this module, not for %v", receiver)
+		return
+	case receiver.Kind == types.Interface || receiver.Kind == types.Optional || receiver.Kind == types.Any:
+		c.fail(n.Receiver.Pos(), "methods cannot be declared for %v", receiver)
+		return
+	}
+	if _, exists := receiver.Methods[n.Name]; exists && !s.redeclarable {
+		c.fail(n.Pos(), "the type %v already has a method %s", receiver, n.Name)
+		return
+	}
+	for _, field := range receiver.Fields {
+		if field.Name == n.Name {
+			c.fail(n.Pos(), "the type %v already has a field %s", receiver, n.Name)
+			return
+		}
+	}
+	receiver.Methods[n.Name] = t
+}

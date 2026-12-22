@@ -483,7 +483,7 @@ Every field must have a type, which may be `any`. A struct literal must give a v
 
 Structs are reference types: assigning or passing a struct does not copy it, so a function that receives a struct can modify it. Use [`clone`](#built-in-functions) to obtain a copy. Two struct values are equal only if they are the same object.
 
-A struct type may refer to itself through a field of optional type:
+A struct type may refer to itself through a field of optional type (or an array or map), but it cannot directly contain itself, because it would be impossible to create a value of that type:
 
 ```
 type Node struct {
@@ -535,6 +535,8 @@ A function may return several results, listed in parentheses. If the result is o
 The final parameter may have a type prefixed with `...`: the function is then *variadic* and accepts any number of arguments for that parameter, which inside the function is an array of type `[]T`. A variadic parameter without a type, as in `fn log(args...)`, has type `[]any`.
 
 Function values are [closures](#function-literals). Function values are not comparable.
+
+Two function types are identical only if all their parameter and result types are. In particular, a function declared without types, as `fn double(x) { … }`, has type `fn(any) any`, and cannot be used where a `fn(int) int` is expected: its types must be declared, or it can be wrapped in a [function literal](#function-literals), which takes the types it does not declare from the context.
 
 ## Interface types
 
@@ -731,6 +733,8 @@ The operators `==` and `!=` compare two values; `<`, `<=`, `>` and `>=` order th
 - Values of type `any` are equal if their actual values are equal according to the rules above; values of unrelated types are not equal.
 - Functions are not comparable.
 
+Comparing two values whose static types are unrelated, such as an `int` and a `string`, is a check-time error, because they can never be equal. A value of an interface type can be compared with the values of the types that implement it.
+
 Types that define the [metamethods](#metamethods) `__eq`, `__lt` or `__le` use them for the corresponding operators. Comparing a value with `nil` is allowed only for optional types and `any`.
 
 # Modules
@@ -790,7 +794,7 @@ The fields and methods of a type are accessible wherever its values are, so meth
 
 ## Module execution
 
-The top level of a module may contain both declarations and statements, as in a Python or Lua script. Types and functions declared at top level are visible throughout the module, also before their declaration; variables are visible from their declaration onwards.
+The top level of a module may contain both declarations and statements, as in a Python or Lua script. Types and functions declared at top level are visible throughout the module, also before their declaration; variables are visible from their declaration onwards. The body of a function can also use the module variables declared after the function, provided that it is called when they have already been declared.
 
 A module is executed the first time it is imported. Its own imports are executed first, in the order in which they appear; then its top-level statements and variable declarations are executed in source order. A module is executed only once, however many times it is imported.
 
@@ -976,7 +980,7 @@ FieldValue   = identifier ":" Expression .
 
 ### Array literals
 
-An array literal lists the elements of a new array. Its type is taken from the context, if the literal is assigned to a variable, passed to a parameter or returned as a result of known array type. Otherwise, its element type is the common type of its elements, or `any` if they have different types or there are none.
+An array literal lists the elements of a new array. Its type is taken from the context, if the literal is assigned to a variable, passed to a parameter or returned as a result of known array type. Otherwise, its element type is the common type of its elements, or `any` if they have different types or there are none. The context may also require a declared type: with `type Names []string`, the literal in `var n Names = ["ada"]` has type `Names`. The same applies to map and function literals.
 
 ```
 var a = [1, 2, 3]            // []int
@@ -1117,7 +1121,7 @@ a[:2]                // [1, 2]
 
 ## Type assertions
 
-For a value `x` of type `any` or of an interface type, `x.(T)` asserts that `x` holds a value of type `T` (or, if `T` is an interface, of a type implementing it), and yields that value with static type `T`. If the assertion fails, a `TypeError` is thrown.
+For a value `x` of type `any` or of an interface type, `x.(T)` asserts that `x` holds a value of type `T` (or, if `T` is an interface, of a type implementing it), and yields that value with static type `T`. If the assertion fails, a `TypeError` is thrown. An assertion that can never succeed, because `T` does not implement the interface type of `x`, is a check-time error; the same applies to the cases of a [type switch](#type-switches).
 
 In the form `v, ok := x.(T)`, a failed assertion does not throw: `ok` is `false` and `v` is `nil`, and `v` has type `?T`.
 
@@ -1247,6 +1251,8 @@ The following conversions are possible:
 - from an array to another array type, which creates a new array converting each element: `[]int(x)`;
 - from a value of type `any` to any type `T`, with the same run-time check as an assignment.
 
+A map literal converted to a map type is created directly with that type, as in `Ages({ada: 36})` with `type Ages map[string]int`.
+
 To obtain the textual representation of any value, use `tostring`.
 
 ```
@@ -1296,7 +1302,7 @@ IncDecStmt = Expression ( "++" | "--" ) .
 
 The left-hand side of an assignment must be a variable, a field `s.f`, an index expression `a[i]` or `m[k]`, an object entry `o.name`, or the blank identifier `_`. The values on the right are all evaluated before any assignment takes place, so `a, b = b, a` exchanges two values.
 
-`x op= y` is equivalent to `x = x op y`, but evaluates `x` only once. `x++` and `x--` add or subtract `1`.
+`x op= y` is equivalent to `x = x op y`, but evaluates `x` only once. `x++` and `x--` add or subtract `1`. If `y` is a numeric literal representable in the type of `x`, it takes that type: if `b` is a `byte`, `b += 1` and `b++` are valid, although `b + 1` is an `int`.
 
 ## If statements
 
@@ -1723,7 +1729,7 @@ Function | Description
 `assert(cond bool, values ...any)` | Throws an `AssertionError` if `cond` is false, with a message made of the values.
 `clone(x T) T` | Returns a shallow copy of an array, map, object or struct: a new object containing the same elements, entries or fields. Other values are returned unchanged.
 `next(it iter[T]) (?T, bool)` | Advances an iterator; returns the next value and `true`, or `nil` and `false` when the iteration is over. For `iter[K, V]`, it returns `(?K, ?V, bool)`.
-`min(a T, b ...T) T`, `max(a T, b ...T) T` | Return the smallest or largest of their arguments, which must be ordered.
+`min(a T, b ...T) T`, `max(a T, b ...T) T` | Return the smallest or largest of their arguments, which must be ordered. If the arguments are numbers of different types, `T` is the widest type.
 
 # The loch command
 
@@ -1741,13 +1747,15 @@ Command | Description
 
 ## Program execution
 
-Before executing a program, `loch run` reads and checks the given module and all the modules it imports. If the checker finds errors, they are reported and nothing is executed. Then the given module is [executed](#module-execution), and the program ends when its top-level statements are complete. The program does not wait for other tasks; to wait for them, use their `wait` method. `os.exit(code)` ends the program immediately.
+Before executing a program, `loch run` reads and checks the given module and all the modules it imports. If the checker finds errors, they are all reported and nothing is executed. Then the given module is [executed](#module-execution), and the program ends when its top-level statements are complete. The program does not wait for other tasks; to wait for them, use their `wait` method. `os.exit(code)` ends the program immediately.
 
 The exit status of `loch run` is:
 
 - `0` if the program completes normally (or the status given to `os.exit`);
 - `1` if an exception is not caught, including those of [tasks](#errors-in-tasks) that were never waited for, or if a [deadlock](#deadlock) occurs; the error message and stack trace are written to standard error;
 - `2` if the checker reports errors.
+
+`loch check` ends with status `0` if the program is valid, `2` otherwise.
 
 ## Formatting
 

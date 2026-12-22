@@ -1,1 +1,2 @@
-var m = {[[1]]: 2}   // expect runtime error: TypeError: array cannot be the key of a map
+var key any = [1]
+var m map[any]int = {[key]: 2}   // expect runtime error: TypeError: array cannot be the key of a map

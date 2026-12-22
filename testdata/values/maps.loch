@@ -23,7 +23,7 @@ println(ages.keys(), ages.values()) // expect: ["ada", "grace", "alan"] [37, 85,
 println(ages.get("ada"), ages.get("x"))   // expect: 37 nil
 
 // Equal numbers are the same key.
-var m = {1: "int", 2.5: "float", true: "bool"}
+var m map[any]any = {1: "int", 2.5: "float", true: "bool"}
 m[1.0] = "same"
 println(m, m["a"[0] - 96])          // expect: {1: "same", 2.5: "float", true: "bool"} same
 

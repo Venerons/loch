@@ -1,4 +1,2 @@
 import "../modules/lib/geometry"
-// expect: executing log
-// expect: executing geometry
 fn (p geometry.Point) m() { }   // expect check error: methods can only be declared for the types of this module

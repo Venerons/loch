@@ -1,0 +1,28 @@
+type Shape interface { area() float }
+type Square struct { side float }
+fn (s Square) area() float { return s.side * s.side }
+type Circle struct { radius float }
+fn (c Circle) area() { return c.radius }   // no result type: the result is any
+type Line struct { length float }
+
+var s Shape = Square{side: 1}
+s = Circle{radius: 1}     // expect check error: cannot use Circle as Shape: its method area is fn() any, not fn() float
+s = Line{length: 1}       // expect check error: cannot use Line as Shape: Line has no method area
+s.side = 2                // expect check error: Shape has no member side
+println(s.(Square).side)
+println(s.(Line))         // expect check error: a value of type Shape cannot be Line: Line has no method area
+println((5).(int))        // expect check error: a type assertion requires a value of type any or of an interface type, not int
+switch s.(type) {
+  case Square:
+  case int:               // expect check error: a value of type Shape cannot be int: int has no method area
+}
+switch x := s.(type) {
+  case Square: println(x.side)
+  default: println(x.side)    // expect check error: Shape has no member side
+}
+switch 5.0.(type) { }     // expect check error: a type switch requires a value of type any
+
+throw "text"              // expect check error: cannot throw "text" (string): it is not an error
+throw Circle{radius: 1}   // expect check error: cannot throw Circle: it is not an error (Circle has no method message)
+try { } catch e Line { }  // expect check error: Line is not a type of error
+try { } catch e { println(e.code) }   // expect check error: error has no member code

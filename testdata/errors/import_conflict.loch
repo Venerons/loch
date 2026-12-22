@@ -1,2 +1,2 @@
-import . "../modules/lib/log"   // expect: executing log
+import . "../modules/lib/log"
 var lines = 1   // expect check error: lines is already declared in this block

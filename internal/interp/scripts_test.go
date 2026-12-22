@@ -8,17 +8,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/venerons/loch/internal/checker"
 	"github.com/venerons/loch/internal/loader"
-	"github.com/venerons/loch/internal/token"
 )
 
 // expectations is what a script declares about its own execution, with the
 // comments described in CLAUDE.md, "Testing".
 type expectations struct {
-	output    []string
-	errorKind string // "", "check" or "runtime"
-	errorText string
-	errorLine int
+	output []string
+	// errors contains any number of check errors, or one run-time error.
+	errors []scriptError
+}
+
+type scriptError struct {
+	kind string // "check" or "runtime"
+	text string
+	line int
 }
 
 var expectComment = regexp.MustCompile(`// expect( runtime error| check error)?: ?(.*)$`)
@@ -32,9 +37,7 @@ func readExpectations(source string) expectations {
 		case match[1] == "":
 			e.output = append(e.output, match[2])
 		default:
-			e.errorKind = strings.Fields(match[1])[0]
-			e.errorText = match[2]
-			e.errorLine = i + 1
+			e.errors = append(e.errors, scriptError{strings.Fields(match[1])[0], match[2], i + 1})
 		}
 	}
 	return e
@@ -68,16 +71,18 @@ func testScript(t *testing.T, path string) {
 	want := readExpectations(string(source))
 
 	var output strings.Builder
-	errorKind, errorText, errorLine := "", "", 0
+	var errors []scriptError
+	report := func(kind string, err error) {
+		errors = append(errors, scriptError{kind, err.Error(), lineOf(err.Error())})
+	}
 	if program, err := loader.New().Load(path); err != nil {
-		errorKind, errorText = "check", err.Error()
-		errorLine = lineOf(errorText)
-	} else if err := New(&output).Run(program); err != nil {
-		errorKind, errorText = "runtime", err.Error()
-		if _, isMistake := err.(*token.Error); isMistake {
-			errorKind = "check" // for now, some mistakes are found during the execution
+		report("check", err)
+	} else if mistakes := checker.New().Check(program); len(mistakes) > 0 {
+		for _, mistake := range mistakes {
+			report("check", mistake)
 		}
-		errorLine = lineOf(errorText)
+	} else if err := New(&output).Run(program); err != nil {
+		report("runtime", err)
 	}
 
 	var got []string
@@ -95,9 +100,18 @@ func testScript(t *testing.T, path string) {
 		}
 	}
 
-	if errorKind != want.errorKind || errorLine != want.errorLine || !strings.Contains(errorText, want.errorText) {
-		t.Errorf("got %s error on line %d: %q\nwant %s error on line %d: %q",
-			errorKind, errorLine, errorText, want.errorKind, want.errorLine, want.errorText)
+	for i := range max(len(errors), len(want.errors)) {
+		var g, w scriptError
+		if i < len(errors) {
+			g = errors[i]
+		}
+		if i < len(want.errors) {
+			w = want.errors[i]
+		}
+		if g.kind != w.kind || g.line != w.line || !strings.Contains(g.text, w.text) {
+			t.Errorf("got %s error on line %d: %q\nwant %s error on line %d: %q",
+				g.kind, g.line, g.text, w.kind, w.line, w.text)
+		}
 	}
 }
 

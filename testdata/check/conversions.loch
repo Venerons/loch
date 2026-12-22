@@ -1,0 +1,9 @@
+println(int(nil))         // expect check error: cannot convert nil to int
+println(string(5))        // expect check error: cannot convert 5 (int) to string: use tostring
+println(int(true))        // expect check error: cannot convert true (bool) to int
+println([]int("a"))       // expect check error: cannot convert "a" (string) to []int
+println(int(1, 2))        // expect check error: a conversion to int requires one value
+type Ages map[string]int
+println(Ages({ada: "a"})) // expect check error: cannot use "a" (string) as int
+type Color enum { Red }
+println(Color("Red"))     // expect check error: cannot convert "Red" (string) to Color
