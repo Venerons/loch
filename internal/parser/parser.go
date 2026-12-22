@@ -1,0 +1,163 @@
+// Package parser turns the tokens of a Loch program into a syntax tree.
+//
+// It is a recursive descent parser: each production of the grammar in SPEC.md
+// corresponds, more or less, to a method that consumes the tokens of that
+// production and returns its node. This file contains the common machinery; the
+// productions are in statements.go, expressions.go and types.go.
+package parser
+
+import (
+	"fmt"
+
+	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/lexer"
+	"github.com/venerons/loch/internal/token"
+)
+
+type parser struct {
+	tokens []token.Token
+	index  int // index of the current token
+
+	// inHeader is true in the header of an if, for or switch statement, where
+	// a "{" begins the block and not a map literal: in "for x in items {" the
+	// brace does not belong to the expression. Inside parentheses or brackets
+	// there is no ambiguity, and the flag is temporarily cleared.
+	inHeader bool
+
+	// function describes the function being parsed, or the top level.
+	function *functionContext
+}
+
+// functionContext is the information that does not cross function boundaries.
+type functionContext struct {
+	topLevel     bool
+	returnsValue bool        // a return statement with values has been found
+	enclosing    []enclosing // statements that contain the current one
+}
+
+// enclosing is a statement that break and continue can refer to.
+type enclosing struct {
+	label  string
+	isLoop bool
+}
+
+// Parse parses a source file. The error, if any, is a *token.Error that
+// describes the first problem found.
+func Parse(file, source string) (tree *ast.File, err error) {
+	tokens, err := lexer.Tokenize(file, source)
+	if err != nil {
+		return nil, err
+	}
+
+	// As in the lexer, fail reports errors with a panic, recovered here.
+	defer func() {
+		if r := recover(); r != nil {
+			syntaxError, ok := r.(*token.Error)
+			if !ok {
+				panic(r) // a bug in the parser
+			}
+			tree, err = nil, syntaxError
+		}
+	}()
+
+	p := &parser{tokens: tokens, function: &functionContext{topLevel: true}}
+	tree = &ast.File{Name: file}
+	for !p.at(token.EOF) {
+		if p.accept(token.Semicolon) {
+			continue // an empty statement
+		}
+		if p.at(token.Ident) && p.peek(1).Kind == token.Define {
+			p.fail(p.peek(1).Pos, "module variables must be declared with var, not :=")
+		}
+		tree.Statements = append(tree.Statements, p.statement())
+		p.endOfStatement()
+	}
+	return tree, nil
+}
+
+func (p *parser) fail(pos token.Position, format string, args ...any) {
+	panic(&token.Error{Pos: pos, Message: fmt.Sprintf(format, args...)})
+}
+
+// notSupported reports the use of a feature that belongs to a later stage.
+func (p *parser) notSupported(pos token.Position, feature string) {
+	p.fail(pos, "not implemented yet: %s", feature)
+}
+
+// current returns the token to be parsed next.
+func (p *parser) current() token.Token {
+	return p.tokens[p.index]
+}
+
+// peek returns the token n places after the current one.
+func (p *parser) peek(n int) token.Token {
+	if p.index+n >= len(p.tokens) {
+		return p.tokens[len(p.tokens)-1] // EOF
+	}
+	return p.tokens[p.index+n]
+}
+
+// at reports whether the current token is of the given kind.
+func (p *parser) at(kind token.Kind) bool {
+	return p.current().Kind == kind
+}
+
+// advance consumes the current token and returns it.
+func (p *parser) advance() token.Token {
+	t := p.current()
+	if t.Kind != token.EOF {
+		p.index++
+	}
+	return t
+}
+
+// accept consumes the current token if it is of the given kind.
+func (p *parser) accept(kind token.Kind) bool {
+	if p.at(kind) {
+		p.advance()
+		return true
+	}
+	return false
+}
+
+// expect consumes a token of the given kind, or fails if there is another one.
+func (p *parser) expect(kind token.Kind) token.Token {
+	if !p.at(kind) {
+		p.fail(p.current().Pos, "expected %v, found %v", kind, p.current())
+	}
+	return p.advance()
+}
+
+// here returns the position of the current token, ready to be put in a node.
+func (p *parser) here() ast.At {
+	return ast.At{Position: p.current().Pos}
+}
+
+// withHeader calls parse with the given value of inHeader, then restores the
+// previous one.
+func (p *parser) withHeader(inHeader bool, parse func()) {
+	previous := p.inHeader
+	p.inHeader = inHeader
+	parse()
+	p.inHeader = previous
+}
+
+// commaSeparated parses a list of elements up to the closing token, which it
+// consumes. A comma is allowed after the last element.
+func (p *parser) commaSeparated(closing token.Kind, element func()) {
+	p.withHeader(false, func() {
+		for !p.at(closing) {
+			element()
+			if p.accept(token.Comma) {
+				continue
+			}
+			if p.at(token.Semicolon) && p.current().Text == "\n" {
+				p.fail(p.current().Pos, "expected a comma before the end of the line")
+			}
+			if !p.at(closing) {
+				p.fail(p.current().Pos, "expected a comma or %v, found %v", closing, p.current())
+			}
+		}
+	})
+	p.expect(closing)
+}

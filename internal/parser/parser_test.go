@@ -1,0 +1,278 @@
+package parser
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/venerons/loch/internal/ast"
+)
+
+// describe writes an expression with explicit parentheses, to show how
+// operators have been grouped.
+func describe(expr ast.Expr) string {
+	list := func(exprs []ast.Expr) string {
+		var parts []string
+		for _, e := range exprs {
+			parts = append(parts, describe(e))
+		}
+		return strings.Join(parts, ", ")
+	}
+	switch e := expr.(type) {
+	case nil:
+		return ""
+	case *ast.Ident:
+		return e.Name
+	case *ast.IntLit:
+		return fmt.Sprint(e.Value)
+	case *ast.FloatLit:
+		return fmt.Sprint(e.Value)
+	case *ast.StringLit:
+		return fmt.Sprintf("%q", e.Value)
+	case *ast.Interpolation:
+		return fmt.Sprintf("interpolate(%q; %s)", e.Texts, list(e.Values))
+	case *ast.ArrayLit:
+		return "[" + list(e.Elements) + "]"
+	case *ast.MapLit:
+		var entries []string
+		for _, entry := range e.Entries {
+			entries = append(entries, describe(entry.Key)+": "+describe(entry.Value))
+		}
+		return "{" + strings.Join(entries, ", ") + "}"
+	case *ast.FunctionLit:
+		return "fn"
+	case *ast.Unary:
+		return fmt.Sprintf("(%v%s)", e.Operator, describe(e.Operand))
+	case *ast.Binary:
+		return fmt.Sprintf("(%s %v %s)", describe(e.Left), e.Operator, describe(e.Right))
+	case *ast.Selector:
+		return describe(e.Object) + "." + e.Name
+	case *ast.Index:
+		return describe(e.Object) + "[" + describe(e.Key) + "]"
+	case *ast.Slice:
+		return describe(e.Object) + "[" + describe(e.Low) + ":" + describe(e.High) + "]"
+	case *ast.Call:
+		spread := ""
+		if e.Spread {
+			spread = "..."
+		}
+		return describe(e.Function) + "(" + list(e.Arguments) + spread + ")"
+	}
+	return fmt.Sprintf("%T", expr)
+}
+
+func TestExpressions(t *testing.T) {
+	tests := []struct{ source, want string }{
+		{"1 + 2 * 3", "(1 + (2 * 3))"},
+		{"1 * 2 + 3", "((1 * 2) + 3)"},
+		{"1 - 2 - 3", "((1 - 2) - 3)"},
+		{"(1 - (2 - 3)) * 4", "((1 - (2 - 3)) * 4)"},
+		{"a ?? b || c && d == e + f * -g", "(a ?? (b || (c && (d == (e + (f * (-g)))))))"},
+		{"!a.b[0](c)", "(!a.b[0](c))"},
+		{"a[1:2][:2][1:][:]", "a[1:2][:2][1:][:]"},
+		{"f(a, b...)", "f(a, b...)"},
+		{"-9223372036854775808", "-9223372036854775808"},
+		{"0xff + 0b11 + 0o17 + 1_000", "(((255 + 3) + 15) + 1000)"},
+		{`{a: 1, "b": 2, [c]: 3, 4: 5,}`, `{"a": 1, "b": 2, c: 3, 4: 5}`},
+		{"[1,\n2,\n]", "[1, 2]"},
+		{`"a ${x + 1} b"`, `interpolate(["a " " b"]; (x + 1))`},
+		{`"${m["k"]}${y}"`, `interpolate(["" "" ""]; m["k"], y)`},
+	}
+	for _, test := range tests {
+		file, err := Parse("test.loch", "var x = "+test.source)
+		if err != nil {
+			t.Errorf("%s: %v", test.source, err)
+			continue
+		}
+		got := describe(file.Statements[0].(*ast.VarDecl).Values[0])
+		if got != test.want {
+			t.Errorf("%s:\ngot  %s\nwant %s", test.source, got, test.want)
+		}
+	}
+}
+
+func describeType(typ ast.Type) string {
+	switch t := typ.(type) {
+	case nil:
+		return "_"
+	case *ast.NamedType:
+		name := t.Name
+		if t.Module != "" {
+			name = t.Module + "." + name
+		}
+		if len(t.Arguments) > 0 {
+			name += "[" + describeTypes(t.Arguments) + "]"
+		}
+		return name
+	case *ast.ArrayType:
+		return "[]" + describeType(t.Element)
+	case *ast.MapType:
+		return "map[" + describeType(t.Key) + "]" + describeType(t.Value)
+	case *ast.OptionalType:
+		return "?" + describeType(t.Base)
+	case *ast.FunctionType:
+		return "fn" + describeSignature(t.Signature)
+	}
+	return fmt.Sprintf("%T", typ)
+}
+
+func describeTypes(types []ast.Type) string {
+	var parts []string
+	for _, t := range types {
+		parts = append(parts, describeType(t))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// describeSignature gives a type to every parameter; _ means no name or type.
+func describeSignature(s ast.Signature) string {
+	var parameters []string
+	for _, p := range s.Parameters {
+		text := p.Name
+		if text == "" {
+			text = "_"
+		}
+		text += " "
+		if p.Variadic {
+			text += "..."
+		}
+		parameters = append(parameters, text+describeType(p.Type))
+	}
+	return "(" + strings.Join(parameters, ", ") + ") -> (" + describeTypes(s.Results) + ")"
+}
+
+func TestTypes(t *testing.T) {
+	tests := []struct{ source, want string }{
+		{"int", "int"},
+		{"geometry.Point", "geometry.Point"},
+		{"map[string][]?int", "map[string][]?int"},
+		{"iter[string, ?int]", "iter[string, ?int]"},
+		{"fn()", "fn() -> ()"},
+		{"fn(int, int) int", "fn(_ int, _ int) -> (int)"},
+		{"fn(string) (int, bool)", "fn(_ string) -> (int, bool)"},
+		{"fn(prefix string, values ...int)", "fn(prefix string, values ...int) -> ()"},
+		{"fn(a, b int)", "fn(a int, b int) -> ()"},
+		{"fn(iter[int], a.b)", "fn(_ iter[int], _ a.b) -> ()"},
+		{"fn(a []int, b iter[int])", "fn(a []int, b iter[int]) -> ()"},
+		{"fn(...int) fn() int", "fn(_ ...int) -> (fn() -> (int))"},
+	}
+	for _, test := range tests {
+		file, err := Parse("test.loch", "var x "+test.source)
+		if err != nil {
+			t.Errorf("%s: %v", test.source, err)
+			continue
+		}
+		if got := describeType(file.Statements[0].(*ast.VarDecl).Type); got != test.want {
+			t.Errorf("%s: got %s, want %s", test.source, got, test.want)
+		}
+	}
+}
+
+func TestSignatures(t *testing.T) {
+	tests := []struct{ source, want string }{
+		{"()", "() -> ()"},
+		{"(a, b int) int", "(a int, b int) -> (int)"},
+		{"(a, b, c)", "(a _, b _, c _) -> ()"},
+		{"(a int, b)", "(a int, b _) -> ()"},
+		{"(a, args...)", "(a _, args ..._) -> ()"},
+		{"(f fn(int) bool) (int, string)", "(f fn(_ int) -> (bool)) -> (int, string)"},
+	}
+	for _, test := range tests {
+		file, err := Parse("test.loch", "fn f"+test.source+" { }")
+		if err != nil {
+			t.Errorf("%s: %v", test.source, err)
+			continue
+		}
+		got := describeSignature(file.Statements[0].(*ast.FunctionDecl).Function.Signature)
+		if got != test.want {
+			t.Errorf("%s: got %s, want %s", test.source, got, test.want)
+		}
+	}
+}
+
+// TestStatements checks that these programs are accepted. What they mean is
+// tested by the scripts in testdata.
+func TestStatements(t *testing.T) {
+	tests := []string{
+		"",
+		";;",
+		"var (\n  a = 1\n  b, c int = 2, 3\n)",
+		"var a, b = f()",
+		"if a { } else if b { } else { }",
+		"if x := f(); x { }",
+		"if ; x { }",
+		"if f({a: 1}) { }",
+		"if (fn () bool { return true })() { }",
+		`if "${ {a: 1} }" == x { }`,
+		"switch { }",
+		"switch x := f(); x { case 1, 2..3: f(); g()\n case 4:\n default: }",
+		"for { }",
+		"for ;; { }",
+		"for i := 0; i < 3; i++ { }",
+		"for x in items { }",
+		"for x, y in items { }",
+		"for i in 0..<n - 1 { }",
+		"outer: for { inner:\nfor { continue outer; break inner } }",
+		"for { switch { default: continue } }",
+		"fn () { f() }()",
+		"fn f() { return }",
+		"{ var x = 1 }",
+		"a.b, c[0], _ = 1, 2, 3",
+	}
+	for _, source := range tests {
+		if _, err := Parse("test.loch", source); err != nil {
+			t.Errorf("%q: %v", source, err)
+		}
+	}
+}
+
+func TestErrors(t *testing.T) {
+	tests := []struct{ source, want string }{
+		{"var x = ", "1:9: expected an expression, found end of file"},
+		{"var x = 1 2", "1:11: expected the end of the statement, found 2"},
+		{"x := 1", "module variables must be declared with var"},
+		{"fn f() { 1 := 2 }", "only names can appear on the left of :="},
+		{"x + 1", "this expression is not used"},
+		{"foo bar", "1:5: unexpected bar"},
+		{"f() = 1", "cannot assign to this expression"},
+		{"a, b += 1", "+= can only be applied to one variable"},
+		{"var a, b = 1", "cannot assign 1 values to 2 variables"},
+		{"a, b = 1, 2, 3", "cannot assign 3 values to 2 variables"},
+		{"var x = [1,\n2\n]", "2:2: expected a comma before the end of the line"},
+		{"var x = [1 2]", "expected a comma or ], found 2"},
+		{"if { }", "expected a condition"},
+		{"if x := f(); { }", "expected a condition"},
+		{"if x {\n}\nelse { }", "3:1: expected an expression, found else"},
+		{"for x in {a: 1} { }", "a map literal must be in parentheses"},
+		{"for i, j in 1..2 { }", "a range gives only one value"},
+		{"for ;; i := 1 { }", "cannot declare variables in the last part"},
+		{"switch { default: default: }", "a switch can have only one default clause"},
+		{"break", "break outside a loop or switch"},
+		{"switch { default: continue }", "continue outside a loop"},
+		{"for { fn () { break }() }", "break outside a loop or switch"},
+		{"for { break x }", "no enclosing statement has the label x"},
+		{"a: switch { default: for { continue a } }", "a is not the label of a loop"},
+		{"a: for { a: for { } }", "label a is already used"},
+		{"a: f()", "only for, switch and select statements can have a label"},
+		{"return", "return outside a function"},
+		{"fn f(a..., b) { }", "only the last parameter can be variadic"},
+		{"var x fn(a []int, iter[int])", "either all the parameters have a name, or none"},
+		{"fn f(a, b, a) { }", "there are two parameters named a"},
+		{"f(a..., b)", "only the last argument can be followed by ..."},
+		{"var x = 9223372036854775808", "is too large"},
+		{"var x = 0xFFFFFFFFFFFFFFFF", "is too large"},
+		{"var x = \"${}\"", "expected an expression, found } in string"},
+		{"fn f() {", "expected }, found end of file"},
+		{"}", "expected an expression, found }"},
+		{`import "std/os"`, "not implemented yet: imports"},
+		{"var x = P{a: 1}", "not implemented yet: struct literals"},
+	}
+	for _, test := range tests {
+		_, err := Parse("test.loch", test.source)
+		if err == nil {
+			t.Errorf("%q: no error, want %q", test.source, test.want)
+		} else if !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%q: got error %q, want %q", test.source, err, test.want)
+		}
+	}
+}
