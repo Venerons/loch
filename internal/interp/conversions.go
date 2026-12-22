@@ -12,6 +12,12 @@ import (
 func convert(pos token.Position, v Value, t *types.Type) Value {
 	from := v.kind()
 	switch {
+	case t.Kind == types.Union:
+		// It is the same as an assignment: even arrays and maps are not copied.
+		if result, ok := conform(v, t); ok {
+			return result
+		}
+
 	case hasType(v, t) && from != types.Array && from != types.Map:
 		return v
 

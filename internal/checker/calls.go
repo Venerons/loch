@@ -201,7 +201,7 @@ func (c *Checker) checkArguments(n *ast.Call, name string, t *types.Type, receiv
 func (c *Checker) argument(a argument, wanted *types.Type, s *scope) {
 	if a.typ == nil {
 		c.expect(a.expr, wanted, s)
-	} else if !types.Assignable(a.typ, wanted) && literalType(a.expr, base(wanted)) == nil {
+	} else if !types.Assignable(a.typ, wanted) && c.numericLiteral(a.expr, base(wanted)) == nil {
 		c.mismatch(a.expr.Pos(), describe(a.expr, a.typ), a.typ, wanted)
 	}
 }
@@ -299,6 +299,9 @@ func (c *Checker) conversion(n *ast.Call, t *types.Type, s *scope) *types.Type {
 	// conversion: []int([1.5]) and byte(300) convert the elements and the value.
 	value := n.Arguments[0]
 	var wanted *types.Type
+	if base(t).Kind == types.Union { // it is the same as an assignment
+		wanted = t
+	}
 	switch value.(type) {
 	case *ast.MapLit:
 		if base(t).Kind == types.Map {
@@ -379,7 +382,7 @@ func (c *Checker) typeName(expr ast.Expr, s *scope) (t *types.Type, isType bool)
 		if !ok || !c.isGeneric(s.lookup(name.Name)) {
 			return nil, false
 		}
-		argument, isType := c.typeName(n.Key, s)
+		argument, isType := c.typeArgument(n.Key, s)
 		if !isType {
 			c.fail(n.Key.Pos(), "expected a type between the brackets of %s", name.Name)
 			argument = types.AnyType
@@ -397,6 +400,27 @@ func (c *Checker) typeName(expr ast.Expr, s *scope) (t *types.Type, isType bool)
 		}
 	}
 	return nil, false
+}
+
+// typeArgument is like typeName, for the expression in brackets in
+// channel[int](), which can also be a union: the parser cannot distinguish it
+// from the operator in a[x | y].
+func (c *Checker) typeArgument(expr ast.Expr, s *scope) (t *types.Type, isType bool) {
+	n, ok := expr.(*ast.Binary)
+	if !ok || n.Operator != token.Pipe {
+		return c.typeName(expr, s)
+	}
+	left, isType := c.typeArgument(n.Left, s)
+	if !isType {
+		return nil, false
+	}
+	right, isType := c.typeArgument(n.Right, s)
+	if !isType {
+		return nil, false
+	}
+	c.unionMember(n.Left.Pos(), left)
+	c.unionMember(n.Right.Pos(), right)
+	return types.UnionOf(left, right), true
 }
 
 // moduleMember returns the symbol denoted by module.name. It is nil if what
@@ -455,6 +479,15 @@ func member(t *types.Type, name string) *types.Type {
 	if t.Kind == types.Any {
 		return t
 	}
+	if t.Kind == types.Union {
+		common := member(t.Members[0], name)
+		for _, m := range t.Members[1:] {
+			if other := member(m, name); common == nil || other == nil || !types.Identical(common, other) {
+				return nil
+			}
+		}
+		return common
+	}
 	if m := t.Member(name); m != nil {
 		return m.Type
 	}
@@ -472,6 +505,8 @@ func memberName(object *types.Type, name string) string {
 	object = base(object)
 	m := object.Member(name)
 	switch {
+	case object.Kind == types.Union:
+		return name
 	case m == nil:
 		return name // a built-in method
 	case m.IsField:
@@ -487,6 +522,20 @@ func (c *Checker) noMember(n *ast.Selector, t *types.Type) {
 	switch t.Kind {
 	case types.Nil:
 		c.fail(n.Pos(), "cannot access %s: the value is nil", n.Name)
+	case types.Union:
+		first := t.Members[0]
+		for _, m := range t.Members {
+			if member(m, n.Name) == nil {
+				c.fail(n.Pos(), "%v has no member %s: it is missing in %v", t, n.Name, m)
+				return
+			}
+		}
+		for _, m := range t.Members {
+			if x, y := member(first, n.Name), member(m, n.Name); !types.Identical(x, y) {
+				c.fail(n.Pos(), "%v has no member %s: it is %v in %v, but %v in %v", t, n.Name, x, first, y, m)
+				return
+			}
+		}
 	case types.Map:
 		c.fail(n.Pos(), "%v has no member %s: use [%q] for the entry", t, n.Name, n.Name)
 	default:

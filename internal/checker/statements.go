@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"slices"
+
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
@@ -233,7 +235,26 @@ func (c *Checker) memberTarget(n *ast.Selector, s *scope) *types.Type {
 		c.fail(n.Pos(), "cannot assign to %s: it belongs to another module", n.Name)
 		return types.AnyType
 	}
-	object := c.present(n.Object, c.expression(n.Object, s), s)
+	return c.fieldOf(n, c.present(n.Object, c.expression(n.Object, s), s))
+}
+
+// fieldOf returns the type of the field of an object that a selector refers to,
+// when it is assigned.
+func (c *Checker) fieldOf(n *ast.Selector, object *types.Type) *types.Type {
+	if object.Kind == types.Union {
+		t := member(object, n.Name)
+		if t == nil {
+			c.noMember(n, object)
+			return types.AnyType
+		}
+		mistakes := len(c.errors)
+		for _, m := range object.Members {
+			if len(c.errors) == mistakes { // one error is enough
+				c.fieldOf(n, m)
+			}
+		}
+		return t
+	}
 	member := object.Member(n.Name)
 	switch {
 	case object.Kind == types.Any:
@@ -357,7 +378,7 @@ func (c *Checker) caseItem(n *ast.Switch, item ast.Expr, value *types.Type, s *s
 		c.rangeExpression(r, s)
 		if value == nil {
 			c.fail(r.Pos(), "a condition must be a bool, not a range")
-		} else if t := base(value); !t.IsNumeric() && t.Kind != types.Any {
+		} else if !comparable(base(value), types.IntType) {
 			c.fail(r.Pos(), "a range contains integers, and cannot match %v", value)
 		}
 		return c.flow, c.flow
@@ -375,17 +396,37 @@ func (c *Checker) typeSwitch(n *ast.TypeSwitch, s *scope) {
 	}
 	value := c.expression(n.Value, s)
 	if !hasDynamicType(value) {
-		c.fail(n.Value.Pos(), "a type switch requires a value of type any or of an interface type, not %v", value)
+		c.fail(n.Value.Pos(), "a type switch requires a value of type any, or of an interface or union type, not %v", value)
 		value = types.AnyType
+	}
+
+	// complete is true if one of the clauses is always executed.
+	complete := false
+	others := remaining{null: value.Kind == types.Optional || value.Kind == types.Any}
+	isUnion := base(value).Kind == types.Union
+	if isUnion {
+		others.members = slices.Clone(base(value).Members)
+	}
+	for _, clause := range n.Cases {
+		c.typeCase(clause, value, s)
+		complete = complete || clause.Default
+		for _, t := range clause.Static {
+			others.exclude(t)
+		}
+	}
+	if isUnion {
+		complete = complete || others.isEmpty()
+		for _, clause := range n.Cases {
+			if clause.Default && len(others.members) > 0 {
+				clause.Variable = variantType(others.members, others.null)
+			}
+		}
 	}
 
 	start, end := c.flow, unreachable
 	target := c.inTarget(n.Label, false, func() {
-		hasDefault := false
 		for _, clause := range n.Cases {
-			hasDefault = hasDefault || clause.Default
 			body := newScope(s)
-			c.typeCase(clause, value, s)
 			if n.Name != "" {
 				c.declareVariable(&ast.Ident{At: clause.At, Name: n.Name}, clause.Variable, body)
 			}
@@ -393,7 +434,7 @@ func (c *Checker) typeSwitch(n *ast.TypeSwitch, s *scope) {
 			c.statement(clause.Body, body)
 			end = join(end, c.flow)
 		}
-		if !hasDefault {
+		if !complete {
 			end = join(end, start)
 		}
 	})
@@ -405,17 +446,25 @@ func (c *Checker) typeSwitch(n *ast.TypeSwitch, s *scope) {
 func (c *Checker) typeCase(clause *ast.TypeCase, value *types.Type, s *scope) {
 	clause.Static = nil
 	clause.Variable = value
+	var listed []*types.Type // all but nil
 	for _, typ := range clause.Types {
-		if named, ok := typ.(*ast.NamedType); ok && named.Module == "" && named.Name == "nil" {
+		if isNil(typ) {
+			if value.Kind != types.Optional && value.Kind != types.Any {
+				c.fail(typ.Pos(), "a value of type %v is never nil", value)
+			}
 			clause.Static = append(clause.Static, types.NilType)
 			continue
 		}
 		t := c.resolve(typ, s)
 		c.possibleType(typ.Pos(), value, t)
 		clause.Static = append(clause.Static, t)
+		listed = append(listed, t)
 		if len(clause.Types) == 1 {
 			clause.Variable = t
 		}
+	}
+	if base(value).Kind == types.Union && len(clause.Types) > 1 && len(listed) > 0 {
+		clause.Variable = variantType(listed, len(listed) < len(clause.Types))
 	}
 }
 
@@ -552,9 +601,15 @@ func (c *Checker) try(n *ast.Try, s *scope) {
 		t := types.ErrorType
 		if clause.Type != nil {
 			t = c.resolve(clause.Type, s)
-			if t.Kind != types.Interface && !types.Assignable(t, types.ErrorType) {
-				c.fail(clause.Type.Pos(), "%v is not a type of error", t)
-				t = types.AnyType
+			members := []*types.Type{t}
+			if t.Kind == types.Union {
+				members = t.Members
+			}
+			for _, member := range members {
+				if member.Kind != types.Interface && !types.Assignable(member, types.ErrorType) {
+					c.fail(clause.Type.Pos(), "%v is not a type of error", member)
+					t = types.AnyType
+				}
 			}
 		}
 		clause.Static = t

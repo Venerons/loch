@@ -37,6 +37,15 @@ func TestString(t *testing.T) {
 		{FunctionOf([]*Type{AnyType}, IntType, StringType), "fn(any) (int, string)"},
 		{OptionalOf(OptionalOf(IntType)), "?int"},
 		{OptionalOf(AnyType), "any"},
+		{UnionOf(IntType, StringType, IntType), "int | string"},
+		{UnionOf(IntType, IntType), "int"},
+		{UnionOf(UnionOf(IntType, StringType), UnionOf(StringType, BoolType)), "int | string | bool"},
+		{ArrayOf(OptionalOf(UnionOf(IntType, StringType))), "[]?(int | string)"},
+		{MapOf(UnionOf(IntType, StringType), UnionOf(IntType, StringType)), "map[int | string](int | string)"},
+		{UnionOf(ArrayOf(IntType), StringType), "[]int | string"},
+		{FunctionOf(nil, UnionOf(IntType, StringType)), "fn() int | string"},
+		{UnionOf(FunctionOf(nil, IntType), FunctionOf(nil)), "(fn() int) | fn()"},
+		{UnionOf(ArrayOf(OptionalOf(FunctionOf(nil, IntType))), IntType), "([]?fn() int) | int"},
 	}
 	for _, test := range tests {
 		if got := test.typ.String(); got != test.want {
@@ -64,6 +73,8 @@ func TestAssignable(t *testing.T) {
 		{IntType, OptionalOf(FloatType), true},
 		{OptionalOf(IntType), IntType, false},
 		{OptionalOf(IntType), AnyType, true},
+		{OptionalOf(ByteType), OptionalOf(FloatType), true},
+		{OptionalOf(FloatType), OptionalOf(IntType), false},
 		{AnyType, point, true},
 
 		{ArrayOf(IntType), ArrayOf(IntType), true},
@@ -80,10 +91,47 @@ func TestAssignable(t *testing.T) {
 		{FunctionOf([]*Type{IntType}, IntType), FunctionOf([]*Type{IntType}, IntType), true},
 		{FunctionOf([]*Type{IntType}, IntType), FunctionOf([]*Type{AnyType}, IntType), false},
 		{FunctionOf([]*Type{IntType}), VariadicOf([]*Type{IntType}), false},
+
+		{IntType, UnionOf(StringType, IntType), true},
+		{ByteType, UnionOf(StringType, FloatType), true},
+		{FloatType, UnionOf(StringType, IntType), false},
+		{IntType, UnionOf(meters, StringType), false},
+		{NilType, UnionOf(IntType, StringType), false},
+		{NilType, OptionalOf(UnionOf(IntType, StringType)), true},
+		{IntType, OptionalOf(UnionOf(IntType, StringType)), true},
+		{OptionalOf(IntType), OptionalOf(UnionOf(IntType, StringType)), true},
+		{OptionalOf(IntType), UnionOf(IntType, StringType), false},
+		{UnionOf(IntType, StringType), UnionOf(StringType, IntType), true},
+		{UnionOf(IntType, StringType), UnionOf(BoolType, StringType, IntType), true},
+		{UnionOf(IntType, StringType), IntType, false},
+		{UnionOf(IntType, ByteType), FloatType, true},
+		{UnionOf(point, failure), ErrorType, false},
+		{UnionOf(embedding, failure), ErrorType, true},
+		{failure, UnionOf(IntType, ErrorType), true},
+		{ArrayOf(UnionOf(IntType, StringType)), ArrayOf(UnionOf(StringType, IntType)), true},
+		{ArrayOf(IntType), ArrayOf(UnionOf(IntType, StringType)), false},
 	}
 	for _, test := range tests {
 		if got := Assignable(test.from, test.to); got != test.want {
 			t.Errorf("from %v to %v: got %v", test.from, test.to, got)
+		}
+	}
+}
+
+func TestChoose(t *testing.T) {
+	empty := &Type{Kind: Interface}
+	tests := []struct{ union, from, want *Type }{
+		{UnionOf(FloatType, IntType), IntType, IntType},
+		{UnionOf(FloatType, IntType), ByteType, IntType},
+		{UnionOf(FloatType, StringType), ByteType, FloatType},
+		{UnionOf(ByteType, StringType), IntType, nil},
+		{UnionOf(meters, StringType), IntType, nil},
+		{UnionOf(FloatType, empty), IntType, IntType},
+		{UnionOf(ErrorType, StringType), failure, failure},
+	}
+	for _, test := range tests {
+		if got := test.union.Choose(test.from); got != test.want {
+			t.Errorf("%v assigned to %v: got %v, want %v", test.from, test.union, got, test.want)
 		}
 	}
 }
@@ -147,6 +195,11 @@ func TestConvertible(t *testing.T) {
 		{NilType, IntType, false},
 		{NilType, OptionalOf(IntType), true},
 		{StringType, OptionalOf(IntType), true},
+		{UnionOf(IntType, StringType), FloatType, true},
+		{UnionOf(IntType, BoolType), FloatType, false},
+		{IntType, UnionOf(IntType, StringType), true},
+		{StringType, UnionOf(IntType, FloatType), false},
+		{ArrayOf(UnionOf(IntType, StringType)), ArrayOf(IntType), true},
 	}
 	for _, test := range tests {
 		if got := Convertible(test.from, test.to); got != test.want {

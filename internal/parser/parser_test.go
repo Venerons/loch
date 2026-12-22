@@ -125,6 +125,12 @@ func describeType(typ ast.Type) string {
 		return "[]" + describeType(t.Element)
 	case *ast.MapType:
 		return "map[" + describeType(t.Key) + "]" + describeType(t.Value)
+	case *ast.UnionType:
+		var members []string
+		for _, member := range t.Members {
+			members = append(members, describeType(member))
+		}
+		return "(" + strings.Join(members, " | ") + ")"
 	case *ast.OptionalType:
 		return "?" + describeType(t.Base)
 	case *ast.FunctionType:
@@ -163,6 +169,18 @@ func TestTypes(t *testing.T) {
 		{"int", "int"},
 		{"geometry.Point", "geometry.Point"},
 		{"map[string][]?int", "map[string][]?int"},
+		{"a | b.c | []int", "(a | b.c | []int)"},
+		{"[]int | string", "([]int | string)"},
+		{"[](int | string)", "[](int | string)"},
+		{"map[a | b]c | d", "(map[(a | b)]c | d)"},
+		{"?int | string", "(?int | string)"},
+		{"?(int | string)", "?(int | string)"},
+		{"fn() int | string", "fn() -> ((int | string))"},
+		{"(fn() int) | string", "(fn() -> (int) | string)"},
+		{"fn() | string", "(fn() -> () | string)"},
+		{"fn(int | string, a.b | c)", "fn(_ (int | string), _ (a.b | c)) -> ()"},
+		{"fn(a, b int | string)", "fn(a (int | string), b (int | string)) -> ()"},
+		{"task[int | string]", "task[(int | string)]"},
 		{"iter[string, ?int]", "iter[string, ?int]"},
 		{"fn()", "fn() -> ()"},
 		{"fn(int, int) int", "fn(_ int, _ int) -> (int)"},

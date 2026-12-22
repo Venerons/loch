@@ -715,19 +715,34 @@ A member cannot be `any` or an optional type. A union that also contains `nil` i
 
 A union type is only a static type: at run time, each value has its actual type, which is the one returned by [`typeof`](#built-in-functions). For this reason, a [type declaration](#type-declarations) cannot create a new type from a union, and `type Id int | string` is a check-time error. To give a name to a union, use an alias: `alias Id = int | string`.
 
-A value of a type that is a member of the union is assigned to it unchanged. Any other value must be assignable to a member, and a number is converted to the narrowest member that accepts it: a `byte` assigned to `int | float` becomes an `int`. A literal takes the type that it would have without a context, if that is a member. If there is more than one choice and none is narrower than the others, the assignment is a check-time error, or a `TypeError` for a value of type `any`. In the other direction, a union can be assigned to a type if all its members can.
+A value of a type that is a member of the union is assigned to it unchanged. Any other value must be assignable to a member, and a number is converted to the narrowest member that accepts it: a `byte` assigned to `int | float` becomes an `int`. In the other direction, a union can be assigned to a type if all its members can.
+
+A literal is treated as a value of the type that it would have without a context, if that can be assigned to the union. Otherwise, it takes the type of the only member that allows it. If there are several, this is a check-time error, and a [conversion](#conversions) must specify the type:
+
+```
+type Meters float
+type Feet float
+
+var a float | string = 1               // a float
+var b Meters | string = 1              // a Meters
+var c Meters | Feet = 1                // check-time error: it could be either
+var d Meters | Feet = Feet(1)          // ok
+var e []int | []string = [1, 2]        // a []int
+var f []int | []string = []            // check-time error: it could be either
+var g []int | string = []              // a []int
+```
 
 Only the following operations are possible on a value of union type:
 
-- selecting a field, method or built-in member that all the members have, with the same type: `length` for a `string | []int`;
-- the comparisons `==` and `!=`, if at least one member can be compared with the other operand;
+- selecting a field, method or built-in member that all the members have, with the same type: `length` for a `string | []int`. A field can also be assigned;
+- the comparisons `==` and `!=`, and those made by the cases of a [`switch`](#switch-statements), if at least one member can be compared with the other operand;
 - a [conversion](#conversions) `T(x)`, if every member can be converted to `T`;
 - [string interpolation](#string-interpolation), and passing the value to functions that accept it;
 - [type assertions](#type-assertions) and [type switches](#type-switches), which recover the actual type.
 
 In particular, arithmetic is not defined, not even for `int | float`: use `float(x)`.
 
-A union is never inferred from the values: `[1, "a"]` has type `[]any`. In an expression, `|` is the bitwise operator, so a conversion to a union requires a name, as in `Id(x)`; it accepts the same values as an assignment.
+A union is never inferred from the values: `[1, "a"]` has type `[]any`. In an expression, `|` is the bitwise operator, so a conversion to a union requires a name, as in `Id(x)`; it accepts the same values as an assignment, and gives the same result. Only a type argument can be written as in `channel[int | string]()`.
 
 ## The dynamic type any
 
@@ -779,7 +794,7 @@ A value `x` of static type `V` can be assigned to a variable of type `T` (and, i
 3. `x` is `nil` and `T` is an optional type;
 4. `x` is a numeric literal representable in `T`, or `V` [converts implicitly](#numeric-types) to `T`;
 5. `T` is an interface type and `V` implements it;
-6. `T` is `?U` and `x` is assignable to `U`;
+6. `T` is `?U` and `x` is assignable to `U`, or `V` is `?W` and `W` is assignable to `U`;
 7. `T` is a [union](#union-types) and `x` is assignable to one of its members;
 8. `V` is a union and all its members are assignable to `T`;
 9. `V` is `any`: the assignment is allowed, and the value is [checked at run time](#boundaries-between-dynamic-and-typed-code).
@@ -797,7 +812,7 @@ The operators `==` and `!=` compare two values; `<`, `<=`, `>` and `>=` order th
 - Arrays, maps, structs, tasks, channels and iterators are compared by *identity*: they are equal only if they are the same object. Their contents are not compared.
 - Optional values are equal if both are `nil`, or if neither is and their values are equal.
 - Values of type `any` are equal if their actual values are equal according to the rules above; values of unrelated types are not equal.
-- Functions are not comparable.
+- Functions are not comparable. If the static types do not show that both values are functions, as for `any` and for unions, comparing them throws a `TypeError`.
 
 Comparing two values whose static types are unrelated, such as an `int` and a `string`, is a check-time error, because they can never be equal. A value of an interface type can be compared with the values of the types that implement it, and a value of a union type with the values that can be compared with one of its members.
 

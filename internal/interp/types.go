@@ -1,6 +1,8 @@
 package interp
 
 import (
+	"slices"
+
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
@@ -16,6 +18,8 @@ func hasType(v Value, t *types.Type) bool {
 		return hasType(v, t.Element)
 	case t.Kind == types.Interface:
 		return types.MissingMethod(v.typ, t) == ""
+	case t.Kind == types.Union:
+		return slices.ContainsFunc(t.Members, func(member *types.Type) bool { return hasType(v, member) })
 	}
 	return types.Identical(v.typ, t)
 }
@@ -35,6 +39,15 @@ func conform(v Value, t *types.Type) (result Value, ok bool) {
 		return v, t.Kind == types.Optional || t.Kind == types.Nil
 	case t.Kind == types.Optional:
 		return conform(v, t.Element)
+	case t.Kind == types.Union:
+		switch chosen := t.Choose(v.typ); chosen {
+		case nil:
+			return v, false
+		case v.typ:
+			return v, true
+		default:
+			return convertNumber(v, chosen), true
+		}
 	case !types.Assignable(v.typ, t):
 		return v, false
 	case t.IsNumeric():

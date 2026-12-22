@@ -3,6 +3,7 @@ package checker
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/venerons/loch/internal/ast"
@@ -39,6 +40,11 @@ func (c *Checker) mismatch(pos token.Position, value string, t, wanted *types.Ty
 		c.fail(pos, "cannot use %s as %v: it may be nil", value, wanted)
 		return
 	}
+	accepted := func(member *types.Type) bool { return types.Assignable(member, wanted) }
+	if union := base(t); union.Kind == types.Union && slices.ContainsFunc(union.Members, accepted) {
+		c.fail(pos, "cannot use %s as %v: it may be %v", value, wanted, union.Unassignable(wanted))
+		return
+	}
 	if target := base(wanted); target.Kind == types.Interface && t.Kind != types.Nil {
 		c.fail(pos, "cannot use %s as %v: %s", value, wanted, whyNotImplemented(base(t), target))
 		return
@@ -48,6 +54,9 @@ func (c *Checker) mismatch(pos token.Position, value string, t, wanted *types.Ty
 
 // whyNotImplemented explains why a type does not implement an interface.
 func whyNotImplemented(t, interfaceType *types.Type) string {
+	if t.Kind == types.Union { // it is enough to consider one of its members
+		t = t.Unassignable(interfaceType)
+	}
 	name := types.MissingMethod(t, interfaceType)
 	required := interfaceType.Methods[name]
 	if member := t.Member(name); member != nil && !member.IsField {
@@ -64,6 +73,13 @@ func whyNotImplemented(t, interfaceType *types.Type) string {
 func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *types.Type {
 	if wanted != nil {
 		wanted = base(wanted)
+		if wanted.Kind == types.Union {
+			member, ok := c.literalMember(expr, wanted, s)
+			if !ok {
+				return types.AnyType
+			}
+			wanted = member
+		}
 		if t := literalType(expr, wanted); t != nil {
 			return t
 		}
@@ -203,6 +219,27 @@ func literalType(expr ast.Expr, wanted *types.Type) *types.Type {
 	}
 	*static = wanted
 	return wanted
+}
+
+// numericLiteral is like literalType, but the required type can also be a union.
+func (c *Checker) numericLiteral(expr ast.Expr, wanted *types.Type) *types.Type {
+	if wanted.Kind == types.Union {
+		number := expr
+		if n, ok := expr.(*ast.Unary); ok {
+			number = n.Operand
+		}
+		switch number.(type) {
+		case *ast.IntLit, *ast.FloatLit:
+		default:
+			return nil
+		}
+		member, ok := c.literalMember(expr, wanted, nil)
+		if !ok {
+			return types.AnyType
+		}
+		wanted = member
+	}
+	return literalType(expr, wanted)
 }
 
 // describe returns the description of an expression for error messages: its
@@ -369,25 +406,47 @@ func (c *Checker) checkBody(n *ast.FunctionLit, body *scope) {
 // at run time, so that it makes sense to ask which one it is.
 func hasDynamicType(t *types.Type) bool {
 	t = base(t)
-	return t.Kind == types.Any || t.Kind == types.Interface
+	return t.Kind == types.Any || t.Kind == types.Interface || t.Kind == types.Union
 }
 
-// possibleType verifies that a value of an interface type can be of type t.
+// possibleType verifies that a value whose static type is the first one can
+// actually be of type t.
 func (c *Checker) possibleType(pos token.Position, value, t *types.Type) {
 	value, t = base(value), base(t)
-	if value.Kind != types.Interface || t.Kind == types.Interface || t.Kind == types.Any {
-		return
-	}
-	if types.MissingMethod(t, value) != "" {
+	switch {
+	case canBe(value, t):
+	case value.Kind == types.Interface && t.Kind != types.Union:
 		c.fail(pos, "a value of type %v cannot be %v: %s", value, t, whyNotImplemented(t, value))
+	default:
+		c.fail(pos, "a value of type %v cannot be %v", value, t)
 	}
+}
+
+// canBe reports whether a value whose static type is the first one can actually
+// be of type t. Neither type is optional.
+func canBe(value, t *types.Type) bool {
+	switch {
+	case value.Kind == types.Any || t.Kind == types.Any:
+		return true
+	case value.Kind == types.Union:
+		return slices.ContainsFunc(value.Members, func(member *types.Type) bool { return canBe(member, t) })
+	case t.Kind == types.Union:
+		return slices.ContainsFunc(t.Members, func(member *types.Type) bool { return canBe(value, member) })
+	case value.Kind == types.Interface && t.Kind == types.Interface:
+		return true // the same value can implement both
+	case value.Kind == types.Interface:
+		return types.MissingMethod(t, value) == ""
+	case t.Kind == types.Interface:
+		return types.MissingMethod(value, t) == ""
+	}
+	return types.Identical(value, t)
 }
 
 func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
 	value, t := c.expression(n.Object, s), c.resolve(n.Type, s)
 	n.Static = t
 	if !hasDynamicType(value) {
-		c.fail(n.Pos(), "a type assertion requires a value of type any or of an interface type, not %v", value)
+		c.fail(n.Pos(), "a type assertion requires a value of type any, or of an interface or union type, not %v", value)
 		return t
 	}
 	c.possibleType(n.Pos(), value, t)

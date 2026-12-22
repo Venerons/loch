@@ -1,0 +1,119 @@
+// Mistakes about union types.
+
+import "std/errors"
+
+// Assignments and operations.
+fn show(x float | string) { }
+show(true)                                      // expect check error: cannot use true (bool) as float | string
+var id int | string = 1
+var n int = id                                  // expect check error: cannot use id (int | string) as int: it may be string
+var f float | bool = id                         // expect check error: cannot use id (int | string) as float | bool: it may be string
+id = nil                                        // expect check error: cannot use nil as int | string
+id = 2.5                                        // expect check error: cannot use 2.5 (float) as int | string
+println(id + 1)                                 // expect check error: cannot add int | string and int
+println(id < 2)                                 // expect check error: cannot compare int | string and int with <
+println(-id)                                    // expect check error: cannot apply - to int | string
+println(!id)                                    // expect check error: cannot apply ! to int | string
+println(id == true)                             // expect check error: cannot compare int | string and bool
+println(id == nil)                              // expect check error: a value of type int | string is never nil
+println(id.length)                              // expect check error: int | string has no member length: it is missing in int
+println(id[0])                                  // expect check error: cannot index int | string
+id()                                            // expect check error: cannot call int | string
+for c in id { }                                 // expect check error: cannot iterate over int | string
+if id { }                                       // expect check error: a condition must be a bool, not int | string
+println(int(id), bool(id))                      // expect check error: cannot convert id (int | string) to bool
+println(string(id))                             // expect check error: cannot convert id (int | string) to string: use tostring
+
+// Members that are not allowed.
+type Id int | string                            // expect check error: type cannot create a new type from a union: to give it a name, use alias Id = ...
+var bad1 int | any = 1                          // expect check error: any cannot be a member of a union, because it already includes every value
+var bad2 ?int | string = 1                      // expect check error: the optional type ?int cannot be a member of a union: make the union optional, as in ?(A | B)
+var bad3 int | nil = 1                          // expect check error: nil cannot be a member of a union: use an optional type, as in ?(A | B)
+alias Loop = int | Loop                         // expect check error: the type Loop is defined in terms of itself
+type Maybe ?int
+var bad4 Maybe | string = "a"                   // expect check error: the optional type Maybe cannot be a member of a union: make the union optional, as in ?(A | B)
+
+// Literals that could take several types.
+type Meters float
+type Feet float
+var bad5 Meters | Feet = 1                      // expect check error: the literal can be Meters or Feet: convert it to one of them
+var bad6 []int | []string = []                  // expect check error: the literal can be []int or []string: convert it to one of them
+var bad7 []float | []string = [1, 2]            // expect check error: the literal can be []float or []string: convert it to one of them
+var bad8 fn(int) | fn(string) = fn (x) { }      // expect check error: the literal can be fn(int) or fn(string): convert it to one of them
+var bad9 []float | []string = [missing]         // expect check error: undefined: missing
+var bad10 map[int]int | map[int]bool = {[1]: 1}  // expect check error: the literal can be map[int]int or map[int]bool: convert it to one of them
+var bad11 []int | string = ["a"]                // expect check error: cannot use "a" (string) as int
+
+// Assertions and type switches.
+println(id.(bool))                              // expect check error: a value of type int | string cannot be bool
+switch v := id.(type) {
+  case bool:                                    // expect check error: a value of type int | string cannot be bool
+  case nil:                                     // expect check error: a value of type int | string is never nil
+  case int, string: v = true                    // expect check error: cannot use true (bool) as int | string
+}
+fn incomplete(v int | string | bool) string {
+  switch v.(type) {
+    case int, string: return "a"
+  }
+}                                               // expect check error: missing return: the function can end without returning a value
+fn missing_nil(v ?(int | string)) string {
+  switch v.(type) {
+    case int, string: return "a"
+  }
+}                                               // expect check error: missing return: the function can end without returning a value
+fn only_int(v int | byte) string { // a byte is not an int, although it can be converted
+  switch v.(type) {
+    case int: return "a"
+  }
+}                                               // expect check error: missing return: the function can end without returning a value
+fn narrowed(v int | string | bool) {
+  switch x := v.(type) {
+    case int, string: var y int = x             // expect check error: cannot use x (int | string) as int: it may be string
+    default: var z int = x                      // expect check error: cannot use x (bool) as int
+  }
+}
+
+// Members of the types.
+type A struct {
+  name string
+  size int
+}
+type B struct {
+  name string
+  size float
+}
+fn (a A) go() { }
+fn use(x A | B) {
+  println(x.size)                               // expect check error: A | B has no member size: it is int in A, but float in B
+  println(x.go)                                 // expect check error: A | B has no member go: it is missing in B
+  x.size = 1                                    // expect check error: A | B has no member size: it is int in A, but float in B
+  x.name = 1                                    // expect check error: cannot use 1 (int) as string
+  x.other = 1                                   // expect check error: A | B has no member other: it is missing in A
+  x.go()                                        // expect check error: A | B has no member go: it is missing in B
+}
+fn use2(x ?(A | B)) { println(x.name) }         // expect check error: x may be nil: compare it with nil first, or use ??
+
+// Other places.
+try { } catch e errors.IndexError | int { }     // expect check error: int is not a type of error
+fn throws() { throw id }                        // expect check error: cannot throw id (int | string): it is not an error (int has no method message)
+var keys map[int | []int]bool = {}              // expect check error: int | []int cannot be the type of the keys of a map
+var e error = id                                // expect check error: cannot use id (int | string) as error: int has no method message
+var numbers [](int | float) = [1, "a"]          // expect check error: cannot use "a" (string) as int | float
+var strict []int = numbers                      // expect check error: cannot use numbers ([](int | float)) as []int
+var mixed []any = [1, "a"]
+var ch = channel[int | nil]()                   // expect check error: expected a type between the brackets of channel
+var ch2 = channel[int | id]()                   // expect check error: expected a type between the brackets of channel
+var what = []int | 3                            // expect check error: []int is a type, not a value
+var o ?(int | string) = 1
+var p int = o                                   // expect check error: cannot use o (int | string) as int: it may be string
+show(o)
+fn (i Ident) m() { }                            // expect check error: methods can only be declared for the types of this module, not for int | string
+alias Ident = int | string
+println(Ident(true))                            // expect check error: cannot convert true (bool) to int | string
+println(Ident.x)                                // expect check error: int | string is a type, not a value
+var g Meters | string = id                      // expect check error: cannot use id (int | string) as Meters | string: it may be int
+switch id {
+  case true: println("never")                   // expect check error: cannot compare int | string and bool
+  case 1.."a": println("never")                 // expect check error: the end of a range must be an int, not string
+}
+switch text := (true).(type) { default: println(text) }  // expect check error: a type switch requires a value of type any, or of an interface or union type, not bool

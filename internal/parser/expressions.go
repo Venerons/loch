@@ -178,7 +178,7 @@ func (p *parser) atArrayType() bool {
 		return false
 	}
 	switch p.peek(2).Kind {
-	case token.Ident, token.Map, token.Fn, token.Question:
+	case token.Ident, token.Map, token.Fn, token.Question, token.LeftParen:
 		return true
 	case token.LeftBracket: // [][]int, but not [][0]
 		return p.peek(3).Kind == token.RightBracket
@@ -187,10 +187,11 @@ func (p *parser) atArrayType() bool {
 }
 
 // typeExpression parses a type literal, which must be followed by the value to
-// convert.
+// convert, unless it is one of the types in channel[string | []int](): without
+// knowing what comes before the brackets, that is parsed like a[x | y].
 func (p *parser) typeExpression() ast.Expr {
-	expr := &ast.TypeExpr{At: p.here(), Type: p.typ()}
-	if !p.at(token.LeftParen) {
+	expr := &ast.TypeExpr{At: p.here(), Type: p.unionTerm()}
+	if !p.at(token.LeftParen) && !p.at(token.RightBracket) && !p.at(token.Pipe) {
 		p.fail(p.current().Pos, "expected ( and a value to convert, found %v", p.current())
 	}
 	return expr

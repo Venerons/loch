@@ -1,0 +1,136 @@
+// The values of a union keep their type, and numbers are converted only if no
+// member has it.
+
+fn show(x float | string) string {
+  switch v := x.(type) {
+    case float:  return "number ${v}"
+    case string: return "text " + v
+  }
+}
+
+println(show(2.5), show(1), show("a"))    // expect: number 2.5 number 1 text a
+
+var id int | string = 1
+println(typeof(id), id)                   // expect: int 1
+id = "one"
+println(typeof(id), id, "${id}")          // expect: string one one
+id = byte(7)
+println(typeof(id))                       // expect: int
+
+// The narrowest member that accepts a number.
+var n float | int = byte(1)
+println(typeof(n))                        // expect: int
+var m byte | float = 1
+println(typeof(m), m)                     // expect: float 1
+m = byte(1)
+println(typeof(m))                        // expect: byte
+
+// The order and the repetitions do not matter, and unions are flattened.
+alias Id = int | string
+alias Key = string | (Id | byte) | int
+var a Id = "x"
+var b string | int = a
+var key Key = b
+println(typeof(key))                      // expect: string
+var only int | int = 3
+println(only + 1)                         // expect: 4
+var ids []Id = [1, "a"]
+var same [](string | int) = ids
+same.push(byte(2))
+println(ids, typeof(same))                // expect: [1, "a", 2] [](int | string)
+
+// Literals take the type of the member that they can have.
+type Meters float
+type Handler fn(string) string
+var length Meters | string = 3
+println(typeof(length))                   // expect: Meters
+var whole int | string = 2.0
+println(typeof(whole))                    // expect: int
+var small byte | string = 200
+println(typeof(small))                    // expect: byte
+var negative Meters | string = -1.5
+println(typeof(negative))                 // expect: Meters
+var list []float | string = [1, 2]
+println(typeof(list))                     // expect: []float
+list = []
+println(typeof(list))                     // expect: []float
+var several []int | []string = [1, 2]
+println(typeof(several))                  // expect: []int
+var table map[int]string | int = {1: "one"}
+println(typeof(table), table)             // expect: map[int]string {1: "one"}
+var data map[string]int | object = {a: 1}
+println(typeof(data))                     // expect: object
+var handler Handler | nothing = fn (s) { return s + "!" }
+println(typeof(handler))                  // expect: Handler
+type nothing struct { }
+var callback fn(int) | fn(int, int) = fn (x, y) { }
+println(typeof(callback))                 // expect: fn(int, int)
+var by_parameter fn(int) | fn(string) = fn (x string) { }
+println(typeof(by_parameter))             // expect: fn(string)
+var copy []float | int = clone([1])
+println(typeof(copy))                     // expect: []float
+
+// Interfaces can be members, and a type can implement several of them.
+type Named interface { name() string }
+type Aged interface { age() int }
+type Person struct { }
+fn (p Person) name() string { return "ada" }
+fn (p Person) age() int { return 36 }
+var who Named | Aged = Person{}
+println(typeof(who), who.(Named).name(), who.(Aged).age())    // expect: Person ada 36
+
+// A dynamic value is checked when it is assigned.
+var dynamic any = byte(4)
+var checked int | string = dynamic
+println(typeof(checked))                  // expect: int
+fn accept(x Meters | []int) { println(typeof(x)) }
+dynamic = Meters(2)
+accept(dynamic)                           // expect: Meters
+dynamic = 2
+try {
+  accept(dynamic)
+} catch e {
+  println(e.message())                    // expect: cannot use int as Meters | []int in argument 1 of accept
+}
+
+// Optional unions.
+var maybe ?(int | string) = nil
+println(maybe, maybe ?? "nothing")        // expect: nil nothing
+maybe = 5
+if maybe != nil {
+  var present int | string = maybe
+  println(present)                        // expect: 5
+}
+var ages map[string]int = {ada: 36}
+maybe = ages["ada"]
+println(maybe)                            // expect: 36
+maybe = ages["bob"]
+println(maybe)                            // expect: nil
+
+// Functions, tasks, channels and maps.
+fn parse(s string) int | string {
+  if s == "1" { return 1 }
+  return s
+}
+var parser fn(string) int | string = parse
+println(parser("1"), parser("b"), typeof(parser))    // expect: 1 b fn(string) int | string
+var either fn(int | string) | int = 0
+println(typeof(either))                   // expect: int
+println(typeof((spawn parse("1")).wait()))    // expect: int
+var ch = channel[int | string](3)
+ch.send(1)
+ch.send("a")
+ch.send(byte(3))
+println(typeof(ch), typeof(ch.receive()), typeof(ch.receive()), typeof(ch.receive()))    // expect: channel[int | string] int string int
+var ch2 = channel[string | []int | map[string]int](1)
+ch2.send([1])
+println(typeof(ch2.receive()))            // expect: []int
+var ch3 = channel[[]int | string]()
+var ch4 = channel[?(int | string)]()
+println(typeof(ch3), typeof(ch4))         // expect: channel[[]int | string] channel[?(int | string)]
+
+var keys map[int | string]bool = {[1]: true, a: false}
+println(keys[1], keys["a"], keys["b"], typeof(keys))    // expect: true false nil map[int | string]bool
+
+fn all(values ...int | string) int { return values.length }
+println(all(1, "a", 2))                   // expect: 3

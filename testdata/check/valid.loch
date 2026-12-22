@@ -47,6 +47,11 @@ ages["ada"] = (ages["ada"] ?? 0) + 1
 println(ages["ada"], (ages["alan"] ?? 0) + 1)         // expect: 37 1
 var first, second ?string = nil, "b"
 println((first ?? second ?? "c").length)    // expect: 1
+var level map[string]byte = {a: 1}
+var wide ?float = level["a"]                // ?byte to ?float
+println(typeof(wide), wide)                 // expect: float 1
+wide = level["b"]
+println(wide)                               // expect: nil
 
 // Interfaces.
 type Named interface { name() string }

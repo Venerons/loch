@@ -1,5 +1,7 @@
 package types
 
+import "slices"
+
 // Convertible reports whether the conversion to(x) is allowed for a value of
 // type from (SPEC.md, "Conversions"). It may still fail at run time.
 func Convertible(from, to *Type) bool {
@@ -7,6 +9,8 @@ func Convertible(from, to *Type) bool {
 		return true
 	}
 	switch {
+	case from.Kind == Union:
+		return !slices.ContainsFunc(from.Members, func(member *Type) bool { return !Convertible(member, to) })
 	case to.Kind == Optional:
 		return Convertible(from, to.Element)
 	case from.IsNumeric() && to.IsNumeric():

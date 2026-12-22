@@ -1,0 +1,79 @@
+// Type switches on unions.
+
+alias Value = int | float | string | bool
+
+// If all the members are considered, no return is needed after the switch.
+fn kind(v Value) string {
+  switch x := v.(type) {
+    case int, float: return "number ${float(x) + 1}"
+    case string:     return "string " + x
+    case bool:
+      if x { return "yes" }
+      return "no"
+  }
+}
+println(kind(1), kind(1.5), kind("a"), kind(true))    // expect: number 2 number 2.5 string a yes
+
+// In the default clause, the variable has the type of what remains.
+fn rest(v Value) string {
+  switch x := v.(type) {
+    default:
+      var y int | bool = x
+      return "rest ${y}"
+    case float:  return "float"
+    case string: return "string"
+  }
+}
+println(rest(1), rest(true), rest(0.5))    // expect: rest 1 rest true float
+fn last(v int | string) string {
+  switch x := v.(type) {
+    case int: return "int"
+    default:  return x + "!"
+  }
+}
+println(last("a"))                         // expect: a!
+
+// Optional unions also contain nil.
+fn optional(v ?(int | string)) string {
+  switch x := v.(type) {
+    case nil:    return "nothing"
+    case int:    return "int ${x + 1}"
+    case string: return x
+  }
+}
+println(optional(nil), optional(1), optional("s"))    // expect: nothing int 2 s
+fn number(v ?(int | string)) int {
+  switch x := v.(type) {
+    case string:   return x.length
+    case int, nil: return x ?? -1
+  }
+}
+println(number("abc"), number(5), number(nil))        // expect: 3 5 -1
+fn others(v ?(int | string)) ?int {
+  switch x := v.(type) {
+    case string: return nil
+    default:     return x
+  }
+}
+println(others(nil), others(5), others("a"))          // expect: nil 5 nil
+
+// An interface includes the members that implement it, and a union its members.
+type Named interface { name() string }
+type Dog struct { }
+type Cat struct { }
+fn (d Dog) name() string { return "dog" }
+fn (c Cat) name() string { return "cat" }
+fn name(v Dog | Cat | int | string) string {
+  switch x := v.(type) {
+    case Named:        return x.name()
+    case int | string: return tostring(x)
+  }
+}
+println(name(Dog{}), name(Cat{}), name(3), name("x"))    // expect: dog cat 3 x
+
+// A switch does not have to consider all the members.
+var v Value = true
+switch v.(type) {
+  case int: println("int")
+}
+println("done")                            // expect: done

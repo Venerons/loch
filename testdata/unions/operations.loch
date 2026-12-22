@@ -1,0 +1,117 @@
+// What can be done with a value of union type.
+
+import "std/errors"
+
+alias Id = int | string
+
+// Comparisons.
+var id Id = 1
+println(id == 1, id == "a", id != 1, id == 1.0)    // expect: true false false true
+var other string | bool = "a"
+id = "a"
+println(id == other)                               // expect: true
+switch id {
+  case 1:   println("one")
+  case "a": println("letter")                      // expect: letter
+}
+var code Id = 204
+switch code {
+  case "ok":     println("text")
+  case 200..299: println("success")                // expect: success
+}
+
+var callback fn() | int = fn () { }
+println(callback == 1)                             // expect: false
+try {
+  println(callback == callback)
+} catch e {
+  println(e.message())                             // expect: functions cannot be compared
+}
+
+// Conversions.
+type Meters float
+var n int | float | string = "12"
+println(float(n) + 1)                              // expect: 13
+n = 2.5
+println(int(n), tostring(n))                       // expect: 2 2.5
+println(typeof(Id(byte(1))), typeof(Id("x")))      // expect: int string
+alias Length = Meters | string
+println(typeof(Length(3)))                         // expect: Meters
+var numbers [](int | float) = [1, 2.5]
+println([]int(numbers), typeof([]Id([1, 2])))      // expect: [1, 2] [](int | string)
+println(typeof([](int | string)([1, "a"])))        // expect: [](int | string)
+type Account struct {
+  id Id
+  tags []string | string
+}
+var account = Account({id: 1, tags: "a"})
+println(account, typeof(account.id))               // expect: Account{id: 1, tags: "a"} int
+var dynamic any = {id: true, tags: "a"}
+try {
+  println(Account(dynamic))
+} catch e {
+  println(e.message())                             // expect: field id of Account: cannot convert bool to int | string
+}
+
+// Common members.
+var text string | []int = "hello"
+println(text.length)                               // expect: 5
+text = [1, 2]
+println(text.length)                               // expect: 2
+
+type Circle struct {
+  name string
+  radius float
+}
+type Square struct {
+  name string
+  side float
+}
+fn (c Circle) area() float { return 3 * c.radius * c.radius }
+fn (s Square) area() float { return s.side * s.side }
+alias Shape = Circle | Square
+
+var shapes []Shape = [Circle{name: "c", radius: 1}, Square{name: "s", side: 2}]
+for shape in shapes {
+  shape.name += "!"
+  println(shape.name, shape.area())
+}
+// expect: c! 3
+// expect: s! 4
+
+// A function called as a method receives the value, even if one of the members
+// has a method with the same name, which the others do not have.
+fn (c Circle) describe() string { return "the method" }
+fn describe(s Shape) string { return "the function for ${s.name}" }
+for shape in shapes { println(shape.describe()) }
+// expect: the function for c!
+// expect: the function for s!
+
+// Assertions.
+var x Id = "a"
+println(x.(string) + "b")                          // expect: ab
+var i, ok = x.(int)
+println(i, ok)                                     // expect: nil false
+var wide int | string | bool = 3
+println(typeof(wide.(int | bool)))                 // expect: int
+
+// Unions of errors.
+fn fail(kind int) {
+  switch kind {
+    case 0: println(1 / (kind + 0))
+    case 1: println([1][kind])
+    case 2: throw errors.new("other")
+  }
+}
+for kind in 0..2 {
+  try {
+    fail(kind)
+  } catch e errors.DivisionError | errors.IndexError {
+    println("caught", e.message(), typeof(e))
+  } catch e {
+    println("other", e.message())
+  }
+}
+// expect: caught division by zero DivisionError
+// expect: caught index 1 out of range IndexError
+// expect: other other

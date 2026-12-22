@@ -27,6 +27,7 @@ const (
 	Enum
 	Interface
 	Optional
+	Union
 	Error // the types of the errors defined in std/errors
 	Task
 	Channel
@@ -40,6 +41,10 @@ type Type struct {
 
 	Key     *Type // of maps
 	Element *Type // of arrays, maps and channels; for ?T, it is T
+
+	// Members contains the types that a union is made of, at least two. Unions
+	// are always type literals: only an alias can give them a name.
+	Members []*Type
 
 	Fields      []Field
 	Enumerators []Enumerator
@@ -127,6 +132,32 @@ func ChannelOf(element *Type) *Type {
 	return &Type{Kind: Channel, Element: element}
 }
 
+// UnionOf returns the union of some types. The unions among them are replaced by
+// their members, and the repeated types are removed: if only one is left, the
+// result is that type.
+func UnionOf(list ...*Type) *Type {
+	var members []*Type
+	for _, t := range list {
+		added := []*Type{t}
+		if t.Kind == Union {
+			added = t.Members
+		}
+		for _, member := range added {
+			if !contains(members, member) {
+				members = append(members, member)
+			}
+		}
+	}
+	if len(members) == 1 {
+		return members[0]
+	}
+	return &Type{Kind: Union, Members: members}
+}
+
+func contains(list []*Type, t *Type) bool {
+	return slices.ContainsFunc(list, func(other *Type) bool { return Identical(t, other) })
+}
+
 // String returns the type in the syntax of Loch.
 func (t *Type) String() string {
 	if t.Name != "" {
@@ -134,14 +165,24 @@ func (t *Type) String() string {
 	}
 	switch t.Kind {
 	case Array:
-		return "[]" + t.Element.String()
+		return "[]" + t.Element.operand()
 	case Map:
 		if t.IsObject() {
 			return "object"
 		}
-		return "map[" + t.Key.String() + "]" + t.Element.String()
+		return "map[" + t.Key.String() + "]" + t.Element.operand()
 	case Optional:
-		return "?" + t.Element.String()
+		return "?" + t.Element.operand()
+	case Union:
+		var members []string
+		for _, member := range t.Members {
+			text := member.String()
+			if member.endsWithResult() {
+				text = "(" + text + ")"
+			}
+			members = append(members, text)
+		}
+		return strings.Join(members, " | ")
 	case Function:
 		return "fn" + t.signature()
 	case Struct:
@@ -158,6 +199,30 @@ func (t *Type) String() string {
 	default:
 		return "interface"
 	}
+}
+
+// operand returns the type as it is written after another one, as in []T: a union
+// needs parentheses.
+func (t *Type) operand() string {
+	if t.Kind == Union {
+		return "(" + t.String() + ")"
+	}
+	return t.String()
+}
+
+// endsWithResult reports whether the last thing written in a type is the result
+// of a function, as in []fn() int. Without parentheses, a "|" that follows it
+// would be part of the result.
+func (t *Type) endsWithResult() bool {
+	switch {
+	case t.Name != "":
+		return false
+	case t.Kind == Function:
+		return len(t.Results) == 1
+	case t.Kind == Array || t.Kind == Map || t.Kind == Optional:
+		return t.Element.endsWithResult()
+	}
+	return false
 }
 
 // signature returns the parameters and results of a function type.
@@ -210,6 +275,9 @@ func (t *Type) IsComparable() bool {
 	if t.Kind == Optional {
 		return t.Element.IsComparable()
 	}
+	if t.Kind == Union {
+		return !slices.ContainsFunc(t.Members, func(member *Type) bool { return !member.IsComparable() })
+	}
 	return t.Kind != Function
 }
 
@@ -218,13 +286,15 @@ func (t *Type) CanBeKey() bool {
 	switch t.Kind {
 	case Any, Bool, Int, Float, Byte, String, Enum, Struct, Error:
 		return true
+	case Union:
+		return !slices.ContainsFunc(t.Members, func(member *Type) bool { return !member.CanBeKey() })
 	}
 	return false
 }
 
 // Identical reports whether two types are the same type. Named types are the
 // same only if they come from the same declaration, while type literals are
-// compared by structure.
+// compared by structure. The order of the members of a union is not important.
 func Identical(a, b *Type) bool {
 	if a == b {
 		return true
@@ -247,6 +317,9 @@ func Identical(a, b *Type) bool {
 		return slices.EqualFunc(a.Fields, b.Fields, func(x, y Field) bool {
 			return x.Name == y.Name && x.Embedded == y.Embedded && Identical(x.Type, y.Type)
 		})
+	case Union:
+		return len(a.Members) == len(b.Members) &&
+			!slices.ContainsFunc(a.Members, func(member *Type) bool { return !contains(b.Members, member) })
 	case Interface:
 		return len(a.Methods) == len(b.Methods) && MissingMethod(a, b) == ""
 	}
@@ -262,14 +335,48 @@ func Assignable(from, to *Type) bool {
 		return true
 	case from.Kind == Nil:
 		return to.Kind == Optional
+	case from.Kind == Optional:
+		return to.Kind == Optional && Assignable(from.Element, to.Element)
+	case from.Kind == Union:
+		return from.Unassignable(to) == nil
 	case to.Kind == Optional:
 		return Assignable(from, to.Element)
 	case to.Kind == Interface:
-		return from.Kind != Optional && MissingMethod(from, to) == ""
+		return MissingMethod(from, to) == ""
+	case to.Kind == Union:
+		return slices.ContainsFunc(to.Members, func(member *Type) bool { return Assignable(from, member) })
 	case from.IsPredeclaredNumber() && to.IsPredeclaredNumber():
 		return numericRank(from) <= numericRank(to)
 	}
 	return false
+}
+
+// Unassignable returns the first member of a union that is not assignable to the type
+// to, or nil if they all are.
+func (t *Type) Unassignable(to *Type) *Type {
+	for _, member := range t.Members {
+		if !Assignable(member, to) {
+			return member
+		}
+	}
+	return nil
+}
+
+// Choose returns the type that a value of type from has after it is assigned to
+// a union, or nil if it is not assignable. The type changes only for the numbers
+// that must be converted to a member: the narrowest one that accepts them.
+func (t *Type) Choose(from *Type) *Type {
+	var narrowest *Type
+	for _, member := range t.Members {
+		switch {
+		case !Assignable(from, member):
+		case !member.IsNumeric() || member == from:
+			return from
+		case narrowest == nil || numericRank(member) < numericRank(narrowest):
+			narrowest = member
+		}
+	}
+	return narrowest
 }
 
 // numericRank orders the numeric types from the narrowest to the widest.

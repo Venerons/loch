@@ -547,6 +547,12 @@ type (
 		Base Type
 	}
 
+	// UnionType is A | B | ...
+	UnionType struct {
+		At
+		Members []Type
+	}
+
 	// FunctionType is fn(parameters) results.
 	FunctionType struct {
 		At
@@ -601,6 +607,7 @@ func (*EnumType) typ()      {}
 func (*ArrayType) typ()     {}
 func (*MapType) typ()       {}
 func (*OptionalType) typ()  {}
+func (*UnionType) typ()     {}
 func (*FunctionType) typ()  {}
 
 // Signature describes the parameters and results of a function.

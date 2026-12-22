@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"slices"
+
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
@@ -121,11 +123,26 @@ func (c *Checker) comparison(pos token.Position, x, y *types.Type) {
 	switch {
 	case x.Kind == types.Function || y.Kind == types.Function:
 		c.fail(pos, "functions cannot be compared")
-	case x.Kind == types.Interface && y.Kind == types.Interface:
-		// The same value can implement both.
-	case types.Common(x, y) == nil && !types.Assignable(x, y) && !types.Assignable(y, x):
+	case !comparable(x, y):
 		c.fail(pos, "cannot compare %v and %v", x, y)
 	}
+}
+
+// comparable reports whether a value of type x can be equal to one of type y.
+func comparable(x, y *types.Type) bool {
+	switch {
+	case x.Kind == types.Union:
+		// One member is enough. It is compared with y, which can also be a
+		// union: then, the arguments are exchanged by the next case.
+		return slices.ContainsFunc(x.Members, func(member *types.Type) bool { return comparable(member, y) })
+	case y.Kind == types.Union:
+		return comparable(y, x)
+	case x.Kind == types.Function || y.Kind == types.Function:
+		return false
+	case x.Kind == types.Interface && y.Kind == types.Interface:
+		return true // the same value can implement both
+	}
+	return types.Common(x, y) != nil || types.Assignable(x, y) || types.Assignable(y, x)
 }
 
 // ordered checks the operands of <, <=, > or >=, and reports whether they are

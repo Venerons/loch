@@ -11,7 +11,7 @@ s = Line{length: 1}       // expect check error: cannot use Line as Shape: Line 
 s.side = 2                // expect check error: Shape has no member side
 println(s.(Square).side)
 println(s.(Line))         // expect check error: a value of type Shape cannot be Line: Line has no method area
-println((5).(int))        // expect check error: a type assertion requires a value of type any or of an interface type, not int
+println((5).(int))        // expect check error: a type assertion requires a value of type any, or of an interface or union type, not int
 switch s.(type) {
   case Square:
   case int:               // expect check error: a value of type Shape cannot be int: int has no method area

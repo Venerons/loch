@@ -88,6 +88,10 @@ func (c *Checker) complete(t *types.Type) {
 
 	source := c.resolve(def.decl.Type, def.scope)
 	c.complete(source)
+	if source.Kind == types.Union {
+		c.fail(def.decl.Pos(), "type cannot create a new type from a union: to give it a name, use alias %s = ...", def.decl.Name)
+		source = types.AnyType
+	}
 	if source.Kind == types.Incomplete {
 		c.fail(def.decl.Pos(), "the type %s is defined in terms of itself", def.decl.Name)
 		source = types.AnyType
@@ -143,6 +147,8 @@ func (c *Checker) resolve(typ ast.Type, s *scope) *types.Type {
 		return types.MapOf(key, c.resolve(n.Value, s))
 	case *ast.OptionalType:
 		return types.OptionalOf(c.resolve(n.Base, s))
+	case *ast.UnionType:
+		return c.resolveUnion(n, s)
 	case *ast.FunctionType:
 		return c.signature(n.Signature, nil, s)
 	case *ast.StructType:
@@ -162,6 +168,46 @@ func (c *Checker) resolve(typ ast.Type, s *scope) *types.Type {
 		}
 		return t
 	}
+}
+
+func (c *Checker) resolveUnion(n *ast.UnionType, s *scope) *types.Type {
+	mistakes := len(c.errors)
+	var members []*types.Type
+	for _, member := range n.Members {
+		if isNil(member) {
+			c.fail(member.Pos(), "nil cannot be a member of a union: use an optional type, as in ?(A | B)")
+			continue
+		}
+		mistakes := len(c.errors)
+		t := c.resolve(member, s)
+		if len(c.errors) == mistakes { // one error is enough
+			c.unionMember(member.Pos(), t)
+		}
+		members = append(members, t)
+	}
+	if len(c.errors) > mistakes {
+		return types.AnyType
+	}
+	return types.UnionOf(members...)
+}
+
+// unionMember verifies that a type can be a member of a union.
+func (c *Checker) unionMember(pos token.Position, t *types.Type) {
+	c.later(func() { // the type may still be incomplete
+		switch t.Kind {
+		case types.Any:
+			c.fail(pos, "any cannot be a member of a union, because it already includes every value")
+		case types.Optional:
+			c.fail(pos, "the optional type %v cannot be a member of a union: make the union optional, as in ?(A | B)", t)
+		}
+	})
+}
+
+// isNil reports whether a type is written as nil, which is not the name of a
+// type but can appear in the cases of a type switch.
+func isNil(t ast.Type) bool {
+	named, ok := t.(*ast.NamedType)
+	return ok && named.Module == "" && named.Name == "nil"
 }
 
 func (c *Checker) resolveInterface(n *ast.InterfaceType, s *scope) *types.Type {

@@ -15,7 +15,22 @@ func (p *parser) atType() bool {
 	return false
 }
 
+// typ parses a type, which may be a union. Where only one of its members can
+// appear, as after the brackets of an array type, use unionTerm.
 func (p *parser) typ() ast.Type {
+	at := p.here()
+	first := p.unionTerm()
+	if !p.at(token.Pipe) {
+		return first
+	}
+	union := &ast.UnionType{At: at, Members: []ast.Type{first}}
+	for p.accept(token.Pipe) {
+		union.Members = append(union.Members, p.unionTerm())
+	}
+	return union
+}
+
+func (p *parser) unionTerm() ast.Type {
 	at := p.here()
 	switch t := p.current(); t.Kind {
 	case token.Ident:
@@ -23,16 +38,16 @@ func (p *parser) typ() ast.Type {
 	case token.LeftBracket:
 		p.advance()
 		p.expect(token.RightBracket)
-		return &ast.ArrayType{At: at, Element: p.typ()}
+		return &ast.ArrayType{At: at, Element: p.unionTerm()}
 	case token.Map:
 		p.advance()
 		p.expect(token.LeftBracket)
 		key := p.typ()
 		p.expect(token.RightBracket)
-		return &ast.MapType{At: at, Key: key, Value: p.typ()}
+		return &ast.MapType{At: at, Key: key, Value: p.unionTerm()}
 	case token.Question:
 		p.advance()
-		return &ast.OptionalType{At: at, Base: p.typ()}
+		return &ast.OptionalType{At: at, Base: p.unionTerm()}
 	case token.Fn:
 		p.advance()
 		return &ast.FunctionType{At: at, Signature: p.signature(false)}
@@ -122,7 +137,7 @@ func (p *parser) atParameterName() bool {
 		return false
 	}
 	switch p.peek(1).Kind {
-	case token.Comma, token.RightParen, token.Dot:
+	case token.Comma, token.RightParen, token.Dot, token.Pipe:
 		return false
 	case token.LeftBracket:
 		return p.peek(2).Kind == token.RightBracket
