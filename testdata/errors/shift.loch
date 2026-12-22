@@ -1,0 +1,1 @@
+println(1 << -1)   // expect runtime error: TypeError: the shift count -1 is negative

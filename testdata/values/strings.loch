@@ -1,0 +1,22 @@
+var s = "héllo"
+println(s.length, s[0], s[1:3], s[3:], s[:1])   // expect: 6 104 é llo h
+println("a" + "b" + "")                         // expect: ab
+for c in s { print(c, "") }
+println()                                       // expect: h é l l o
+for i, c in "aé!" { print(i, c, "") }
+println()                                       // expect: 0 a 1 é 3 !
+println("a\tb\\\"\x41\u00e9")                   // expect: a	b\"Aé
+println(`raw\n ${x}`)                           // expect: raw\n ${x}
+
+// Interpolation.
+var name = "ada"
+var user = {name: "alan", tags: ["x", "y"]}
+println("hello, ${name}!")                      // expect: hello, ada!
+println("${1 + 2}${"nested ${name}"}")          // expect: 3nested ada
+println("${user.name} ${user.tags[1]}")         // expect: alan y
+println("${ {a: 1} } ${user.email ?? "none"}")  // expect: {a: 1} none
+println("cost: \${price} $5")                   // expect: cost: ${price} $5
+
+// A byte that is not valid UTF-8 is a character by itself.
+for i, c in "a\xffb" { print(i, c.length, "") }
+println()                                       // expect: 0 1 1 1 2 1

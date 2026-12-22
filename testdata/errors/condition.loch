@@ -1,0 +1,2 @@
+println("start")   // expect: start
+if 1 { }   // expect runtime error: TypeError: a condition must be a bool, not int

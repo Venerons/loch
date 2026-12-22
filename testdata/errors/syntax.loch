@@ -1,0 +1,2 @@
+println("never printed")
+var x = )   // expect check error: expected an expression, found )

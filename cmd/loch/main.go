@@ -4,9 +4,13 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"runtime/debug"
+
+	"github.com/venerons/loch/internal/interp"
+	"github.com/venerons/loch/internal/parser"
 )
 
 const usage = `Loch is an interpreted scripting language.
@@ -27,7 +31,9 @@ func main() {
 	}
 
 	switch command := os.Args[1]; command {
-	case "run", "check", "fmt":
+	case "run":
+		os.Exit(run(os.Args[2:]))
+	case "check", "fmt":
 		fail(command + ": not implemented yet")
 	case "version", "--version":
 		fmt.Println("loch " + version())
@@ -37,6 +43,38 @@ func main() {
 		fmt.Fprintf(os.Stderr, "loch: unknown command %q\n\n%s", command, usage)
 		os.Exit(2)
 	}
+}
+
+// run executes "loch run" with the given arguments and returns the exit status:
+// 1 if the program ends with an error, 2 if it cannot be executed.
+func run(arguments []string) int {
+	flags := flag.NewFlagSet("loch run", flag.ExitOnError)
+	strict := flags.Bool("strict", false, "report every implicit use of the type any")
+	flags.Parse(arguments)
+	if flags.NArg() == 0 {
+		fail("run: no file given")
+	}
+	if *strict {
+		fail("run: --strict is not implemented yet")
+	}
+
+	// The other arguments are for the program, which will be able to read them
+	// when the module std/os is available.
+	file := flags.Arg(0)
+	source, err := os.ReadFile(file)
+	if err != nil {
+		fail(err.Error())
+	}
+	tree, err := parser.Parse(file, string(source))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	if err := interp.New(os.Stdout).Run(tree); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
 }
 
 // version returns the version of this executable.

@@ -1,0 +1,36 @@
+fn describe(status) {
+  switch status {
+    default:       return "other"
+    case 200..299: return "success"
+    case 404, 410: return "gone"
+    case 500..<600:
+      var kind = "server"
+      return kind + " error"
+    case "ok":     return "text"
+  }
+}
+println(describe(200), describe(299), describe(300))    // expect: success success other
+println(describe(410), describe(599), describe(600))    // expect: gone server error other
+println(describe("ok"), describe(nil), describe(200.0)) // expect: text other success
+println(describe(200.5))                                // expect: other
+
+switch x := 5; {
+  case x < 3: println("small")
+  case x < 9: println("medium")                         // expect: medium
+  case x < 10: println("large")
+}
+switch 1 { case 2: println("never") }
+
+// break ends the switch, continue refers to the loop.
+loop:
+for i in 1..5 {
+  switch i {
+    case 1:
+      if i == 1 { break }
+      println("never")
+    case 2: continue
+    case 4: break loop
+  }
+  print(i, "")
+}
+println()                                               // expect: 1 3

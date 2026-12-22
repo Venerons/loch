@@ -1,0 +1,42 @@
+fn add(a int, b int) int { return a + b }
+fn divmod(a, b int) (int, int) { return a / b, a % b }
+fn nothing() { }
+fn sum(first, rest ...int) {
+  for n in rest { first += n }
+  return first
+}
+
+println(add(1, 2))              // expect: 3
+var q, r = divmod(17, 5)
+println(q, r)                   // expect: 3 2
+q, r = divmod(9, 4)
+println(q, r)                   // expect: 2 1
+nothing()
+
+// Several results can be passed as arguments or returned.
+println(add(divmod(17, 5)))     // expect: 5
+fn again() (int, int) { return divmod(7, 2) }
+println(again())                // expect: 3 1
+
+println(sum(1), sum(1, 2, 3))   // expect: 1 6
+var numbers = [10, 20]
+println(sum(1, numbers...))     // expect: 31
+println(numbers...)             // expect: 10 20
+
+// Without result types, a function that returns a value always has a result.
+fn maybe(x) {
+  if x { return "yes" }
+}
+println(maybe(true), maybe(false))   // expect: yes nil
+
+fn fib(n) {
+  if n < 2 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+println(fib(15))                // expect: 610
+
+// Arguments are references to the same objects.
+fn fill(list) { list.push("new") }
+var list = []
+fill(list)
+println(list, fill, fn () { })  // expect: ["new"] fn fill fn

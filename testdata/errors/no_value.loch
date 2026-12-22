@@ -1,0 +1,2 @@
+fn f() { }
+println(f())   // expect runtime error: TypeError: the function does not return a value

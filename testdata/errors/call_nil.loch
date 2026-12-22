@@ -1,0 +1,2 @@
+var user = {}
+user.greet()   // expect runtime error: NilError: cannot call nil

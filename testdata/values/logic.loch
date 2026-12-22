@@ -1,0 +1,15 @@
+fn yes(name) { println(name); return true }
+fn no(name) { println(name); return false }
+
+// The right operand is evaluated only if needed.
+println(no("a") && yes("b"))
+// expect: a
+// expect: false
+println(yes("c") || yes("d"))
+// expect: c
+// expect: true
+println(!true, !false && true)              // expect: false true
+
+println(nil ?? 1, 2 ?? 1, false ?? 1)       // expect: 1 2 false
+println(nil ?? nil ?? "x")                  // expect: x
+println(1 ?? yes("never"))                  // expect: 1

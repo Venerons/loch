@@ -1,0 +1,2 @@
+fn join(a, b) { return a + b }   // expect runtime error: TypeError: cannot add int and string
+join(1, "two")

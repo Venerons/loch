@@ -1,0 +1,1 @@
+println("abc"[-1])   // expect runtime error: IndexError: index -1 out of range

@@ -1,0 +1,1 @@
+println(true && 1)   // expect runtime error: TypeError: the operands of && must be bool, not int

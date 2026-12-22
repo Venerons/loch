@@ -1,0 +1,2 @@
+fn f(a) { }
+f([1]...)   // expect runtime error: TypeError: ... can only be used for the variadic parameter

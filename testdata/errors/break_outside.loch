@@ -1,0 +1,3 @@
+fn f() {
+  break   // expect check error: break outside a loop or switch
+}

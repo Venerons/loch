@@ -1,0 +1,2 @@
+fn f() { }
+println(f == f)   // expect runtime error: TypeError: functions cannot be compared

@@ -448,7 +448,7 @@ user.phone                              // nil: no such entry
 for key, value in user { println(key, value) }
 ```
 
-The dot notation is available on values of static type `object` and, at run time, on values of static type `any` that hold an object. On other maps, entries are accessed only with `m[k]`.
+The dot notation is available on values of static type `object` and, at run time, on values of static type `any` that hold an object. On other maps, entries are accessed only with `m[k]`. The members listed above, such as `length` and `keys`, take precedence over the entries with the same name and cannot be assigned to with the dot notation: use `user["length"]` for the entry.
 
 Objects are the natural representation of data whose shape is not known in advance, such as decoded JSON. Data with a known shape is better represented by [structs](#struct-types), which are checked; an object can be converted into a struct with a [conversion](#conversions) such as `User(obj)`, which verifies its entries.
 
@@ -530,7 +530,7 @@ fn(prefix string, values ...int)
 
 `fn` represents a callable block of code that can take parameters and return values. In a function declaration or function literal every parameter has a name; a type applies to all the names immediately preceding it, as in `a, b int`. A parameter without a type has type `any`. In a function type without names, each entry denotes a type.
 
-A function may return several results, listed in parentheses. If the result is omitted, the function returns nothing, unless its body contains a `return` statement with values, in which case the result type is `any` (one result).
+A function may return several results, listed in parentheses. If the result is omitted, the function returns nothing, unless its body contains a `return` statement with values, in which case the result type is `any` (one result). Such a function returns `nil` if it ends without executing a `return` statement with values.
 
 The final parameter may have a type prefixed with `...`: the function is then *variadic* and accepts any number of arguments for that parameter, which inside the function is an array of type `[]T`. A variadic parameter without a type, as in `fn log(args...)`, has type `[]any`.
 
@@ -825,7 +825,7 @@ var (
 
 If a type is given, every initial value must be assignable to it. If no type is given, each variable takes the type of its initial value; a variable with neither a type nor an initial value has type `any` and value `nil`. The [initialization rules](#initialization) apply.
 
-Inside functions, the *short variable declaration* `x := expr` is equivalent to `var x = expr`. It may redeclare variables already declared in the same block, provided at least one of the variables on the left is new.
+Inside functions and blocks, including the headers of `if`, `for` and `switch` statements, the *short variable declaration* `x := expr` is equivalent to `var x = expr`. Variables at the top level of a module must be declared with `var`. It may redeclare variables already declared in the same block, provided at least one of the variables on the left is new.
 
 ```
 ShortVarDecl = IdentifierList ":=" ExpressionList .
@@ -1187,7 +1187,7 @@ Precedence    Operator
 >>   right shift            integers
 ```
 
-Operands of different numeric types are first converted to the wider type. Integer division truncates towards zero; division or remainder by zero throws a `DivisionError`. Floating-point operations follow IEEE 754, so division by zero yields an infinity or NaN. The shift count must not be negative. Unary `-` negates and unary `^` is bitwise complement.
+Operands of different numeric types are first converted to the wider type. Integer division truncates towards zero; division or remainder by zero throws a `DivisionError`. Floating-point operations follow IEEE 754, so division by zero yields an infinity or NaN. A negative shift count throws a `TypeError`. Unary `-` negates and unary `^` is bitwise complement.
 
 Strings are concatenated with `+`; other values are not converted to strings implicitly. Use [`tostring`](#built-in-functions) or [string interpolation](#string-interpolation) for that.
 
@@ -1403,12 +1403,12 @@ iterator `iter[T]` | value | —
 iterator `iter[K, V]` | — | first value, second value
 type with `__iter` | as its iterator | as its iterator
 
-The iteration variables are new for each iteration, so closures created in the loop body capture the value of the current iteration. Maps and objects are iterated in insertion order. Each array element is read when its iteration begins, so changes made by the loop body are seen by later iterations.
+The iteration variables are new for each iteration, so closures created in the loop body capture the value of the current iteration. This also applies to the variables declared in the first part of a `for` statement with three parts: each iteration begins with a copy of their values at the end of the previous one. Maps and objects are iterated in insertion order; if the loop body modifies them, the entries it removes are not visited, and those it adds are. Each array element is read when its iteration begins, so changes made by the loop body are seen by later iterations.
 
 ```
 for i in 1..10 { print(i, " ") }
 for i, name in ["ada", "alan"] { println(i, name) }
-for key, value in { a: 1, b: 2 } { println(key, value) }
+for key, value in ({ a: 1, b: 2 }) { println(key, value) }
 ```
 
 ## Break and continue
@@ -1565,6 +1565,7 @@ Error | Thrown when
 `DivisionError` | An integer is divided by zero.
 `ConversionError` | A [conversion](#conversions) fails; a NaN is used as a map key.
 `ChannelError` | A value is sent on a closed channel, or a closed channel is closed again.
+`StackOverflowError` | Function calls are nested too deeply, usually because a function calls itself forever.
 `TimeoutError` | The time limit given to the `wait` method of a task expires.
 `AssertionError` | A call to `assert` fails.
 
@@ -1710,7 +1711,7 @@ Function | Description
 --- | ---
 `print(values ...any)` | Writes the values to standard output, separated by spaces.
 `println(values ...any)` | Like `print`, followed by a newline.
-`tostring(x any) string` | Returns a readable representation of `x`: numbers in decimal, `nil` as `"nil"`, enum values by name, arrays, maps, objects and structs in literal syntax. Types with a `__tostring` metamethod use it.
+`tostring(x any) string` | Returns a readable representation of `x`: numbers in decimal, `nil` as `"nil"`, enum values by name, arrays, maps, objects and structs in literal syntax, with the strings they contain in quotes. A `float` is written with the fewest digits that identify it: `4.0` as `4`, `0.1` as `0.1`. An object that contains itself is written as `...` when it is found again. Types with a `__tostring` metamethod use it.
 `typeof(x any) string` | Returns the name of the actual type of `x`, such as `"int"`, `"[]string"`, `"object"`, `"User"` or `"nil"`.
 `assert(cond bool, values ...any)` | Throws an `AssertionError` if `cond` is false, with a message made of the values.
 `clone(x T) T` | Returns a shallow copy of an array, map, object or struct: a new object containing the same elements, entries or fields. Other values are returned unchanged.

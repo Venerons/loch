@@ -1,0 +1,1 @@
+println([1].size)   // expect runtime error: TypeError: array has no member size

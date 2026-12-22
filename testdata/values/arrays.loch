@@ -1,0 +1,31 @@
+var a = [1, 2, 3]
+a.push(4)
+a.push(5, 6)
+println(a, a.length)            // expect: [1, 2, 3, 4, 5, 6] 6
+println(a.pop(), a.remove(0))   // expect: 6 1
+a.insert(0, "first")
+a.insert(a.length, "last")
+println(a)                      // expect: ["first", 2, 3, 4, 5, "last"]
+a[1] = [nil, true]
+a[2] *= 10
+println(a[1][1], a[2])          // expect: true 30
+
+// A slice is a new array.
+var b = [1, 2, 3, 4, 5]
+var c = b[1:4]
+c[0] = 99
+println(b, c, b[:2], b[3:], b[:])  // expect: [1, 2, 3, 4, 5] [99, 3, 4] [1, 2] [4, 5] [1, 2, 3, 4, 5]
+println(b[5:], b[2:2])             // expect: [] []
+
+// Arrays are references.
+var d = b
+d.clear()
+println(b, b.length)            // expect: [] 0
+
+// An array that contains itself.
+var cycle = [1]
+cycle.push(cycle)
+println(cycle)                  // expect: [1, [...]]
+var twice = [[1]]
+twice.push(twice[0])
+println(twice)                  // expect: [[1], [1]]

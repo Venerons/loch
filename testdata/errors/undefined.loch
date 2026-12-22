@@ -1,0 +1,2 @@
+println(x)   // expect runtime error: undefined: x
+var x = 1

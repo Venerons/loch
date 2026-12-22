@@ -1,0 +1,2 @@
+var o = {}
+o.length = 1   // expect runtime error: TypeError: cannot assign to the built-in member length
