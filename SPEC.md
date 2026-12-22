@@ -292,7 +292,7 @@ A variable of static type `any` that is declared without an initial value holds 
 A variable of any other type must hold a value of its type before it is used; Loch has no implicit "zero values":
 
 - a module-level variable with a type must be declared with an initial value;
-- a local variable may be declared with a type and without an initial value, but then it must be *definitely assigned* before each use: on every execution path leading to a use, the variable must have been assigned. The checker verifies this before execution.
+- a local variable may be declared with a type and without an initial value, but then it must be *definitely assigned* before each use: on every execution path leading to a use, the variable must have been assigned. The checker verifies this before execution. A variable used in a function literal must be assigned before the literal is evaluated.
 
 ```
 fn sign(x int) string {
@@ -644,14 +644,32 @@ println((u ?? guest).name)       // ok
 
 ### Narrowing
 
-When the checker can prove that a local variable or parameter of type `?T` is not `nil` at some point of the program, the variable has type `T` at that point. This is called *narrowing*. A variable `x` of type `?T` is narrowed:
+When the checker can prove that a variable or parameter of type `?T` is not `nil` at some point of the program, the variable has type `T` at that point. This is called *narrowing*. A variable `x` of type `?T` is narrowed:
 
 - in the block of `if x != nil { … }`, and in the `else` block of `if x == nil { … } else { … }`;
 - in the right operand of `x != nil && …` and of `x == nil || …`;
 - in the body of `for x != nil { … }`;
-- after an `if x == nil { … }` whose block always ends with `return`, `throw`, `break` or `continue`.
+- after an `if x == nil { … }` whose block always ends with `return`, `throw`, `break` or `continue`;
+- after a loop `for x == nil { … }` that is not left with `break`;
+- in the cases of a `switch` that follow `case x == nil` or, in a `switch x`, `case nil`;
+- after an assignment, or a declaration, that gives it a value that is not `nil`.
 
-Narrowing ends when the variable is assigned a value that may be `nil`, and does not extend into function literals. It does not apply to struct fields, array elements or map entries, which other code could change between the check and the use: copy them into a local variable first.
+Where several paths of execution meet, as after an `if` statement, the variable is narrowed only if it is on all of them. Narrowing ends when the variable is assigned a value that may be `nil`, and does not extend into function literals.
+
+Narrowing does not apply if some other function could change the variable between the check and the use. In the function that declares the variable (or, for a module variable, at the top level of the module), this is the case if the variable is assigned in another function; in the other functions, if the variable is assigned anywhere after its declaration.
+
+```
+var current ?User = nil
+fn login(u User) { current = u }
+
+fn show() {
+  if current != nil { println(current.name) }     // check-time error: current may be nil
+  var user = current
+  if user != nil { println(user.name) }           // ok
+}
+```
+
+Narrowing does not apply to struct fields, array elements or map entries, which other code could change between the check and the use: copy them into a local variable first.
 
 ```
 fn greet(name ?string) {
@@ -879,7 +897,7 @@ fn divmod(a, b int) (int, int) {
 }
 ```
 
-If the function declares results, its body must end with a `return` or `throw` statement on every path. A function declaration without a body declares a function implemented by the runtime; it may only appear in modules of the standard library.
+If the function declares results, its body must end with a `return` or `throw` statement on every path. A loop without condition that contains no `break` for it never ends, so nothing is required after it; a `switch` covers every path only if it has a `default` clause. A function declaration without a body declares a function implemented by the runtime; it may only appear in modules of the standard library.
 
 ## Methods
 
@@ -1123,7 +1141,7 @@ a[:2]                // [1, 2]
 
 For a value `x` of type `any` or of an interface type, `x.(T)` asserts that `x` holds a value of type `T` (or, if `T` is an interface, of a type implementing it), and yields that value with static type `T`. If the assertion fails, a `TypeError` is thrown. An assertion that can never succeed, because `T` does not implement the interface type of `x`, is a check-time error; the same applies to the cases of a [type switch](#type-switches).
 
-In the form `v, ok := x.(T)`, a failed assertion does not throw: `ok` is `false` and `v` is `nil`, and `v` has type `?T`.
+In the form `v, ok := x.(T)`, a failed assertion does not throw: `ok` is `false` and `v` is `nil`, and `v` has type `?T`. To use `v` as a `T`, compare it with `nil`: `ok` is only useful when `T` itself is optional or when the value is not needed.
 
 ```
 var x any = "hello"
@@ -1302,7 +1320,7 @@ IncDecStmt = Expression ( "++" | "--" ) .
 
 The left-hand side of an assignment must be a variable, a field `s.f`, an index expression `a[i]` or `m[k]`, an object entry `o.name`, or the blank identifier `_`. The values on the right are all evaluated before any assignment takes place, so `a, b = b, a` exchanges two values.
 
-`x op= y` is equivalent to `x = x op y`, but evaluates `x` only once. `x++` and `x--` add or subtract `1`. If `y` is a numeric literal representable in the type of `x`, it takes that type: if `b` is a `byte`, `b += 1` and `b++` are valid, although `b + 1` is an `int`.
+`x op= y` is equivalent to `x = x op y`, but evaluates `x` only once. `x++` and `x--` add or subtract `1`. If `y` is a numeric literal representable in the type of `x`, it takes that type: if `b` is a `byte`, `b += 1` and `b++` are valid, although `b + 1` is an `int`. Since reading an entry of a map may yield `nil`, `m[k] += 1` is not allowed on a `map[K]int`: write `m[k] = (m[k] ?? 0) + 1`.
 
 ## If statements
 

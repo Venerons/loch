@@ -1,0 +1,100 @@
+type Node struct { value int; next ?Node }
+type User struct { name string; email ?string }
+fn find(name string) ?User { return nil }
+
+var u = find("ada")
+println(u.name)               // expect check error: u may be nil: compare it with nil first, or use ??
+if u != nil { println(u.name) }
+if u == nil { println(u.name) } else { println(u.name) }   // expect check error: u may be nil
+println(u != nil && u.name == "a", u == nil || u.name == "a")
+println(u != nil || u.name == "a")    // expect check error: u may be nil
+println(!(u == nil) && u.name == "a")
+var name string = u           // expect check error: cannot use u (?User) as string
+name = find("a").name         // expect check error: the value may be nil: put it in a variable
+
+// Fields and entries are not narrowed.
+fn first(user User) int {
+  if user.email != nil {
+    return user.email.length  // expect check error: user.email may be nil: put it in a variable
+  }
+  var email = user.email
+  if email == nil { return 0 }
+  return email.length
+}
+var ages map[string]int = {}
+var age int = ages["ada"]     // expect check error: cannot use ages["ada"] (?int) as int: it may be nil
+ages["ada"] += 1              // expect check error: ages["ada"] may be nil
+println(-ages["ada"])         // expect check error: ages["ada"] may be nil
+
+// Every use of a value that may be nil.
+fn uses(x ?int, list ?[]int, f ?fn() int, b ?bool, e ?error) {
+  println(x + 1)              // expect check error: x may be nil
+  println(1 < x)              // expect check error: x may be nil
+  println(list[0])            // expect check error: list may be nil
+  println([1][x])             // expect check error: x may be nil
+  for y in list { }           // expect check error: list may be nil
+  f()                         // expect check error: f may be nil
+  if b { }                    // expect check error: b may be nil
+  println(b && true)          // expect check error: b may be nil
+  println(float(x))           // expect check error: x may be nil
+  println(max(x, 1))          // expect check error: cannot compare ?int and ?int with >
+  list[0] = 1                 // expect check error: list may be nil
+  throw e                     // expect check error: e may be nil
+}
+
+// Narrowing ends when a value that may be nil is assigned.
+fn assigned(x ?int, other ?int) int {
+  if x == nil { return 0 }
+  println(x + 1)
+  x = other
+  println(x + 1)              // expect check error: x may be nil
+  x = 5
+  println(x + 1)
+  for i in 1..2 {
+    println(x + i)            // expect check error: x may be nil
+    x = nil
+  }
+  x = 5
+  try { x = nil; first(User{name: "", email: nil}) } catch { println(x + 1) }   // expect check error: x may be nil
+  return x                    // expect check error: cannot use x (?int) as int: it may be nil
+}
+
+// All the paths must agree.
+fn paths(x ?int, stop bool) {
+  for {
+    if x == nil {
+      if stop { break }
+      continue
+    }
+    println(x + 1)
+  }
+  println(x + 1)              // expect check error: x may be nil
+  if x == nil && stop { return }
+  println(x + 1)              // expect check error: x may be nil
+  if x == nil || stop { return }
+  println(x + 1)
+}
+
+// Other functions could change the variable at any moment.
+fn captured() {
+  var x ?int = 1
+  var y ?int = 1
+  var clear = fn () { x = nil }
+  if x != nil {
+    clear()
+    println(x + 1)            // expect check error: x may be nil: since other functions can change it, copy it
+  }
+  println(y + 1)
+  var read = fn () {
+    println(y + 1)            // expect check error: y may be nil: compare it with nil first
+    if y != nil { println(y + 1) }
+  }
+  read()
+}
+var current ?User = nil
+fn login() { current = User{name: "ada", email: nil} }
+fn show() {
+  if current != nil { println(current.name) }    // expect check error: current may be nil: since other functions
+  var user = current
+  if user != nil { println(user.name) }
+}

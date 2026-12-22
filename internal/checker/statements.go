@@ -40,47 +40,42 @@ func (c *Checker) statement(statement ast.Stmt, s *scope) {
 		for _, target := range n.Targets {
 			targets = append(targets, c.target(target, s))
 		}
-		c.assign(n.Pos(), targets, n.Values, s)
+		values := c.assign(n.Pos(), targets, n.Values, s)
+		for i, target := range n.Targets {
+			c.assigned(target, values[i], s)
+		}
 	case *ast.Update:
 		c.update(n, s)
 	case *ast.Block:
 		c.statements(n.Statements, newScope(s))
 	case *ast.If:
-		s = newScope(s) // for the variables declared by Init
-		if n.Init != nil {
-			c.statement(n.Init, s)
-		}
-		c.condition(n.Condition, s)
-		c.statement(n.Then, s)
-		if n.Else != nil {
-			c.statement(n.Else, s)
-		}
+		c.ifStatement(n, s)
 	case *ast.Switch:
 		c.switchStatement(n, s)
 	case *ast.TypeSwitch:
 		c.typeSwitch(n, s)
 	case *ast.For:
-		s = newScope(s)
-		if n.Init != nil {
-			c.statement(n.Init, s)
-		}
-		if n.Condition != nil {
-			c.condition(n.Condition, s)
-		}
-		if n.Post != nil {
-			c.statement(n.Post, s)
-		}
-		c.statement(n.Body, s)
+		c.forStatement(n, s)
 	case *ast.ForIn:
 		c.forIn(n, s)
+	case *ast.Break:
+		target := c.jumpTarget(n.Label, false)
+		target.breaks = join(target.breaks, c.flow)
+		c.flow.unreachable = true
+	case *ast.Continue:
+		target := c.jumpTarget(n.Label, true)
+		target.continues = join(target.continues, c.flow)
+		c.flow.unreachable = true
 	case *ast.Return:
 		c.returnStatement(n, s)
+		c.flow.unreachable = true
 	case *ast.Throw:
-		t := c.expression(n.Value, s)
-		if !assignable(t, types.ErrorType) {
+		t := c.present(n.Value, c.expression(n.Value, s), s)
+		if !types.Assignable(t, types.ErrorType) {
 			c.fail(n.Pos(), "cannot throw %s: it is not an error (%s)",
-				describe(n.Value, t), whyNotImplemented(loosen(t), types.ErrorType))
+				describe(n.Value, t), whyNotImplemented(t, types.ErrorType))
 		}
+		c.flow.unreachable = true
 	case *ast.Try:
 		c.try(n, s)
 	case *ast.Defer:
@@ -130,6 +125,13 @@ func (c *Checker) declareVariables(n *ast.VarDecl, s *scope) {
 		if !exists[i] {
 			c.declareVariable(name, t, s)
 		}
+		if values != nil {
+			c.assigned(name, values[i], s)
+		} else if t.Kind != types.Any && s.isModule {
+			c.fail(name.Pos(), "%s must have an initial value, because it is a module variable of type %v", name.Name, t)
+		} else if sym := findVariable(name, s); sym != nil && t.Kind != types.Any {
+			c.flow.unassigned = with(c.flow.unassigned, sym)
+		}
 	}
 }
 
@@ -172,7 +174,7 @@ func (c *Checker) assign(pos token.Position, wanted []*types.Type, values []ast.
 		}
 	}
 	for i, t := range result {
-		if wanted[i] != nil && !assignable(t, wanted[i]) {
+		if wanted[i] != nil && !types.Assignable(t, wanted[i]) {
 			c.mismatch(values[0].Pos(), t.String(), t, wanted[i])
 		}
 	}
@@ -186,7 +188,7 @@ func (c *Checker) target(expr ast.Expr, s *scope) *types.Type {
 	case *ast.Selector:
 		return c.memberTarget(n, s)
 	case *ast.Index:
-		object := loosen(c.expression(n.Object, s))
+		object := c.present(n.Object, c.expression(n.Object, s), s)
 		c.key(n, object, s)
 		switch object.Kind {
 		case types.Array, types.Map:
@@ -209,6 +211,10 @@ func (c *Checker) target(expr ast.Expr, s *scope) *types.Type {
 		case sym.kind != variableSymbol:
 			c.fail(name.Pos(), "cannot assign to %s: it is not a variable", name.Name)
 		default:
+			sym.assignments.anywhere = true
+			if sym.owner != s.currentFunction() {
+				sym.assignments.elsewhere = true
+			}
 			return sym.typ
 		}
 		return types.AnyType
@@ -221,7 +227,7 @@ func (c *Checker) memberTarget(n *ast.Selector, s *scope) *types.Type {
 		c.fail(n.Pos(), "cannot assign to %s: it belongs to another module", n.Name)
 		return types.AnyType
 	}
-	object := loosen(c.expression(n.Object, s))
+	object := c.present(n.Object, c.expression(n.Object, s), s)
 	member := object.Member(n.Name)
 	switch {
 	case object.Kind == types.Any:
@@ -246,31 +252,53 @@ func (c *Checker) memberTarget(n *ast.Selector, s *scope) *types.Type {
 
 // update checks "target op= value".
 func (c *Checker) update(n *ast.Update, s *scope) {
+	errors := len(c.errors)
 	target := c.target(n.Target, s)
-	if target == nil {
-		c.fail(n.Target.Pos(), "_ cannot be used as a value")
+	if len(c.errors) > errors {
 		c.expression(n.Value, s)
 		return
 	}
+	// The current value may have a different type: the one of an entry of a map
+	// is optional, and a variable may have been narrowed.
+	current := c.present(n.Target, c.expression(n.Target, s), s)
 	// A numeric literal takes the type of the target if it can: otherwise, b++
 	// would not be possible if b is a byte, since byte + int is an int.
 	value := types.AnyType
-	if literal := literalType(n.Value, loosen(target)); literal != nil {
+	if literal := literalType(n.Value, current); literal != nil {
 		value = literal
 	} else {
-		value = c.expression(n.Value, s)
+		value = c.present(n.Value, c.expression(n.Value, s), s)
 	}
-	result := c.operation(n.Pos(), n.Operator, target, value)
-	if !assignable(result, target) {
+	result := c.operation(n.Pos(), n.Operator, current, value)
+	if target != nil && !types.Assignable(result, target) {
 		c.fail(n.Pos(), "cannot use %v as %v", result, target)
 	}
 }
 
-// condition checks an expression that must be a bool.
-func (c *Checker) condition(expr ast.Expr, s *scope) {
-	if t := loosen(c.expression(expr, s)); t.Kind != types.Bool && t.Kind != types.Any {
+// condition checks an expression that must be a bool, and returns what is known
+// when it is true and when it is false.
+func (c *Checker) condition(expr ast.Expr, s *scope) (yes, no flow) {
+	t, yes, no := c.branches(expr, s)
+	if t = c.present(expr, t, s); t.Kind != types.Bool && t.Kind != types.Any {
 		c.fail(expr.Pos(), "a condition must be a bool, not %v", t)
 	}
+	return yes, no
+}
+
+func (c *Checker) ifStatement(n *ast.If, s *scope) {
+	s = newScope(s) // for the variables declared by Init
+	if n.Init != nil {
+		c.statement(n.Init, s)
+	}
+	yes, no := c.condition(n.Condition, s)
+	c.flow = yes
+	c.statement(n.Then, s)
+	afterThen := c.flow
+	c.flow = no
+	if n.Else != nil {
+		c.statement(n.Else, s)
+	}
+	c.flow = join(afterThen, c.flow)
 }
 
 func (c *Checker) switchStatement(n *ast.Switch, s *scope) {
@@ -282,24 +310,55 @@ func (c *Checker) switchStatement(n *ast.Switch, s *scope) {
 	if n.Value != nil {
 		value = c.expression(n.Value, s)
 	}
-	for _, clause := range n.Cases {
-		for _, item := range clause.Items {
-			r, isRange := item.(*ast.Range)
-			switch {
-			case isRange:
-				c.rangeExpression(r, s)
-				if value == nil {
-					c.fail(r.Pos(), "a condition must be a bool, not a range")
-				} else if t := loosen(value); !t.IsNumeric() && t.Kind != types.Any {
-					c.fail(r.Pos(), "a range contains integers, and cannot match %v", value)
-				}
-			case value == nil:
-				c.condition(item, s)
-			default:
-				c.comparison(item.Pos(), token.Equal, value, c.expression(item, s))
+
+	end := unreachable // the flow at the end of the clauses
+	target := c.inTarget(n.Label, false, func() {
+		var last *ast.Case // the default clause is considered last
+		for _, clause := range n.Cases {
+			if clause.Default {
+				last = clause
+				continue
 			}
+			// The clause is executed if one of its items matches; otherwise,
+			// the execution goes on with the next one.
+			matched := unreachable
+			for _, item := range clause.Items {
+				yes, no := c.caseItem(n, item, value, s)
+				matched = join(matched, yes)
+				c.flow = no
+			}
+			next := c.flow
+			c.flow = matched
+			c.statement(clause.Body, s)
+			end = join(end, c.flow)
+			c.flow = next
 		}
-		c.statement(clause.Body, s)
+		if last != nil {
+			c.statement(last.Body, s)
+		}
+		end = join(end, c.flow)
+	})
+	c.flow = join(end, target.breaks)
+}
+
+// caseItem checks an item of a case, given the type of the value of the switch,
+// or nil if it has none. It returns what is known when the item matches and
+// when it does not.
+func (c *Checker) caseItem(n *ast.Switch, item ast.Expr, value *types.Type, s *scope) (yes, no flow) {
+	r, isRange := item.(*ast.Range)
+	switch {
+	case isRange:
+		c.rangeExpression(r, s)
+		if value == nil {
+			c.fail(r.Pos(), "a condition must be a bool, not a range")
+		} else if t := base(value); !t.IsNumeric() && t.Kind != types.Any {
+			c.fail(r.Pos(), "a range contains integers, and cannot match %v", value)
+		}
+		return c.flow, c.flow
+	case value == nil:
+		return c.condition(item, s)
+	default:
+		return c.equality(item.Pos(), n.Value, item, s)
 	}
 }
 
@@ -313,24 +372,64 @@ func (c *Checker) typeSwitch(n *ast.TypeSwitch, s *scope) {
 		c.fail(n.Value.Pos(), "a type switch requires a value of type any or of an interface type, not %v", value)
 		value = types.AnyType
 	}
-	for _, clause := range n.Cases {
-		variable := value
-		for _, typ := range clause.Types {
-			t := types.NilType
-			if named, ok := typ.(*ast.NamedType); !ok || named.Module != "" || named.Name != "nil" {
-				t = c.resolve(typ, s)
-				c.possibleType(typ.Pos(), value, t)
+
+	start, end := c.flow, unreachable
+	target := c.inTarget(n.Label, false, func() {
+		hasDefault := false
+		for _, clause := range n.Cases {
+			hasDefault = hasDefault || clause.Default
+			body := newScope(s)
+			variable := c.typeCase(clause, value, s)
+			if n.Name != "" {
+				c.declareVariable(&ast.Ident{At: clause.At, Name: n.Name}, variable, body)
 			}
-			if len(clause.Types) == 1 && t != types.NilType {
-				variable = t
-			}
+			c.flow = start
+			c.statement(clause.Body, body)
+			end = join(end, c.flow)
 		}
-		body := newScope(s)
-		if n.Name != "" {
-			c.declareVariable(&ast.Ident{At: n.At, Name: n.Name}, variable, body)
+		if !hasDefault {
+			end = join(end, start)
 		}
-		c.statement(clause.Body, body)
+	})
+	c.flow = join(end, target.breaks)
+}
+
+// typeCase checks the types of a clause of a type switch, and returns the type
+// of the variable in the clause.
+func (c *Checker) typeCase(clause *ast.TypeCase, value *types.Type, s *scope) *types.Type {
+	variable := value
+	for _, typ := range clause.Types {
+		if named, ok := typ.(*ast.NamedType); ok && named.Module == "" && named.Name == "nil" {
+			continue
+		}
+		t := c.resolve(typ, s)
+		c.possibleType(typ.Pos(), value, t)
+		if len(clause.Types) == 1 {
+			variable = t
+		}
 	}
+	return variable
+}
+
+func (c *Checker) forStatement(n *ast.For, s *scope) {
+	s = newScope(s)
+	if n.Init != nil {
+		c.statement(n.Init, s)
+	}
+	c.forgetAssigned(s, n.Body, n.Post)
+	yes, no := c.flow, unreachable // a loop without condition never ends by itself
+	if n.Condition != nil {
+		yes, no = c.condition(n.Condition, s)
+	}
+	target := c.inTarget(n.Label, true, func() {
+		c.flow = yes
+		c.statement(n.Body, s)
+	})
+	if n.Post != nil {
+		c.flow = join(c.flow, target.continues)
+		c.statement(n.Post, s)
+	}
+	c.flow = join(no, target.breaks)
 }
 
 // rangeExpression checks the limits of a range.
@@ -347,7 +446,7 @@ func (c *Checker) forIn(n *ast.ForIn, s *scope) {
 		c.rangeExpression(r, s)
 		single = types.IntType
 	} else {
-		switch t := loosen(c.expression(n.Value, s)); t.Kind {
+		switch t := c.present(n.Value, c.expression(n.Value, s), s); t.Kind {
 		case types.Any:
 		case types.Array:
 			single, first, second = t.Element, types.IntType, t.Element
@@ -367,7 +466,10 @@ func (c *Checker) forIn(n *ast.ForIn, s *scope) {
 		c.declareVariable(n.Names[0], first, s)
 		c.declareVariable(n.Names[1], second, s)
 	}
-	c.statement(n.Body, s)
+	c.forgetAssigned(s, n.Body)
+	start := c.flow // the loop can end before any iteration
+	target := c.inTarget(n.Label, true, func() { c.statement(n.Body, s) })
+	c.flow = join(start, target.breaks)
 }
 
 func (c *Checker) returnStatement(n *ast.Return, s *scope) {
@@ -388,7 +490,9 @@ func (c *Checker) returnStatement(n *ast.Return, s *scope) {
 }
 
 func (c *Checker) try(n *ast.Try, s *scope) {
+	start := c.flow
 	c.statement(n.Body, s)
+	end := c.flow
 	for _, clause := range n.Catches {
 		t := types.ErrorType
 		if clause.Type != nil {
@@ -402,6 +506,11 @@ func (c *Checker) try(n *ast.Try, s *scope) {
 		if clause.Name != "" {
 			c.declareVariable(&ast.Ident{At: clause.At, Name: clause.Name}, t, body)
 		}
+		// The exception may have been thrown by any part of the block.
+		c.flow = start
+		c.forgetAssigned(s, n.Body)
 		c.statement(clause.Body, body)
+		end = join(end, c.flow)
 	}
+	c.flow = end
 }

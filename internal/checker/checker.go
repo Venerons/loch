@@ -5,8 +5,8 @@
 // An expression whose type is not known has type any, and nearly everything is
 // allowed on it: the interpreter will verify it when the program runs.
 //
-// For now there is no analysis of the paths that the execution can take: see
-// loosen for its consequences.
+// The checker also follows the paths that the execution can take, to know which
+// variables have a value and which ones are not nil at each point: see flow.
 package checker
 
 import (
@@ -41,6 +41,11 @@ type Checker struct {
 	// definitions contains the declared types whose definition has not been
 	// examined yet: see complete.
 	definitions map[*types.Type]definition
+	// assignments contains what is known about the variables of the module, by
+	// the position of their declaration.
+	assignments map[token.Position]*assignments
+	flow        flow
+	targets     []*jumpTarget // the enclosing loops and switch statements
 }
 
 // module is the result of checking a module.
@@ -77,7 +82,7 @@ func (c *Checker) CheckEntry(entry *loader.Module) []*token.Error {
 		c.session = c.newModule()
 		c.session.scope.redeclarable = true
 	}
-	attempt := &module{scope: c.session.scope.copy(), declared: maps.Clone(c.session.declared)}
+	attempt := c.session.copy()
 	restoreMethods := saveMethods(c.session.declared)
 	modules := maps.Clone(c.modules)
 	c.checkModule(entry, attempt)
@@ -102,6 +107,11 @@ func saveMethods(declared map[*types.Type]bool) (restore func()) {
 			t.Methods = methods
 		}
 	}
+}
+
+// copy returns a copy of a module to which other names can be added.
+func (m *module) copy() *module {
+	return &module{scope: m.scope.copy(), declared: maps.Clone(m.declared)}
 }
 
 func (c *Checker) newModule() *module {
@@ -131,20 +141,17 @@ func (c *Checker) checkModule(source *loader.Module, m *module) {
 		}
 	}
 
-	c.module = m
+	// The module is examined twice. When the statements that follow the
+	// declaration of a variable are examined for the first time, the functions
+	// they contain have not been considered yet, and we do not know whether
+	// they assign the variable. The first time is only used to find it out.
+	c.assignments = make(map[token.Position]*assignments)
 	firstError := len(c.errors)
-	for _, spec := range source.File.Imports {
-		c.importModule(spec, source.Imports[spec.Path])
-	}
-	c.declareAll(source.File.Statements)
-	c.statements(source.File.Statements, m.scope)
-
-	// A delayed check can add others: a function may contain other functions.
-	for len(c.delayed) > 0 {
-		check := c.delayed[0]
-		c.delayed = c.delayed[1:]
-		check()
-	}
+	restoreMethods := saveMethods(m.declared)
+	c.examine(source, m.copy())
+	c.errors = c.errors[:firstError]
+	restoreMethods()
+	c.examine(source, m)
 
 	m.exports = make(map[string]*symbol)
 	for _, name := range source.File.ExportedNames() {
@@ -161,6 +168,26 @@ func (c *Checker) checkModule(source *loader.Module, m *module) {
 	})
 	found = slices.CompactFunc(found, func(a, b *token.Error) bool { return *a == *b })
 	c.errors = c.errors[:firstError+len(found)]
+}
+
+// examine checks the content of a module, whose imports have already been
+// checked.
+func (c *Checker) examine(source *loader.Module, m *module) {
+	c.module = m
+	c.flow = flow{}
+	c.targets = nil
+	for _, spec := range source.File.Imports {
+		c.importModule(spec, source.Imports[spec.Path])
+	}
+	c.declareAll(source.File.Statements)
+	c.statements(source.File.Statements, m.scope)
+
+	// A delayed check can add others: a function may contain other functions.
+	for len(c.delayed) > 0 {
+		check := c.delayed[0]
+		c.delayed = c.delayed[1:]
+		check()
+	}
 }
 
 // importModule declares what is imported by the current module. The source is

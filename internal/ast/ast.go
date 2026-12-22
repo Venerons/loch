@@ -317,6 +317,7 @@ type (
 
 	Block struct {
 		At
+		End        token.Position // of the closing brace; not set for the clauses of a switch
 		Statements []Stmt
 		// HasDefer reports whether some of the statements, not counting those
 		// of nested blocks, are defer statements.

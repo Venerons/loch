@@ -24,6 +24,11 @@ type symbol struct {
 	typ   *types.Type // of the value or, for a typeSymbol, the type itself
 	order int         // when it was declared: see Checker.order
 
+	// For variables: the function that declares it, which is nil for the top
+	// level of a module, and where it is assigned.
+	owner       *function
+	assignments *assignments
+
 	// alias is the declaration of a type alias, until typ is known.
 	alias *ast.TypeDecl
 
@@ -91,12 +96,15 @@ func (s *scope) lookup(name string) *symbol {
 	return nil
 }
 
-// currentFunction returns the innermost function that contains the scope.
+// currentFunction returns the innermost function that contains the scope, or nil
+// if there is none.
 func (s *scope) currentFunction() *function {
-	for s.function == nil {
-		s = s.parent
+	for ; s != nil; s = s.parent {
+		if s.function != nil {
+			return s.function
+		}
 	}
-	return s.function
+	return nil
 }
 
 // declare adds a name to a scope. The blank identifier is ignored.
@@ -117,7 +125,13 @@ func (c *Checker) declare(pos token.Position, name string, sym *symbol, s *scope
 }
 
 func (c *Checker) declareVariable(name *ast.Ident, t *types.Type, s *scope) {
-	c.declare(name.Pos(), name.Name, &symbol{kind: variableSymbol, typ: t}, s)
+	known := c.assignments[name.Pos()] // from the first time: see checkModule
+	if known == nil {
+		known = &assignments{}
+		c.assignments[name.Pos()] = known
+	}
+	sym := &symbol{kind: variableSymbol, typ: t, owner: s.currentFunction(), assignments: known}
+	c.declare(name.Pos(), name.Name, sym, s)
 }
 
 // find returns the symbol with the given name, or nil after reporting that

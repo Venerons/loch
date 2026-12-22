@@ -10,22 +10,12 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
-// loosen returns T for the type ?T, and the other types as they are.
-//
-// An optional value should not be used before making sure that it is not nil.
-// However, to recognize a program that does so, the checker must follow the
-// paths of the execution, which it is not able to do yet. For now, it is the
-// interpreter that finds the values that are nil by mistake.
-func loosen(t *types.Type) *types.Type {
+// base returns T for the type ?T, and the other types as they are.
+func base(t *types.Type) *types.Type {
 	if t.Kind == types.Optional {
 		return t.Element
 	}
 	return t
-}
-
-// assignable is types.Assignable, with the tolerance described in loosen.
-func assignable(from, to *types.Type) bool {
-	return types.Assignable(from, to) || types.Assignable(loosen(from), to)
 }
 
 // expression returns the type of an expression that must have one value.
@@ -37,7 +27,7 @@ func (c *Checker) expression(expr ast.Expr, s *scope) *types.Type {
 // and returns its type.
 func (c *Checker) expect(expr ast.Expr, wanted *types.Type, s *scope) *types.Type {
 	t := c.expressionFor(expr, wanted, s)
-	if !assignable(t, wanted) {
+	if !types.Assignable(t, wanted) {
 		c.mismatch(expr.Pos(), describe(expr, t), t, wanted)
 	}
 	return t
@@ -45,8 +35,12 @@ func (c *Checker) expect(expr ast.Expr, wanted *types.Type, s *scope) *types.Typ
 
 // mismatch reports that a value cannot be used where another type is required.
 func (c *Checker) mismatch(pos token.Position, value string, t, wanted *types.Type) {
-	if target := loosen(wanted); target.Kind == types.Interface && t.Kind != types.Nil {
-		c.fail(pos, "cannot use %s as %v: %s", value, wanted, whyNotImplemented(loosen(t), target))
+	if t.Kind == types.Optional && types.Assignable(t.Element, wanted) {
+		c.fail(pos, "cannot use %s as %v: it may be nil", value, wanted)
+		return
+	}
+	if target := base(wanted); target.Kind == types.Interface && t.Kind != types.Nil {
+		c.fail(pos, "cannot use %s as %v: %s", value, wanted, whyNotImplemented(base(t), target))
 		return
 	}
 	c.fail(pos, "cannot use %s as %v", value, wanted)
@@ -69,16 +63,23 @@ func whyNotImplemented(t, interfaceType *types.Type) string {
 // different type.
 func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *types.Type {
 	if wanted != nil {
-		wanted = loosen(wanted)
+		wanted = base(wanted)
 		if t := literalType(expr, wanted); t != nil {
 			return t
 		}
+	}
+	if isLogical(expr) {
+		t, _, _ := c.branches(expr, s)
+		return t
 	}
 	switch n := expr.(type) {
 	case *ast.Ident:
 		sym := c.find(n.Pos(), n.Name, s)
 		if sym == nil {
 			return types.AnyType
+		}
+		if sym.kind == variableSymbol {
+			return c.useVariable(n.Pos(), sym, n.Name)
 		}
 		return c.value(n.Pos(), n.Name, sym)
 	case *ast.IntLit:
@@ -119,7 +120,7 @@ func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *ty
 	case *ast.Index:
 		return c.index(n, s)
 	case *ast.Slice:
-		object := loosen(c.expression(n.Object, s))
+		object := c.present(n.Object, c.expression(n.Object, s), s)
 		for _, limit := range []ast.Expr{n.Low, n.High} {
 			if limit != nil {
 				c.integer(limit, "an index", s)
@@ -218,6 +219,11 @@ func source(expr ast.Expr) string {
 		if object := source(n.Object); object != "" {
 			return object + "." + n.Name
 		}
+	case *ast.Index:
+		object, key := source(n.Object), source(n.Key)
+		if object != "" && key != "" {
+			return object + "[" + key + "]"
+		}
 	}
 	return ""
 }
@@ -255,7 +261,7 @@ func (c *Checker) mapLiteral(n *ast.MapLit, wanted *types.Type, s *scope) *types
 		return wanted
 	}
 	for _, entry := range n.Entries {
-		if key := c.expression(entry.Key, s); !assignable(key, types.StringType) {
+		if key := c.expression(entry.Key, s); !types.Assignable(key, types.StringType) {
 			c.fail(entry.Key.Pos(), "the keys of an object must be strings, not %v: for other keys, "+
 				"the literal must be used where a map type is required", key)
 		}
@@ -324,19 +330,33 @@ func (c *Checker) functionScope(n *ast.FunctionLit, t *types.Type, s *scope) *sc
 // checkBody checks the body of a function, in the given scope. It does so later,
 // because a function can use the module variables declared after it.
 func (c *Checker) checkBody(n *ast.FunctionLit, body *scope) {
-	c.later(func() { c.statements(n.Body.Statements, body) })
+	// The variables without a value when the function is created could still be
+	// without a value when it is called.
+	unassigned := c.flow.unassigned
+	c.later(func() {
+		c.flow = flow{unassigned: unassigned}
+		c.targets = nil
+		c.statements(n.Body.Statements, body)
+
+		// An untyped function that returns a value somewhere returns nil if it
+		// reaches the end.
+		mustReturn := len(body.function.results) > 0 && !(body.function.untyped && n.ReturnsValue)
+		if mustReturn && !c.flow.unreachable {
+			c.fail(n.Body.End, "missing return: the function can end without returning a value")
+		}
+	})
 }
 
 // hasDynamicType reports whether the values of a type can have different types
 // at run time, so that it makes sense to ask which one it is.
 func hasDynamicType(t *types.Type) bool {
-	t = loosen(t)
+	t = base(t)
 	return t.Kind == types.Any || t.Kind == types.Interface
 }
 
 // possibleType verifies that a value of an interface type can be of type t.
 func (c *Checker) possibleType(pos token.Position, value, t *types.Type) {
-	value, t = loosen(value), loosen(t)
+	value, t = base(value), base(t)
 	if value.Kind != types.Interface || t.Kind == types.Interface || t.Kind == types.Any {
 		return
 	}
@@ -356,7 +376,7 @@ func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
 }
 
 func (c *Checker) index(n *ast.Index, s *scope) *types.Type {
-	object := loosen(c.expression(n.Object, s))
+	object := c.present(n.Object, c.expression(n.Object, s), s)
 	c.key(n, object, s)
 	switch object.Kind {
 	case types.String:
@@ -387,7 +407,7 @@ func (c *Checker) key(n *ast.Index, object *types.Type, s *scope) {
 // integer checks an expression that must be an integer. What it is used for
 // appears in the error message.
 func (c *Checker) integer(expr ast.Expr, what string, s *scope) {
-	if t := loosen(c.expression(expr, s)); !t.IsInteger() && t.Kind != types.Any {
+	if t := c.present(expr, c.expression(expr, s), s); !t.IsInteger() && t.Kind != types.Any {
 		c.fail(expr.Pos(), "%s must be an int, not %v", what, t)
 	}
 }

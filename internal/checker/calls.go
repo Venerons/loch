@@ -72,39 +72,37 @@ func (c *Checker) callFor(n *ast.Call, wanted *types.Type, s *scope) results {
 		}
 	}
 	if name, isName := n.Function.(*ast.Ident); isName {
-		sym := c.find(name.Pos(), name.Name, s)
-		if sym == nil {
-			return c.callType(n, "", types.AnyType, nil, s)
+		if sym := s.lookup(name.Name); sym != nil && sym.kind == constantSymbol {
+			return c.callSymbol(n, name.Name, sym, nil, wanted, s)
 		}
-		return c.callSymbol(n, name.Name, sym, nil, wanted, s)
 	}
 	return c.callType(n, "", c.expression(n.Function, s), nil, s)
 }
 
-// callSymbol checks a call to a function known by name. The receiver is not nil
+// callSymbol checks a call to the function denoted by a name. The receiver is not nil
 // if the call has the form receiver.name(...).
 func (c *Checker) callSymbol(n *ast.Call, name string, sym *symbol, receiver *argument, wanted *types.Type, s *scope) results {
 	if sym.builtin != "" {
 		return oneResult(c.callBuiltin(n, sym.builtin, receiver, wanted, s))
 	}
-	t := c.value(n.Function.Pos(), name, sym)
-	if sym.kind != constantSymbol {
-		name = "" // the name of a variable is not the one of the function
+	if sym.kind == variableSymbol { // whose name is not the one of the function
+		return c.callType(n, "", c.useVariable(n.Function.Pos(), sym, name), receiver, s)
 	}
-	return c.callType(n, name, t, receiver, s)
+	return c.callType(n, name, c.value(n.Function.Pos(), name, sym), receiver, s)
 }
 
 // callMember checks a call x.name(...), where x is a value.
 func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) results {
 	object := c.expression(selector.Object, s)
 	if t := member(object, selector.Name); t != nil {
+		c.present(selector.Object, object, s)
 		return c.callType(n, memberName(object, selector.Name), t, nil, s)
 	}
 	// Uniform function call syntax: x.f(...) is f(x, ...).
 	sym := s.lookup(selector.Name)
 	if sym != nil && object.Kind != types.Nil &&
 		(sym.kind == constantSymbol || sym.kind == variableSymbol) &&
-		(sym.typ.Kind == types.Function || sym.typ.Kind == types.Any) {
+		(base(sym.typ).Kind == types.Function || sym.typ.Kind == types.Any) {
 		return c.callSymbol(n, selector.Name, sym, &argument{selector.Object, object}, nil, s)
 	}
 	c.noMember(selector, object)
@@ -114,7 +112,7 @@ func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) resu
 // callType checks a call to a function of type t. The name, if known, is used
 // in error messages.
 func (c *Checker) callType(n *ast.Call, name string, t *types.Type, receiver *argument, s *scope) results {
-	t = loosen(t)
+	t = c.present(n.Function, t, s)
 	if t.Kind != types.Function {
 		if t.Kind != types.Any {
 			c.fail(n.Pos(), "cannot call %v", t)
@@ -188,7 +186,7 @@ func (c *Checker) checkArguments(n *ast.Call, name string, t *types.Type, receiv
 func (c *Checker) argument(a argument, wanted *types.Type, s *scope) {
 	if a.typ == nil {
 		c.expect(a.expr, wanted, s)
-	} else if !assignable(a.typ, wanted) && literalType(a.expr, loosen(wanted)) == nil {
+	} else if !types.Assignable(a.typ, wanted) && literalType(a.expr, base(wanted)) == nil {
 		c.mismatch(a.expr.Pos(), describe(a.expr, a.typ), a.typ, wanted)
 	}
 }
@@ -196,14 +194,14 @@ func (c *Checker) argument(a argument, wanted *types.Type, s *scope) {
 // spread checks an argument followed by "...", whose elements are passed to a
 // variadic parameter of the given type. It returns the type of the elements.
 func (c *Checker) spread(expr ast.Expr, parameter *types.Type, s *scope) *types.Type {
-	t := loosen(c.expressionFor(expr, types.ArrayOf(parameter), s))
+	t := c.present(expr, c.expressionFor(expr, types.ArrayOf(parameter), s), s)
 	switch {
 	case t.Kind == types.Any:
 		return types.AnyType
 	case t.Kind != types.Array:
 		c.fail(expr.Pos(), "the argument followed by ... must be an array, not %v", t)
 		return types.AnyType
-	case !assignable(t.Element, parameter):
+	case !types.Assignable(t.Element, parameter):
 		c.mismatch(expr.Pos(), describe(expr, t), t, types.ArrayOf(parameter))
 	}
 	return t.Element
@@ -246,15 +244,18 @@ func (c *Checker) conversion(n *ast.Call, t *types.Type, s *scope) *types.Type {
 	var wanted *types.Type
 	switch value.(type) {
 	case *ast.MapLit:
-		if loosen(t).Kind == types.Map {
+		if base(t).Kind == types.Map {
 			wanted = t
 		}
 	case *ast.FunctionLit:
 		wanted = t
 	}
 	from := c.expressionFor(value, wanted, s)
+	if t.Kind != types.Optional && t.Kind != types.Any {
+		from = c.present(value, from, s)
+	}
 	switch {
-	case types.Convertible(loosen(from), t):
+	case types.Convertible(base(from), t):
 	case t.Kind == types.String:
 		c.fail(n.Pos(), "cannot convert %s to %v: use tostring", describe(value, from), t)
 	default:
@@ -284,7 +285,7 @@ func (c *Checker) callBuiltin(n *ast.Call, name string, receiver *argument, want
 		c.fail(n.Pos(), "%s expects at least 1 arguments, not 0", name)
 		return types.AnyType
 	}
-	result := loosen(list[0])
+	result := list[0]
 	operator := token.Less
 	if name == "max" {
 		operator = token.Greater
@@ -293,7 +294,6 @@ func (c *Checker) callBuiltin(n *ast.Call, name string, receiver *argument, want
 		return types.AnyType
 	}
 	for _, t := range list[1:] {
-		t = loosen(t)
 		if !c.ordered(n.Pos(), operator, t, result) {
 			return types.AnyType
 		}
@@ -358,6 +358,7 @@ func (c *Checker) selector(n *ast.Selector, s *scope) *types.Type {
 	}
 	object := c.expression(n.Object, s)
 	if t := member(object, n.Name); t != nil {
+		c.present(n.Object, object, s)
 		return t
 	}
 	c.noMember(n, object)
@@ -381,7 +382,7 @@ func (c *Checker) enumerator(n *ast.Selector, t *types.Type) *types.Type {
 // member returns the type of the member of a value of type t, or nil if there
 // is none (SPEC.md, "Selectors").
 func member(t *types.Type, name string) *types.Type {
-	t = loosen(t)
+	t = base(t)
 	if t.Kind == types.Any {
 		return t
 	}
@@ -399,7 +400,7 @@ func member(t *types.Type, name string) *types.Type {
 
 // memberName returns the name of a method for error messages.
 func memberName(object *types.Type, name string) string {
-	object = loosen(object)
+	object = base(object)
 	m := object.Member(name)
 	switch {
 	case m == nil:
@@ -413,7 +414,7 @@ func memberName(object *types.Type, name string) string {
 // noMember reports that a value of type t has no member with the name of the
 // selector.
 func (c *Checker) noMember(n *ast.Selector, t *types.Type) {
-	t = loosen(t)
+	t = base(t)
 	switch t.Kind {
 	case types.Nil:
 		c.fail(n.Pos(), "cannot access %s: the value is nil", n.Name)

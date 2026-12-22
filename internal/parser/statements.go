@@ -112,6 +112,7 @@ func (p *parser) block() *ast.Block {
 		block.Statements = p.statementList()
 	})
 	block.HasDefer = hasDefer(block.Statements)
+	block.End = p.current().Pos
 	p.expect(token.RightBrace)
 	return block
 }

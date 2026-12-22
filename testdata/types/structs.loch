@@ -38,8 +38,11 @@ type Node struct {
   next ?Node
 }
 var list = Node{value: 1, next: Node{value: 2, next: nil}}
-println(list.next.value, list.next.next)    // expect: 2 nil
-list.next.next = list
+var next = list.next
+if next != nil {
+  println(next.value, next.next)    // expect: 2 nil
+  next.next = list
+}
 println(list)   // expect: Node{value: 1, next: Node{value: 2, next: Node{...}}}
 
 if (p == q) { println("same") }     // expect: same

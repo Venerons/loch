@@ -7,7 +7,13 @@ import (
 )
 
 func (c *Checker) unary(n *ast.Unary, s *scope) *types.Type {
-	t := loosen(c.expression(n.Operand, s))
+	return c.unaryResult(n, c.expression(n.Operand, s), s)
+}
+
+// unaryResult returns the type of a unary operation, given the one of its
+// operand.
+func (c *Checker) unaryResult(n *ast.Unary, t *types.Type, s *scope) *types.Type {
+	t = c.present(n.Operand, t, s)
 	var valid bool
 	switch n.Operator {
 	case token.Not:
@@ -24,23 +30,30 @@ func (c *Checker) unary(n *ast.Unary, s *scope) *types.Type {
 	return t
 }
 
+// binary checks the operators that isLogical does not include.
 func (c *Checker) binary(n *ast.Binary, s *scope) *types.Type {
 	left := c.expression(n.Left, s)
 	switch n.Operator {
 	case token.Coalesce:
 		return c.coalesce(n, left, s)
-	case token.AndAnd, token.OrOr:
-		for _, t := range []*types.Type{left, c.expression(n.Right, s)} {
-			if t = loosen(t); t.Kind != types.Bool && t.Kind != types.Any {
-				c.fail(n.Pos(), "the operands of %v must be bool, not %v", n.Operator, t)
-			}
-		}
-		return types.BoolType
-	case token.Equal, token.NotEqual, token.Less, token.LessEqual, token.Greater, token.GreaterEqual:
-		c.comparison(n.Pos(), n.Operator, left, c.expression(n.Right, s))
+	}
+	right := c.expression(n.Right, s)
+	left, right = c.present(n.Left, left, s), c.present(n.Right, right, s)
+	switch n.Operator {
+	case token.Less, token.LessEqual, token.Greater, token.GreaterEqual:
+		c.ordered(n.Pos(), n.Operator, left, right)
 		return types.BoolType
 	}
-	return c.operation(n.Pos(), n.Operator, left, c.expression(n.Right, s))
+	return c.operation(n.Pos(), n.Operator, left, right)
+}
+
+// logicalOperands checks the types of the operands of && or ||.
+func (c *Checker) logicalOperands(n *ast.Binary, left, right *types.Type, s *scope) {
+	for _, t := range []*types.Type{c.present(n.Left, left, s), c.present(n.Right, right, s)} {
+		if t.Kind != types.Bool && t.Kind != types.Any {
+			c.fail(n.Pos(), "the operands of %v must be bool, not %v", n.Operator, t)
+		}
+	}
 }
 
 // coalesce returns the type of "left ?? right".
@@ -53,20 +66,19 @@ func (c *Checker) coalesce(n *ast.Binary, left *types.Type, s *scope) *types.Typ
 		return types.AnyType
 	}
 	// If the right operand can also be nil, so can the result.
-	base := loosen(left)
-	right := c.expressionFor(n.Right, base, s)
-	if types.Assignable(right, base) {
-		return base
+	required := base(left)
+	right := c.expressionFor(n.Right, required, s)
+	if types.Assignable(right, required) {
+		return required
 	}
-	if !types.Assignable(right, types.OptionalOf(base)) {
-		c.mismatch(n.Right.Pos(), describe(n.Right, right), right, base)
+	if !types.Assignable(right, types.OptionalOf(required)) {
+		c.mismatch(n.Right.Pos(), describe(n.Right, right), right, required)
 	}
-	return types.OptionalOf(base)
+	return types.OptionalOf(required)
 }
 
 // operation returns the type of the result of an arithmetic operator.
 func (c *Checker) operation(pos token.Position, operator token.Kind, x, y *types.Type) *types.Type {
-	x, y = loosen(x), loosen(y)
 	if x.Kind != types.Nil && y.Kind != types.Nil && (x.Kind == types.Any || y.Kind == types.Any) {
 		return types.AnyType
 	}
@@ -92,12 +104,8 @@ func (c *Checker) operation(pos token.Position, operator token.Kind, x, y *types
 	return types.AnyType
 }
 
-// comparison checks the operands of a comparison operator.
-func (c *Checker) comparison(pos token.Position, operator token.Kind, x, y *types.Type) {
-	if operator != token.Equal && operator != token.NotEqual {
-		c.ordered(pos, operator, x, y)
-		return
-	}
+// comparison checks the operands of == or !=.
+func (c *Checker) comparison(pos token.Position, x, y *types.Type) {
 	if x.Kind == types.Nil || y.Kind == types.Nil {
 		other := x
 		if x.Kind == types.Nil {
@@ -108,7 +116,7 @@ func (c *Checker) comparison(pos token.Position, operator token.Kind, x, y *type
 		}
 		return
 	}
-	x, y = loosen(x), loosen(y)
+	x, y = base(x), base(y)
 	switch {
 	case x.Kind == types.Function || y.Kind == types.Function:
 		c.fail(pos, "functions cannot be compared")
@@ -122,7 +130,6 @@ func (c *Checker) comparison(pos token.Position, operator token.Kind, x, y *type
 // ordered checks the operands of <, <=, > or >=, and reports whether they are
 // valid.
 func (c *Checker) ordered(pos token.Position, operator token.Kind, x, y *types.Type) bool {
-	x, y = loosen(x), loosen(y)
 	switch {
 	case x.Kind != types.Nil && y.Kind != types.Nil && (x.Kind == types.Any || y.Kind == types.Any):
 	case types.Common(x, y) != nil:

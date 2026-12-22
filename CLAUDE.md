@@ -50,7 +50,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1, 2 and 3 completed; stage 4 in progress (done: static types and inference; to do: narrowing, definite assignment and missing returns, then run-time checks at boundaries and strict mode). Update this line as stages are completed.
+**Current status:** stages 1, 2 and 3 completed; stage 4 in progress (done: static types and inference, narrowing, definite assignment and missing returns; to do: run-time checks at boundaries and strict mode). Update this line as stages are completed.
 
 ## Key design decisions
 

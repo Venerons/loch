@@ -41,10 +41,10 @@ var whole int = 3.0
 type Meters float
 println(Meters(1) + whole, 2 * Meters(1.5)) // expect: 4 3
 
-// Values that may be nil: for now they are not verified.
+// Values that may be nil.
 var ages map[string]int = {ada: 36}
-ages["ada"] += 1
-println(ages["ada"] + 1, (ages["alan"] ?? 0) + 1)     // expect: 38 1
+ages["ada"] = (ages["ada"] ?? 0) + 1
+println(ages["ada"], (ages["alan"] ?? 0) + 1)         // expect: 37 1
 var first, second ?string = nil, "b"
 println((first ?? second ?? "c").length)    // expect: 1
 
