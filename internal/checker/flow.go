@@ -208,7 +208,7 @@ func (c *Checker) equality(pos token.Position, left, right ast.Expr, s *scope) (
 		}
 	}
 	if variable == nil || variable.typ.Kind != types.Optional {
-		c.comparison(pos, x, y)
+		c.comparison(pos, c.adapt(left, x, y), c.adapt(right, y, x))
 		return c.flow, c.flow
 	}
 

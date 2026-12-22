@@ -19,9 +19,9 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		if n.Static == types.IntType {
 			return intValue(n.Value) // the most common case
 		}
-		return convertNumber(intValue(n.Value), n.Static)
+		return in.numericLiteral(intValue(n.Value), n.Static)
 	case *ast.FloatLit:
-		return convertNumber(floatValue(n.Value), n.Static)
+		return in.numericLiteral(floatValue(n.Value), n.Static)
 	case *ast.StringLit:
 		return stringValue(n.Value)
 	case *ast.Interpolation:
@@ -33,13 +33,14 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		text.WriteString(n.Texts[len(n.Texts)-1])
 		return stringValue(text.String())
 	case *ast.ArrayLit:
+		t := in.actual(n.Static)
 		elements := make([]Value, len(n.Elements))
 		for i, element := range n.Elements {
-			elements[i] = store(element.Pos(), in.evaluate(element, s), n.Static.Element, "the array")
+			elements[i] = store(element.Pos(), in.evaluate(element, s), t.Element, "the array")
 		}
-		return arrayValue(n.Static, elements)
+		return arrayValue(t, elements)
 	case *ast.MapLit:
-		m := mapValue(n.Static, newMap())
+		m := mapValue(in.actual(n.Static), newMap())
 		for _, entry := range n.Entries {
 			key := in.evaluate(entry.Key, s)
 			setIndex(entry.Key.Pos(), m, key, in.evaluate(entry.Value, s))
@@ -50,9 +51,9 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 	case *ast.StructLit:
 		return in.evaluateStruct(n, s)
 	case *ast.TypeAssertion:
-		value := in.evaluate(n.Object, s)
-		if !hasType(value, n.Static) {
-			throw(n.Pos(), types.TypeError, "the value is %s, not %v", value.typeName(), n.Static)
+		value, t := in.evaluate(n.Object, s), in.actual(n.Static)
+		if !hasType(value, t) {
+			throw(n.Pos(), types.TypeError, "the value is %s, not %v", value.typeName(), t)
 		}
 		return value
 	case *ast.Unary:
@@ -68,6 +69,9 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		}
 		return in.member(n.Pos(), in.evaluate(n.Object, s), n.Name)
 	case *ast.Index:
+		if n.Instance != nil {
+			return in.instantiate(in.evaluate(n.Object, s), n.Instance)
+		}
 		object := in.evaluate(n.Object, s)
 		return getIndex(n.Pos(), object, in.evaluate(n.Key, s))
 	case *ast.Slice:
@@ -79,6 +83,14 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		n = expr.(*ast.Call) // the only kind of expression left
 		return in.evaluateExactly(1, n.Pos(), []ast.Expr{n}, s)[0]
 	}
+}
+
+// numericLiteral returns the value of a numeric literal of the given type.
+func (in *Interpreter) numericLiteral(v Value, t *types.Type) Value {
+	if t = in.actual(t); t.IsNumeric() {
+		return convertNumber(v, t)
+	}
+	return v // a type parameter that stands for any
 }
 
 // lookup returns the variable that a name refers to.
@@ -139,7 +151,7 @@ func (in *Interpreter) evaluateExactly(count int, pos token.Position, list []ast
 		// The form "value, ok = x.(T)" does not throw.
 		if n, isAssertion := list[0].(*ast.TypeAssertion); isAssertion {
 			value := in.evaluate(n.Object, s)
-			if !hasType(value, n.Static) {
+			if !hasType(value, in.actual(n.Static)) {
 				return []Value{nilValue, boolValue(false)}
 			}
 			return []Value{value, boolValue(true)}
@@ -180,7 +192,7 @@ func (in *Interpreter) evaluateBinary(n *ast.Binary, s *scope) Value {
 		if left := in.evaluate(n.Left, s); !left.isNil() {
 			return left
 		}
-		return store(n.Right.Pos(), in.evaluate(n.Right, s), n.Static, "the result of ??")
+		return store(n.Right.Pos(), in.evaluate(n.Right, s), in.actual(n.Static), "the result of ??")
 	}
 	left := in.evaluate(n.Left, s)
 	return binaryOperation(n.Pos(), n.Operator, left, in.evaluate(n.Right, s))
@@ -197,12 +209,15 @@ func (in *Interpreter) logicalOperand(n *ast.Binary, operand ast.Expr, s *scope)
 
 func (in *Interpreter) newFunction(name string, literal *ast.FunctionLit, s *scope) *Function {
 	in.created++
-	return &Function{name: name, typ: literal.Static, literal: literal, scope: s, created: in.created}
+	return &Function{
+		name: name, typ: in.actual(literal.Static), instance: in.instance(),
+		literal: literal, scope: s, created: in.created,
+	}
 }
 
 // call evaluates a function call and returns its results.
 func (in *Interpreter) call(n *ast.Call, s *scope) []Value {
-	if t := n.Static; t != nil {
+	if t := in.actual(n.Static); t != nil {
 		switch t.Kind {
 		case types.Channel:
 			var capacity *Value
@@ -223,6 +238,9 @@ func (in *Interpreter) call(n *ast.Call, s *scope) []Value {
 // that they are compatible.
 func (in *Interpreter) prepareCall(n *ast.Call, s *scope) (*Function, []Value) {
 	callee, receiver := in.evaluateCallee(n.Function, s)
+	if n.Instance != nil {
+		callee = in.instantiate(callee, n.Instance)
+	}
 	arguments := in.evaluateList(n.Arguments, s)
 	if receiver != nil {
 		arguments = append([]Value{*receiver}, arguments...)
@@ -317,7 +335,9 @@ func (in *Interpreter) callLoch(pos token.Position, function *Function, argument
 	if name == "" {
 		name = "fn"
 	}
-	in.current.calls = append(in.current.calls, call{name: name, pos: pos, results: function.typ.Results})
+	in.current.calls = append(in.current.calls, call{
+		name: name, pos: pos, results: function.typ.Results, instance: function.instance,
+	})
 
 	// The parent of the new scope is the one where the function was created,
 	// not the one of the caller: the body sees the variables that surround it

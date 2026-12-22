@@ -62,7 +62,7 @@ func (in *Interpreter) spawn(n *ast.Spawn, detached bool, s *scope) Value {
 		in.end(t, err)
 	}()
 
-	typ := n.Static
+	typ := in.actual(n.Static)
 	if typ == nil {
 		typ = types.TaskOf(function.typ.Results...)
 	}

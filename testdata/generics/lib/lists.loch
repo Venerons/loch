@@ -1,0 +1,17 @@
+// Imported by ../modules.loch.
+
+export type Pair[A, B any] struct {
+  first A
+  second B
+}
+fn (p Pair[A, B]) swapped() Pair[B, A] {
+  return Pair[B, A]{first: p.second, second: p.first}
+}
+
+export alias Pairs[T any] = []Pair[T, T]
+
+export fn zip[A, B any](a []A, b []B) []Pair[A, B] {
+  var result []Pair[A, B] = []
+  for i in 0..<min(a.length, b.length) { result.push(Pair[A, B]{first: a[i], second: b[i]}) }
+  return result
+}

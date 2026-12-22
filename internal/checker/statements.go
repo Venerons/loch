@@ -29,7 +29,11 @@ func (c *Checker) statement(statement ast.Stmt, s *scope) {
 		}
 	case *ast.TypeDecl:
 		if !s.isModule {
-			c.declareTypes([]*ast.TypeDecl{n}, s)
+			for _, t := range c.declareTypes([]*ast.TypeDecl{n}, s) {
+				if t.HasParameters() {
+					c.fail(n.Pos(), "a type declared in a function cannot mention the type parameters of the function")
+				}
+			}
 		}
 	case *ast.ExprStmt:
 		if call, isCall := n.Expr.(*ast.Call); isCall {
@@ -241,6 +245,9 @@ func (c *Checker) memberTarget(n *ast.Selector, s *scope) *types.Type {
 // fieldOf returns the type of the field of an object that a selector refers to,
 // when it is assigned.
 func (c *Checker) fieldOf(n *ast.Selector, object *types.Type) *types.Type {
+	if object.Kind == types.Parameter && object.Constraint.Kind == types.Union {
+		object = object.Constraint
+	}
 	if object.Kind == types.Union {
 		t := member(object, n.Name)
 		if t == nil {
@@ -378,7 +385,7 @@ func (c *Checker) caseItem(n *ast.Switch, item ast.Expr, value *types.Type, s *s
 		c.rangeExpression(r, s)
 		if value == nil {
 			c.fail(r.Pos(), "a condition must be a bool, not a range")
-		} else if !comparable(base(value), types.IntType) {
+		} else if t := base(value); !t.IsNumeric() && !comparable(t, types.IntType) {
 			c.fail(r.Pos(), "a range contains integers, and cannot match %v", value)
 		}
 		return c.flow, c.flow
@@ -403,10 +410,10 @@ func (c *Checker) typeSwitch(n *ast.TypeSwitch, s *scope) {
 	// complete is true if one of the clauses is always executed.
 	complete := false
 	others := remaining{null: value.Kind == types.Optional || value.Kind == types.Any}
-	isUnion := base(value).Kind == types.Union
-	if isUnion {
-		others.members = slices.Clone(base(value).Members)
+	if u := bound(base(value)); u.Kind == types.Union {
+		others.members = slices.Clone(u.Members)
 	}
+	isUnion := base(value).Kind == types.Union
 	for _, clause := range n.Cases {
 		c.typeCase(clause, value, s)
 		complete = complete || clause.Default
@@ -414,8 +421,11 @@ func (c *Checker) typeSwitch(n *ast.TypeSwitch, s *scope) {
 			others.exclude(t)
 		}
 	}
+	n.Complete = false
+	if !complete && bound(base(value)).Kind == types.Union && others.isEmpty() {
+		complete, n.Complete = true, true
+	}
 	if isUnion {
-		complete = complete || others.isEmpty()
 		for _, clause := range n.Cases {
 			if clause.Default && len(others.members) > 0 {
 				clause.Variable = variantType(others.members, others.null)
@@ -449,7 +459,9 @@ func (c *Checker) typeCase(clause *ast.TypeCase, value *types.Type, s *scope) {
 	var listed []*types.Type // all but nil
 	for _, typ := range clause.Types {
 		if isNil(typ) {
-			if value.Kind != types.Optional && value.Kind != types.Any {
+			switch value.Kind {
+			case types.Optional, types.Any, types.Parameter:
+			default:
 				c.fail(typ.Pos(), "a value of type %v is never nil", value)
 			}
 			clause.Static = append(clause.Static, types.NilType)

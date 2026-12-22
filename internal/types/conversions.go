@@ -11,6 +11,10 @@ func Convertible(from, to *Type) bool {
 	switch {
 	case from.Kind == Union:
 		return !slices.ContainsFunc(from.Members, func(member *Type) bool { return !Convertible(member, to) })
+	case from.Kind == Parameter && from.Variants() != nil:
+		return from.everyVariant(func(variant *Type) bool { return Convertible(variant, to) })
+	case to.Kind == Parameter:
+		return to.everyVariant(func(variant *Type) bool { return Convertible(from, variant) })
 	case to.Kind == Optional:
 		return Convertible(from, to.Element)
 	case from.IsNumeric() && to.IsNumeric():

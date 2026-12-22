@@ -1,0 +1,12 @@
+fn map_all[T, U any](list []T, f fn(T) U) []U {
+  var result []U = []
+  for x in list { result.push(f(x)) }
+  return result
+}
+fn filter[T any](list []T, accept fn(T) bool) []T {
+  return list
+}
+println(map_all([1], fn (x) int { return x }))
+println(map_all[int, int]([1], fn (x) { return x }))
+println(filter([1], fn (x) { return x > 0 }))
+println(map_all([1], fn (x) { return x }))      // expect check error: strict mode: the function does not declare its result, so the type U is any

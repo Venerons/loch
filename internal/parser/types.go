@@ -85,6 +85,41 @@ func (p *parser) namedType() *ast.NamedType {
 	return named
 }
 
+// typeParameters parses the type parameters of a generic declaration, as in
+// [K hashable, V any]. In [T, U any], both have the same constraint.
+func (p *parser) typeParameters() []ast.TypeParameter {
+	start := p.expect(token.LeftBracket).Pos
+	if p.blockDepth > 0 {
+		p.fail(start, "generic types and functions can only be declared at the top level of a module")
+	}
+	var list []ast.TypeParameter
+	p.commaSeparated(token.RightBracket, func() {
+		parameter := ast.TypeParameter{At: p.here(), Name: p.expect(token.Ident).Text}
+		for _, other := range list {
+			if other.Name == parameter.Name {
+				p.fail(parameter.Pos(), "there are two type parameters named %s", other.Name)
+			}
+		}
+		if p.atType() {
+			parameter.Constraint = p.typ()
+		}
+		list = append(list, parameter)
+	})
+	if len(list) == 0 {
+		p.fail(start, "expected a type parameter between the brackets")
+	}
+	last := list[len(list)-1]
+	if last.Constraint == nil {
+		p.fail(last.Pos(), "the type parameter %s has no constraint: to accept all types, write %s any", last.Name, last.Name)
+	}
+	for i := len(list) - 2; i >= 0; i-- {
+		if list[i].Constraint == nil {
+			list[i].Constraint = list[i+1].Constraint
+		}
+	}
+	return list
+}
+
 // signature parses parameters and results. In function declarations and
 // literals parameters are named; in function types names may be omitted.
 func (p *parser) signature(named bool) ast.Signature {

@@ -1,0 +1,173 @@
+// Generic functions.
+
+fn max_of[T ordered](a T, b T) T {
+  if a > b { return a }
+  return b
+}
+println(max_of(3, 7), max_of("a", "b"), max_of[float](1, 2.5))    // expect: 7 b 2.5
+println(typeof(max_of(3, 7)), typeof(max_of[float](1, 0)))        // expect: int float
+
+// Several arguments: the type to which all of them can be assigned.
+println(typeof(max_of(3, 2.5)), typeof(max_of(byte(3), 2)))       // expect: float byte
+type Meters float
+println(typeof(max_of(Meters(1), 2)), max_of(2, Meters(1)))       // expect: Meters 2
+type Color enum { Red, Green }
+println(max_of(Color.Red, Color.Green))                           // expect: Green
+var n = 5
+println(typeof(max_of(n, 7.5)))                                   // expect: float
+
+// Dynamic values satisfy every constraint, and are checked at run time.
+var x any = 4
+println(max_of(x, 3), typeof(max_of(x, 2.5)))                     // expect: 4 int
+try {
+  println(max_of(x, "a"))
+} catch e {
+  println(e.message())                                            // expect: cannot compare int and string with >
+}
+fn untyped(a, b) { return max_of(a, b) }
+println(untyped(1, 2), untyped("x", "y"))                         // expect: 2 y
+
+// The operations of the constraint number, and the literals.
+fn sum[T number](list []T) T {
+  var total T = 0
+  for x in list { total += x }
+  return total
+}
+println(sum([1, 2, 3]), sum([0.5, 1]), sum([]float([])))          // expect: 6 1.5 0
+var meters = sum([Meters(1), Meters(2)])
+println(typeof(meters), meters)                                   // expect: Meters 3
+println(typeof(sum([byte(200), byte(100)])), sum([byte(200), byte(100)]))    // expect: byte 44
+fn scale[T number](x T) T {
+  var y = x * 2 + 1
+  y++
+  if y > 100 || y == 7 { return -y }
+  return y / 2
+}
+println(scale(2), scale(1), scale(1.5), scale(Meters(60)))        // expect: 3 2 2.5 -122
+fn clamp[T number](x T) T { return min(max(x, 0), 10) }
+println(clamp(-3), clamp(3.5), typeof(clamp(Meters(20))))         // expect: 0 3.5 Meters
+println(scale(x))                                                 // expect: 5
+fn convert[T number](x float) T { return T(x) }
+println(convert[int](2.7), convert[float](2.7), typeof(convert[Meters](1)))    // expect: 2 2.7 Meters
+
+// The types are real: an array created in a generic function has the type of
+// the type argument.
+fn repeat[T any](x T, count int) []T {
+  var list []T = []
+  for _ in 0..<count { list.push(x) }
+  return list
+}
+println(repeat("a", 2), typeof(repeat("a", 2)), typeof(repeat(1.5, 0)))    // expect: ["a", "a"] []string []float
+println(typeof(repeat(x, 1)), typeof(repeat(nil, 1)))             // expect: []any []any
+var words []string = repeat("b", 1)
+fn empty[T any]() []T { return [] }
+println(typeof(empty[int | string]()), typeof(empty[?int]()))     // expect: [](int | string) []?int
+
+// Functions as arguments.
+fn map_all[T, U any](items []T, f fn(T) U) []U {
+  var result []U = []
+  for item in items { result.push(f(item)) }
+  return result
+}
+fn filter[T any](items []T, accept fn(T) bool) []T {
+  var result []T = []
+  for item in items { if accept(item) { result.push(item) } }
+  return result
+}
+fn half(x int) float { return float(x) / 2 }
+println(map_all([1, 2], half), typeof(map_all([1, 2], half)))     // expect: [0.5, 1] []float
+println(typeof(map_all([1, 2], fn (x) { return x * 2 })))         // expect: []any
+var lengths []int = ["a", "bcd"].map_all(fn (s) int { return s.length })
+println(lengths)                                                  // expect: [1, 3]
+println([1, 2, 3, 4].filter(fn (x) { return x % 2 == 0 }).map_all(half))    // expect: [1, 2]
+println(map_all([[1], [2, 3]], sum[int]))                         // expect: [1, 5]
+
+// An instance is an ordinary function.
+var bigger = max_of[int]
+println(bigger(1, 2), typeof(bigger), typeof(max_of[string]))     // expect: 2 fn(int, int) int fn(string, string) string
+var task = spawn repeat("z", 1)
+println(typeof(task), task.wait())                                // expect: task[[]string] ["z"]
+{
+  defer println(max_of(8, 9))                                     // expect: 9
+}
+
+// Function literals remember the types of the function that creates them.
+fn collector[T any](first T) fn(T) []T {
+  var list = [first]
+  return fn (x) {
+    list.push(x)
+    var copy []T = list
+    return copy
+  }
+}
+var collect = collector(1.5)
+println(collect(2), typeof(collect), typeof(collect(3)))          // expect: [1.5, 2, 3] fn(float) []float []float
+
+// A generic function that calls itself, also with other type arguments.
+fn count[T any](list []T, i int) int {
+  if i == list.length { return 0 }
+  return 1 + count(list, i + 1)
+}
+println(count(["a", "b"], 0))                                     // expect: 2
+fn nest[T any](x T, depth int) string {
+  if depth == 0 { return typeof(x) }
+  return nest([x], depth - 1)
+}
+println(nest(1, 3))                                               // expect: [][][]int
+
+// Several type parameters, and the keys of maps.
+fn group_by[T any, K hashable](items []T, key fn(T) K) map[K][]T {
+  var groups map[K][]T = {}
+  for item in items {
+    var k = key(item)
+    var group = groups[k] ?? []
+    group.push(item)
+    groups[k] = group
+  }
+  return groups
+}
+var groups = group_by([1, 2, 3], fn (x) bool { return x > 1 })
+println(groups, typeof(groups))                                   // expect: {false: [1], true: [2, 3]} map[bool][]int
+fn index_of[T comparable](items []T, x T) int {
+  for i, item in items { if item == x { return i } }
+  return -1
+}
+println(index_of(["a", "b"], "b"), index_of([1, 2], 3), index_of([Meters(1)], 1))    // expect: 1 -1 0
+
+// Optional types.
+fn first[T any](items []T) ?T {
+  if items.length == 0 { return nil }
+  return items[0]
+}
+println(first([3, 4]) ?? 0, first(empty[string]()))               // expect: 3 nil
+fn or_else[T any](x ?T, other T) T { return x ?? other }
+println(or_else(first([1]), 5), or_else(nil, 5), typeof(or_else(first([1]), 5)))    // expect: 1 5 int
+var optional []?int = [nil, 1]
+var nothing ?int = first(optional)                                // here ?T is ?int
+println(nothing)                                                  // expect: nil
+
+// Variadic functions.
+fn all[T any](items ...T) []T { return items }
+println(typeof(all(1, 2.5)), all("a"), typeof(all([1, 2]...)))    // expect: []float ["a"] []int
+fn pair() (int, string) { return 1, "one" }
+fn swap[A, B any](a A, b B) (B, A) { return b, a }
+var a, b = swap(pair())
+println(a, b, typeof(b))                                          // expect: one 1 int
+
+// Channels and maps.
+fn drain[T any](ch channel[T]) []T {
+  var list []T = []
+  for x in ch { list.push(x) }
+  return list
+}
+var ch = channel[Meters](2)
+ch.send(1)
+ch.close()
+println(typeof(drain(ch)))                                        // expect: []Meters
+fn invert[K, V hashable](m map[K]V) map[V]K {
+  var result = map[V]K({})
+  for k, v in m { result[v] = k }
+  return result
+}
+var ages map[string]int = {ada: 36}
+println(invert(ages), typeof(invert(ages)))                       // expect: {36: "ada"} map[int]string

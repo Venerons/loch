@@ -52,13 +52,14 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1 to 5 completed; stage 6 in progress (union types done, generics are next). Update this line as stages are completed.
+**Current status:** stages 1 to 5 completed; stage 6 in progress (union types and generics done, iterator functions and metamethods are next). Update this line as stages are completed.
 
 ## Key design decisions
 
 - **Gradual typing.** Annotated or inferred code is checked before execution; unannotated code has the dynamic type `any` and is checked at run time. Values of type `any` flowing into typed variables are checked at run time (shallow check). `--strict` reports every implicit `any`.
 - **nil** exists only in `any` and in optional types `?T`, with narrowing and the `??` operator. Typed variables must be initialized (definite assignment for locals). No implicit zero values.
 - **Unions** `A | B` are static types only, like interfaces: values keep their actual type. No `nil` member (`?(A | B)`), no arithmetic, never inferred; only an `alias` can name a union. An incomplete type switch is not an error by itself.
+- **Generics** `fn f[T ordered](x T) T`, `type Stack[T any] ...`: instances are real types at run time (`Stack[int]` is not `Stack[string]`, and there is no conversion between them). A body is checked once, where it is declared, with only what the constraint guarantees: `any`, `comparable`, `hashable`, `ordered`, `number`, an interface or a union. `any` satisfies every constraint. Type arguments are inferred only from the arguments of a call. The interpreter keeps one syntax tree per generic function, and each call carries its type arguments.
 - **Conditions must be `bool`**: there is no truthiness.
 - **Numbers**: only `int` (64-bit, wrapping), `float` (64-bit) and `byte`, with implicit widening `byte` -> `int` -> `float`.
 - **Strings**: immutable UTF-8 bytes; `s[i]` is a byte, `for c in s` yields one-character strings; interpolation with `"${expr}"`.
@@ -70,7 +71,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 - **Syntax**: braces with automatic semicolon insertion, as in Go; one keyword per concept (`fn`, `bool`, `string`): `type A T` creates a new type, `alias A = T` gives another name to a type. Keywords can be the names of fields and map entries.
 - **Formatting**: Loch code (examples, test scripts, `loch fmt` output) is indented with two spaces, and `case` clauses are indented inside `switch` and `select`. Other indentation is legal, but `loch fmt` has no options and never changes the content of string literals. This does not apply to the Go sources, which follow `gofmt`.
 
-Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, `WaitGroup` (an array of tasks is enough), the built-in functions `make` and `close`, truthiness, `when`.
+Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, `WaitGroup` (an array of tasks is enough), methods with their own type parameters (use a function), generic declarations inside functions, the built-in functions `make` and `close`, truthiness, `when`.
 
 ## Testing
 

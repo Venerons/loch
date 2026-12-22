@@ -1,0 +1,179 @@
+// Generic types.
+
+type Stack[T any] struct { items []T }
+
+fn (s Stack[T]) push(v T) { s.items.push(v) }
+fn (s Stack[T]) pop() ?T {
+  if s.items.length == 0 { return nil }
+  return s.items.pop()
+}
+fn (s Stack[T]) chunks(size int) Stack[Stack[T]] {
+  var result = Stack[Stack[T]]{items: []}
+  for i, item in s.items {
+    if i % size == 0 { result.push(new_stack[T]()) }
+    result.items[result.items.length - 1].push(item)
+  }
+  return result
+}
+fn new_stack[T any]() Stack[T] { return Stack[T]{items: []} }
+
+var s = Stack[string]{items: []}
+s.push("a")
+s.push("b")
+println(s, typeof(s))                // expect: Stack[string]{items: ["a", "b"]} Stack[string]
+println(s.pop() ?? "", typeof(s.items))    // expect: b []string
+var floats = new_stack[float]()
+floats.push(1)
+floats.push(2)
+floats.push(3)
+println(floats.chunks(2))            // expect: Stack[Stack[float]]{items: [Stack[float]{items: [1, 2]}, Stack[float]{items: [3]}]}
+
+// The types with different arguments are different, also at run time.
+var x any = s
+try {
+  var other Stack[float] = x
+} catch e {
+  println(e.message())               // expect: cannot use Stack[string] as Stack[float] in the variable other
+}
+try {
+  x.push(1)
+} catch e {
+  println(e.message())               // expect: cannot use int as string in argument 1 of Stack.push
+}
+fn describe(x any) string {
+  switch v := x.(type) {
+    case Stack[int]:    return "integers"
+    case Stack[string]: return "strings ${v.items.length}"
+    default:            return "something else"
+  }
+}
+println(describe(s), describe(new_stack[int]()), describe(floats))    // expect: strings 1 integers something else
+
+// Recursive types.
+type Tree[T ordered] struct {
+  left, right ?Tree[T]
+  value T
+}
+fn insert[T ordered](tree ?Tree[T], value T) Tree[T] {
+  if tree == nil { return Tree[T]{left: nil, right: nil, value: value} }
+  if value < tree.value {
+    tree.left = insert(tree.left, value)
+  } else {
+    tree.right = insert(tree.right, value)
+  }
+  return tree
+}
+fn walk[T ordered](tree ?Tree[T], visit fn(T)) {
+  if tree == nil { return }
+  walk(tree.left, visit)
+  visit(tree.value)
+  walk(tree.right, visit)
+}
+var tree ?Tree[int] = nil
+for v in [3, 1, 2] { tree = insert(tree, v) }
+walk(tree, fn (v) { print(v, "") })
+println(typeof(tree))                // expect: 1 2 3 Tree[int]
+
+// Types that refer to each other, before their declaration.
+var graph = Graph[string]{nodes: []}
+graph.nodes.push(Node[string]{owner: graph, value: "n"})
+println(graph.nodes[0].owner.nodes[0].value)    // expect: n
+type Graph[T any] struct { nodes []Node[T] }
+type Node[T any] struct {
+  owner Graph[T]
+  value T
+}
+
+// Generic interfaces, also as the constraint of the parameter that they mention.
+type Comparable[T any] interface { compare(other T) int }
+type Version struct { major, minor int }
+fn (v Version) compare(other Version) int {
+  if v.major != other.major { return v.major - other.major }
+  return v.minor - other.minor
+}
+fn latest[T Comparable[T]](list []T) T {
+  var best = list[0]
+  for x in list { if x.compare(best) > 0 { best = x } }
+  return best
+}
+println(latest([Version{major: 1, minor: 2}, Version{major: 1, minor: 10}]))    // expect: Version{major: 1, minor: 10}
+var c Comparable[Version] = Version{major: 1, minor: 0}
+println(c.compare(Version{major: 2, minor: 0}))    // expect: -1
+
+// Several type parameters, with different constraints.
+type Cache[K hashable, V any] struct {
+  entries map[K]V
+  misses int
+}
+fn (c Cache[K, V]) get(key K, compute fn(K) V) V {
+  var found = c.entries[key]
+  if found != nil { return found }
+  c.misses++
+  var value = compute(key)
+  c.entries[key] = value
+  return value
+}
+var cache = Cache[string, int]{entries: {}, misses: 0}
+for word in ["a", "bb", "a"] { print(cache.get(word, fn (w) { return w.length }), "") }
+println(cache)                       // expect: 1 2 1 Cache[string, int]{entries: {a: 1, bb: 2}, misses: 2}
+
+// Aliases, and types defined from an instance.
+alias Table[V any] = map[string]V
+alias Strings = Stack[string]
+var table Table[int] = {a: 1}
+println(typeof(table), typeof(Strings{items: []}))    // expect: map[string]int Stack[string]
+type Names Stack[string]
+fn (n Names) count() int { return n.items.length }
+println(typeof(Names{items: ["x"]}), Names{items: ["x"]}.count(), typeof(Names(s)))    // expect: Names 1 Names
+
+// Embedding.
+type Named[T any] struct {
+  Stack[T]
+  name string
+}
+var named = Named[int]{Stack: Stack[int]{items: []}, name: "n"}
+named.push(5)
+println(named.pop(), named.items)    // expect: 5 []
+
+// Constraints that are unions, and type switches on type parameters.
+alias Id = int | string
+type User[K Id] struct { id K }
+fn (u User[K]) label() string {
+  switch id := u.id.(type) {
+    case int:    return "#${id + 1}"
+    case string: return "@" + id
+  }
+}
+println(User[int]{id: 1}.label(), User[string]{id: "ada"}.label())    // expect: #2 @ada
+fn join_two[T Id](a T, b T) T { return a + b }
+println(join_two(1, 2), join_two("a", "b"))    // expect: 3 ab
+try {
+  println(User[any]{id: true}.label())
+} catch e {
+  println(e.message())               // expect: the value is bool, which is none of the types of the switch
+}
+fn kind[T any](x T) string {
+  switch v := x.(type) {
+    case T: return "a " + typeof(v)
+  }
+  return "never"
+}
+println(kind(1), kind([s]))          // expect: a int a []Stack[string]
+
+// Errors.
+type Failure[T any] struct { value T }
+fn (f Failure[T]) message() string { return "failed with ${f.value}" }
+fn attempt[E error](action fn()) ?E {
+  try {
+    action()
+  } catch e E {
+    return e
+  }
+  return nil
+}
+println(attempt[Failure[int]](fn () { throw Failure[int]{value: 3} }))    // expect: Failure[int]{value: 3}
+try {
+  attempt[Failure[int]](fn () { throw Failure[bool]{value: true} })
+} catch e {
+  println(e.message())               // expect: failed with true
+}

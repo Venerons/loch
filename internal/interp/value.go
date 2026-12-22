@@ -34,6 +34,10 @@ type Function struct {
 	receiverName string
 	receiver     Value
 
+	// instance contains the type arguments, if the function is generic, is a
+	// method of a generic type or was created by one of them.
+	instance *types.Instance
+
 	literal *ast.FunctionLit
 	scope   *scope // where the function was created: this makes it a closure
 	created int    // when it was created: see scope.lookup

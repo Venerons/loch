@@ -7,6 +7,37 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
+// actual returns the type denoted by a type recorded by the checker, which can
+// mention type parameters if the current function is generic: they stand for the
+// type arguments of this call.
+func (in *Interpreter) actual(t *types.Type) *types.Type {
+	if instance := in.instance(); instance != nil {
+		return instance.Actual(t)
+	}
+	return t
+}
+
+// instance returns the generic function being executed, or the type of the
+// receiver of the current method, with its type arguments. It is nil if there
+// are none.
+func (in *Interpreter) instance() *types.Instance {
+	if calls := in.current.calls; len(calls) > 0 {
+		return calls[len(calls)-1].instance
+	}
+	return nil
+}
+
+// instantiate gives to a generic function the type arguments found by the
+// checker.
+func (in *Interpreter) instantiate(generic Value, instance *types.Instance) Value {
+	if current := in.instance(); current != nil {
+		instance = current.ActualInstance(instance)
+	}
+	function := *generic.asFunction()
+	function.typ, function.instance = instance.Type, instance
+	return functionValue(&function)
+}
+
 // hasType reports whether a value is of the given type, without converting it.
 func hasType(v Value, t *types.Type) bool {
 	switch {

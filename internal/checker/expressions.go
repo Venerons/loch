@@ -139,6 +139,9 @@ func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *ty
 	case *ast.Selector:
 		return c.selector(n, s)
 	case *ast.Index:
+		if t, isFunction := c.genericFunction(n, s); isFunction {
+			return t
+		}
 		if t, isType := c.typeName(n, s); isType {
 			c.fail(n.Pos(), "%v is a type, not a value", t)
 			return types.AnyType
@@ -177,6 +180,10 @@ func (c *Checker) value(pos token.Position, name string, sym *symbol) *types.Typ
 		c.fail(pos, "%s is a module, not a value", name)
 		return types.AnyType
 	}
+	if sym.generic != nil {
+		c.fail(pos, "the type arguments of %s are missing: write them in brackets, as in %s[...]", name, name)
+		return types.AnyType
+	}
 	return sym.typ
 }
 
@@ -184,6 +191,15 @@ func (c *Checker) value(pos token.Position, name string, sym *symbol) *types.Typ
 // given type is required. It is nil if the expression is not a numeric literal,
 // or if it cannot have that type; otherwise, the type is recorded in the tree.
 func literalType(expr ast.Expr, wanted *types.Type) *types.Type {
+	if variants := wanted.Variants(); variants != nil {
+		// The literal must be valid for all the types that a type parameter can
+		// stand for. In the end, the type parameter itself is recorded.
+		for _, variant := range variants {
+			if literalType(expr, variant) == nil {
+				return nil
+			}
+		}
+	}
 	negative := false
 	if n, ok := expr.(*ast.Unary); ok && n.Operator == token.Minus {
 		negative = true
@@ -406,7 +422,11 @@ func (c *Checker) checkBody(n *ast.FunctionLit, body *scope) {
 // at run time, so that it makes sense to ask which one it is.
 func hasDynamicType(t *types.Type) bool {
 	t = base(t)
-	return t.Kind == types.Any || t.Kind == types.Interface || t.Kind == types.Union
+	switch t.Kind {
+	case types.Any, types.Interface, types.Union, types.Parameter:
+		return true
+	}
+	return false
 }
 
 // possibleType verifies that a value whose static type is the first one can
@@ -425,6 +445,7 @@ func (c *Checker) possibleType(pos token.Position, value, t *types.Type) {
 // canBe reports whether a value whose static type is the first one can actually
 // be of type t. Neither type is optional.
 func canBe(value, t *types.Type) bool {
+	value, t = bound(value), bound(t)
 	switch {
 	case value.Kind == types.Any || t.Kind == types.Any:
 		return true
@@ -440,6 +461,19 @@ func canBe(value, t *types.Type) bool {
 		return types.MissingMethod(value, t) == ""
 	}
 	return types.Identical(value, t)
+}
+
+// bound returns what is known about the values of a type parameter, in the form
+// of another type: its constraint, or any. It returns the other types as they
+// are.
+func bound(t *types.Type) *types.Type {
+	switch {
+	case t.Kind != types.Parameter:
+		return t
+	case t.Constraint.Kind == types.Union || t.Constraint.Kind == types.Interface:
+		return t.Constraint
+	}
+	return types.AnyType
 }
 
 func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
@@ -469,6 +503,9 @@ func (c *Checker) index(n *ast.Index, s *scope) *types.Type {
 
 // key checks the key of x[key], given the type of x.
 func (c *Checker) key(n *ast.Index, object *types.Type, s *scope) {
+	if len(n.Others) > 0 {
+		c.fail(n.Pos(), "only one value is expected between the brackets")
+	}
 	switch object.Kind {
 	case types.String, types.Array:
 		c.integer(n.Key, "an index", s)

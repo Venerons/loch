@@ -17,13 +17,29 @@ type Member struct {
 // own returns a member declared by the type itself, not considering embedded
 // fields.
 func (t *Type) own(name string) *Member {
-	if method, ok := t.Methods[name]; ok {
+	if t.Kind == Parameter && t.Constraint.Kind == Interface {
+		return t.Constraint.own(name)
+	}
+	if method := t.method(name); method != nil {
 		return &Member{Type: method}
 	}
 	if field := t.Field(name); field != nil {
 		return &Member{Type: field.Type, IsField: true}
 	}
 	return nil
+}
+
+// method returns the type of a method declared for the type, or nil.
+//
+// The methods of a generic type can mention other instances of the same type, as
+// in "fn (l List[T]) chunks(size int) List[List[T]]". If they were all given to
+// an instance when it is created, this would never end: their types are computed
+// when they are needed.
+func (t *Type) method(name string) *Type {
+	if t.Instance != nil && t.Kind != Interface {
+		return t.Instance.Actual(t.Instance.Generic.Type.Methods[name])
+	}
+	return t.Methods[name]
 }
 
 // Field returns the field with the given name of a struct type, not considering

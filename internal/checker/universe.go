@@ -19,6 +19,7 @@ func newUniverse() *scope {
 	for _, t := range []*types.Type{
 		types.AnyType, types.BoolType, types.IntType, types.FloatType, types.ByteType,
 		types.StringType, types.ErrorType,
+		types.Comparable, types.Hashable, types.Ordered, types.Number,
 	} {
 		symbols[t.Name] = &symbol{kind: typeSymbol, typ: t}
 	}

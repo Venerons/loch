@@ -40,9 +40,19 @@ func (c *Checker) declareAll(statements []ast.Stmt) {
 }
 
 func (c *Checker) declareFunction(n *ast.FunctionDecl, s *scope) {
-	t := c.functionType(n.Function, nil, s)
-	c.declare(n.Pos(), n.Name, &symbol{kind: constantSymbol, typ: t}, s)
-	c.checkBody(n.Function, c.functionScope(n.Function, t, s))
+	sym := &symbol{kind: constantSymbol}
+	inner := s
+	if len(n.TypeParameters) > 0 {
+		sym.generic = &types.Generic{Name: n.Name}
+		sym.generic.Parameters, inner = c.typeParameters(n.TypeParameters, s)
+		c.constraints(n.TypeParameters, sym.generic.Parameters, inner)
+	}
+	sym.typ = c.functionType(n.Function, nil, inner)
+	if sym.generic != nil {
+		sym.generic.Type = sym.typ
+	}
+	c.declare(n.Pos(), n.Name, sym, s)
+	c.checkBody(n.Function, c.functionScope(n.Function, sym.typ, inner))
 }
 
 // declareTypes declares a group of types that may refer to each other, and
@@ -55,16 +65,23 @@ func (c *Checker) declareTypes(decls []*ast.TypeDecl, s *scope) (declared []*typ
 			c.declare(decl.Pos(), decl.Name, &symbol{kind: typeSymbol, alias: decl}, s)
 			continue
 		}
-		t := &types.Type{Name: decl.Name}
-		c.definitions[t] = definition{decl, s}
-		c.declare(decl.Pos(), decl.Name, &symbol{kind: typeSymbol, typ: t}, s)
-		declared = append(declared, t)
+		sym := &symbol{kind: typeSymbol, typ: &types.Type{Name: decl.Name}}
+		inner := s
+		if len(decl.TypeParameters) > 0 {
+			var parameters []*types.Type
+			parameters, inner = c.typeParameters(decl.TypeParameters, s)
+			sym.generic = types.NewGenericType(decl.Name, parameters)
+			sym.typ = sym.generic.Type
+		}
+		c.definitions[sym.typ] = definition{decl, inner}
+		c.declare(decl.Pos(), decl.Name, sym, s)
+		declared = append(declared, sym.typ)
 		positions = append(positions, decl.Pos())
 	}
 
 	for _, decl := range decls {
 		if decl.Alias {
-			c.resolveNamed(&ast.NamedType{At: decl.At, Name: decl.Name}, s)
+			c.resolveAlias(s.symbols[decl.Name], s)
 		}
 	}
 	for _, t := range declared {
@@ -80,14 +97,25 @@ func (c *Checker) declareTypes(decls []*ast.TypeDecl, s *scope) (declared []*typ
 
 // complete gives to a declared type the structure written in its declaration.
 func (c *Checker) complete(t *types.Type) {
+	if t.Instance != nil {
+		// All the instances of a generic type are completed together.
+		t = t.Instance.Generic.Type
+	}
 	def, ok := c.definitions[t]
 	if !ok {
 		return // already done, or being done
 	}
 	delete(c.definitions, t)
 
+	if t.Instance != nil {
+		c.constraints(def.decl.TypeParameters, t.Instance.Generic.Parameters, def.scope)
+	}
 	source := c.resolve(def.decl.Type, def.scope)
 	c.complete(source)
+	if source.Kind == types.Parameter {
+		c.fail(def.decl.Pos(), "type cannot create a new type from the type parameter %v", source)
+		source = types.AnyType
+	}
 	if source.Kind == types.Union {
 		c.fail(def.decl.Pos(), "type cannot create a new type from a union: to give it a name, use alias %s = ...", def.decl.Name)
 		source = types.AnyType
@@ -96,15 +124,20 @@ func (c *Checker) complete(t *types.Type) {
 		c.fail(def.decl.Pos(), "the type %s is defined in terms of itself", def.decl.Name)
 		source = types.AnyType
 	}
-	name := t.Name
+	name, instance := t.Name, t.Instance
 	*t = *source
-	t.Name = name
+	t.Name, t.Instance = name, instance
 	// A new type does not have the methods of the type it is defined from,
 	// unless these are part of its definition.
 	if t.Kind == types.Interface || t.Kind == types.Error || t.Kind == types.Mutex {
 		t.Methods = maps.Clone(source.Methods)
 	} else {
 		t.Methods = make(map[string]*types.Type)
+	}
+	if instance != nil && !instance.Generic.Define() {
+		c.fail(def.decl.Pos(), "the type %v is infinite: to define each of its instances, a larger one is needed", t)
+		*t = types.Type{Kind: types.Any, Name: name, Instance: instance}
+		instance.Generic.Define()
 	}
 }
 
@@ -244,15 +277,7 @@ func isMistake(t *types.Type, name *ast.NamedType) bool {
 }
 
 func (c *Checker) resolveNamed(n *ast.NamedType, s *scope) *types.Type {
-	if n.Module == "" && len(n.Arguments) > 0 && c.isGeneric(s.lookup(n.Name)) {
-		var arguments []*types.Type
-		for _, argument := range n.Arguments {
-			arguments = append(arguments, c.resolve(argument, s))
-		}
-		return c.instantiate(n.Pos(), s.lookup(n.Name), arguments)
-	}
-	isFuture := n.Name == "iter"
-	if len(n.Arguments) > 0 || n.Module == "" && isFuture && s.lookup(n.Name) == nil {
+	if n.Module == "" && n.Name == "iter" && s.lookup(n.Name) == nil {
 		c.fail(n.Pos(), "not implemented yet: the type %s", n.Name)
 		return types.AnyType
 	}
@@ -276,48 +301,64 @@ func (c *Checker) resolveNamed(n *ast.NamedType, s *scope) *types.Type {
 		c.fail(n.Pos(), "%s is not a type", n.Name)
 		return types.AnyType
 	}
-	return c.typeOf(n.Pos(), n.Name, sym, s)
-}
-
-// isGeneric reports whether a symbol is one of the predeclared generic types.
-func (c *Checker) isGeneric(sym *symbol) bool {
-	return sym != nil && (sym == c.universe.symbols["task"] || sym == c.universe.symbols["channel"])
-}
-
-// instantiate returns the type denoted by a generic type with some arguments.
-func (c *Checker) instantiate(pos token.Position, generic *symbol, arguments []*types.Type) *types.Type {
-	if generic == c.universe.symbols["task"] {
-		return types.TaskOf(arguments...)
+	if len(n.Arguments) == 0 {
+		return c.typeOf(n.Pos(), n.Name, sym, s)
 	}
-	if len(arguments) != 1 {
-		c.fail(pos, "channel requires one type argument, not %d", len(arguments))
+	var arguments []*types.Type
+	for _, argument := range n.Arguments {
+		arguments = append(arguments, c.resolve(argument, s))
+	}
+	if !c.isGenericType(sym) {
+		c.fail(n.Pos(), "%s has no type parameters", n.Name)
 		return types.AnyType
 	}
-	return types.ChannelOf(arguments[0])
+	return c.instantiateType(n.Pos(), n.Name, sym, arguments, s)
 }
 
-// typeOf returns the type that a typeSymbol stands for. If it is an alias that
-// has not been used yet, its declaration must be examined first.
+// typeOf returns the type that a typeSymbol stands for, when it is used without
+// type arguments.
 func (c *Checker) typeOf(pos token.Position, name string, sym *symbol, s *scope) *types.Type {
 	if sym == c.universe.symbols["channel"] {
 		c.fail(pos, "the type of the elements is missing: use channel[T], or channel[any] for values of any type")
 		return types.AnyType
 	}
-	if decl := sym.alias; decl != nil {
-		// If the alias refers to itself, we will be here again before typ is
-		// known.
-		sym.alias = nil
-		// The declaration is in the scope that contains the symbol.
-		for s.symbols[decl.Name] != sym {
-			s = s.parent
-		}
-		sym.typ = c.resolve(decl.Type, s)
+	if isConstraint(sym.typ) {
+		c.fail(pos, "%s is not a type: it can only be the constraint of a type parameter", name)
+		return types.AnyType
+	}
+	c.resolveAlias(sym, s)
+	if sym.generic != nil {
+		c.fail(pos, "the type arguments of %s are missing: write them in brackets, as in %s[...]", name, name)
+		return types.AnyType
 	}
 	if sym.typ == nil {
 		c.fail(pos, "the type %s is defined in terms of itself", name)
 		return types.AnyType
 	}
 	return sym.typ
+}
+
+// resolveAlias examines the declaration of an alias, if it has not been done
+// yet. If the alias refers to itself, we will be here again before its type is
+// known.
+func (c *Checker) resolveAlias(sym *symbol, s *scope) {
+	decl := sym.alias
+	if decl == nil {
+		return
+	}
+	sym.alias = nil
+	// The declaration is in the scope that contains the symbol.
+	for s.symbols[decl.Name] != sym {
+		s = s.parent
+	}
+	if len(decl.TypeParameters) == 0 {
+		sym.typ = c.resolve(decl.Type, s)
+		return
+	}
+	parameters, inner := c.typeParameters(decl.TypeParameters, s)
+	sym.generic = &types.Generic{Name: decl.Name, Parameters: parameters}
+	c.constraints(decl.TypeParameters, parameters, inner)
+	sym.generic.Type = c.resolve(decl.Type, inner)
 }
 
 // functionType returns the type of a function, given the type required by the
@@ -362,7 +403,7 @@ func (c *Checker) signature(n ast.Signature, expected *types.Type, s *scope) *ty
 }
 
 func (c *Checker) declareMethod(n *ast.MethodDecl, s *scope) {
-	receiver := c.resolve(n.Receiver.Type, s)
+	receiver, s := c.receiver(n, s)
 	n.Static = receiver
 	t := c.functionType(n.Function, nil, s)
 	body := c.functionScope(n.Function, t, s)
@@ -379,7 +420,7 @@ func (c *Checker) declareMethod(n *ast.MethodDecl, s *scope) {
 		c.fail(n.Receiver.Pos(), "methods cannot be declared for %v", receiver)
 		return
 	}
-	if _, exists := receiver.Methods[n.Name]; exists && !s.redeclarable {
+	if _, exists := receiver.Methods[n.Name]; exists && !c.module.scope.redeclarable {
 		c.fail(n.Pos(), "the type %v already has a method %s", receiver, n.Name)
 		return
 	}
@@ -390,4 +431,28 @@ func (c *Checker) declareMethod(n *ast.MethodDecl, s *scope) {
 		}
 	}
 	receiver.Methods[n.Name] = t
+}
+
+// receiver returns the receiver type of a method, and the scope for the method.
+// If the type is generic, the scope contains its type parameters.
+func (c *Checker) receiver(n *ast.MethodDecl, s *scope) (*types.Type, *scope) {
+	named := n.Receiver.Type.(*ast.NamedType)
+	sym := s.lookup(named.Name)
+	if named.Module != "" || sym == nil || sym.kind != typeSymbol || sym.generic == nil || sym.typ == nil {
+		return c.resolve(named, s), s
+	}
+	parameters := sym.generic.Parameters
+	inner := newScope(s)
+	valid := len(named.Arguments) == len(parameters)
+	for i, parameter := range parameters {
+		if valid {
+			argument, isName := named.Arguments[i].(*ast.NamedType)
+			valid = isName && argument.Module == "" && argument.Name == parameter.Name
+		}
+		c.declare(named.Pos(), parameter.Name, &symbol{kind: typeSymbol, typ: parameter}, inner)
+	}
+	if !valid {
+		c.fail(named.Pos(), "the receiver must have the same type parameters as in the declaration of the type: %v", sym.typ)
+	}
+	return sym.typ, inner
 }

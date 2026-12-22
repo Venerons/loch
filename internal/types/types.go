@@ -32,6 +32,9 @@ const (
 	Task
 	Channel
 	Mutex // the type defined in std/sync
+
+	Parameter  // a type parameter of a generic function or type
+	Constraint // a predeclared constraint of type parameters, such as ordered
 )
 
 // Type is a type. Depending on its kind, only some of the fields are used.
@@ -61,6 +64,9 @@ type Type struct {
 	// Results contains the types of the results of a function or, for a task, of
 	// the function that it executes.
 	Results []*Type
+
+	Constraint *Type     // of type parameters: see Satisfies
+	Instance   *Instance // for the types declared by a generic: see Generic
 
 	// builtin contains the results of BuiltinMember, which is often called for
 	// the same types.
@@ -160,54 +166,83 @@ func contains(list []*Type, t *Type) bool {
 
 // String returns the type in the syntax of Loch.
 func (t *Type) String() string {
+	var b strings.Builder
+	t.write(&b)
+	return b.String()
+}
+
+// write adds the text of the type to b. Every part is written in the same place:
+// joining the texts of the parts would copy the innermost ones once for each
+// level, and a recursive generic function can create types with many levels.
+func (t *Type) write(b *strings.Builder) {
 	if t.Name != "" {
-		return t.Name
+		b.WriteString(t.Name)
+		return
 	}
 	switch t.Kind {
 	case Array:
-		return "[]" + t.Element.operand()
+		b.WriteString("[]")
+		t.Element.writeOperand(b)
 	case Map:
 		if t.IsObject() {
-			return "object"
+			b.WriteString("object")
+			return
 		}
-		return "map[" + t.Key.String() + "]" + t.Element.operand()
+		b.WriteString("map[")
+		t.Key.write(b)
+		b.WriteString("]")
+		t.Element.writeOperand(b)
 	case Optional:
-		return "?" + t.Element.operand()
+		b.WriteString("?")
+		t.Element.writeOperand(b)
 	case Union:
-		var members []string
-		for _, member := range t.Members {
-			text := member.String()
-			if member.endsWithResult() {
-				text = "(" + text + ")"
+		for i, member := range t.Members {
+			if i > 0 {
+				b.WriteString(" | ")
 			}
-			members = append(members, text)
+			if member.endsWithResult() {
+				member.writeInParentheses(b)
+			} else {
+				member.write(b)
+			}
 		}
-		return strings.Join(members, " | ")
 	case Function:
-		return "fn" + t.signature()
+		b.WriteString("fn")
+		t.writeSignature(b)
 	case Struct:
-		return "struct"
+		b.WriteString("struct")
 	case Enum:
-		return "enum"
+		b.WriteString("enum")
 	case Task:
-		if len(t.Results) == 0 {
-			return "task"
+		b.WriteString("task")
+		if len(t.Results) > 0 {
+			b.WriteString("[")
+			writeList(b, t.Results)
+			b.WriteString("]")
 		}
-		return "task[" + join(t.Results) + "]"
 	case Channel:
-		return "channel[" + t.Element.String() + "]"
+		b.WriteString("channel[")
+		t.Element.write(b)
+		b.WriteString("]")
 	default:
-		return "interface"
+		b.WriteString("interface")
 	}
 }
 
-// operand returns the type as it is written after another one, as in []T: a union
-// needs parentheses.
-func (t *Type) operand() string {
-	if t.Kind == Union {
-		return "(" + t.String() + ")"
+// writeOperand writes the type as it appears after another one, as in []T: a
+// union needs parentheses.
+func (t *Type) writeOperand(b *strings.Builder) {
+	if t.Kind == Union && t.Name == "" {
+		t.writeInParentheses(b)
+	} else {
+		t.write(b)
 	}
-	return t.String()
+}
+
+func (t *Type) writeInParentheses(b *strings.Builder) {
+	b.WriteString("(")
+	t.write(b)
+	b.WriteString(")")
 }
 
 // endsWithResult reports whether the last thing written in a type is the result
@@ -225,32 +260,44 @@ func (t *Type) endsWithResult() bool {
 	return false
 }
 
-// signature returns the parameters and results of a function type.
-func (t *Type) signature() string {
-	var parameters []string
+// writeSignature writes the parameters and results of a function type.
+func (t *Type) writeSignature(b *strings.Builder) {
+	b.WriteString("(")
 	for i, parameter := range t.Parameters {
-		text := parameter.String()
-		if t.Variadic && i == len(t.Parameters)-1 {
-			text = "..." + text
+		if i > 0 {
+			b.WriteString(", ")
 		}
-		parameters = append(parameters, text)
+		if t.Variadic && i == len(t.Parameters)-1 {
+			b.WriteString("...")
+		}
+		parameter.write(b)
 	}
-	text := "(" + strings.Join(parameters, ", ") + ")"
+	b.WriteString(")")
 	switch len(t.Results) {
 	case 0:
-		return text
 	case 1:
-		return text + " " + t.Results[0].String()
+		b.WriteString(" ")
+		t.Results[0].write(b)
+	default:
+		b.WriteString(" (")
+		writeList(b, t.Results)
+		b.WriteString(")")
 	}
-	return text + " (" + join(t.Results) + ")"
+}
+
+func writeList(b *strings.Builder, list []*Type) {
+	for i, t := range list {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		t.write(b)
+	}
 }
 
 func join(list []*Type) string {
-	var names []string
-	for _, t := range list {
-		names = append(names, t.String())
-	}
-	return strings.Join(names, ", ")
+	var b strings.Builder
+	writeList(&b, list)
+	return b.String()
 }
 
 // IsObject reports whether the type is object, that is, map[string]any, or a
@@ -260,9 +307,20 @@ func (t *Type) IsObject() bool {
 }
 
 // IsInteger reports whether the values of the type are integers.
-func (t *Type) IsInteger() bool { return t.Kind == Int || t.Kind == Byte }
+func (t *Type) IsInteger() bool {
+	return t.Kind == Int || t.Kind == Byte || t.everyVariant((*Type).IsInteger)
+}
 
-func (t *Type) IsNumeric() bool { return t.IsInteger() || t.Kind == Float }
+func (t *Type) IsNumeric() bool {
+	return t.IsInteger() || t.Kind == Float || t.everyVariant((*Type).IsNumeric)
+}
+
+// IsOrdered reports whether the values of the type can be compared with each
+// other with <.
+func (t *Type) IsOrdered() bool {
+	return t.IsNumeric() || t.Kind == String || t.Kind == Enum ||
+		t.Kind == Parameter && t.Constraint == Ordered || t.everyVariant((*Type).IsOrdered)
+}
 
 // IsPredeclaredNumber reports whether the type is int, float or byte, and not a
 // type defined from them.
@@ -278,6 +336,9 @@ func (t *Type) IsComparable() bool {
 	if t.Kind == Union {
 		return !slices.ContainsFunc(t.Members, func(member *Type) bool { return !member.IsComparable() })
 	}
+	if t.Kind == Parameter {
+		return t.Constraint.Kind == Constraint || t.everyVariant((*Type).IsComparable)
+	}
 	return t.Kind != Function
 }
 
@@ -286,6 +347,8 @@ func (t *Type) CanBeKey() bool {
 	switch t.Kind {
 	case Any, Bool, Int, Float, Byte, String, Enum, Struct, Error:
 		return true
+	case Parameter:
+		return t.Constraint.Kind == Constraint && t.Constraint != Comparable || t.everyVariant((*Type).CanBeKey)
 	case Union:
 		return !slices.ContainsFunc(t.Members, func(member *Type) bool { return !member.CanBeKey() })
 	}
@@ -343,8 +406,10 @@ func Assignable(from, to *Type) bool {
 		return Assignable(from, to.Element)
 	case to.Kind == Interface:
 		return MissingMethod(from, to) == ""
-	case to.Kind == Union:
-		return slices.ContainsFunc(to.Members, func(member *Type) bool { return Assignable(from, member) })
+	case to.Kind == Union && slices.ContainsFunc(to.Members, func(member *Type) bool { return Assignable(from, member) }):
+		return true
+	case from.Kind == Parameter && from.Constraint.Kind == Union:
+		return from.Constraint.Unassignable(to) == nil
 	case from.IsPredeclaredNumber() && to.IsPredeclaredNumber():
 		return numericRank(from) <= numericRank(to)
 	}
@@ -397,8 +462,11 @@ func numericRank(t *Type) int {
 // Predeclared numeric types are converted to the wider of the two. A declared
 // type, such as "type Meters float", only mixes with itself and with the
 // predeclared types that fit in it: adding an int to a Meters gives a Meters.
+// Type parameters are not considered.
 func Common(a, b *Type) *Type {
 	switch {
+	case a.Kind == Parameter || b.Kind == Parameter:
+		return nil
 	case a.Kind == String && b.Kind == String:
 		if a == b || b == StringType {
 			return a

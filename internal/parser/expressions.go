@@ -135,8 +135,11 @@ func (p *parser) primary() ast.Expr {
 }
 
 // isTypeName reports whether an expression has the form of a type name: "name"
-// or "module.name".
+// or "module.name", which can be followed by type arguments, as in "name[int]".
 func isTypeName(expr ast.Expr) bool {
+	if index, ok := expr.(*ast.Index); ok {
+		expr = index.Object
+	}
 	if selector, ok := expr.(*ast.Selector); ok {
 		expr = selector.Object
 	}
@@ -191,7 +194,7 @@ func (p *parser) atArrayType() bool {
 // knowing what comes before the brackets, that is parsed like a[x | y].
 func (p *parser) typeExpression() ast.Expr {
 	expr := &ast.TypeExpr{At: p.here(), Type: p.unionTerm()}
-	if !p.at(token.LeftParen) && !p.at(token.RightBracket) && !p.at(token.Pipe) {
+	if !p.at(token.LeftParen) && !p.at(token.RightBracket) && !p.at(token.Pipe) && !p.at(token.Comma) {
 		p.fail(p.current().Pos, "expected ( and a value to convert, found %v", p.current())
 	}
 	return expr
@@ -213,7 +216,7 @@ func (p *parser) typeArgument() ast.Expr {
 	}
 	start := p.index
 	expr := &ast.TypeExpr{At: p.here(), Type: p.typ()}
-	if !p.at(token.RightBracket) { // it was the beginning of []int(x) or fn () { ... }
+	if !p.at(token.RightBracket) && !p.at(token.Comma) { // it was the beginning of []int(x) or fn () { ... }
 		p.index = start
 		return nil
 	}
@@ -224,12 +227,23 @@ func (p *parser) indexOrSlice(object ast.Expr) ast.Expr {
 	at := p.here()
 	p.expect(token.LeftBracket)
 	var low, high ast.Expr
+	var others []ast.Expr
 	isSlice := false
-	p.withHeader(false, func() {
-		if low = p.typeArgument(); low == nil && !p.at(token.Colon) {
-			low = p.expression()
+	// element parses a key or a type argument.
+	element := func() ast.Expr {
+		if argument := p.typeArgument(); argument != nil {
+			return argument
 		}
-		if p.accept(token.Colon) {
+		return p.expression()
+	}
+	p.withHeader(false, func() {
+		if !p.at(token.Colon) {
+			low = element()
+		}
+		for low != nil && p.accept(token.Comma) && !p.at(token.RightBracket) {
+			others = append(others, element())
+		}
+		if others == nil && p.accept(token.Colon) {
 			isSlice = true
 			if !p.at(token.RightBracket) {
 				high = p.expression()
@@ -240,7 +254,7 @@ func (p *parser) indexOrSlice(object ast.Expr) ast.Expr {
 	if isSlice {
 		return &ast.Slice{At: at, Object: object, Low: low, High: high}
 	}
-	return &ast.Index{At: at, Object: object, Key: low}
+	return &ast.Index{At: at, Object: object, Key: low, Others: others}
 }
 
 func (p *parser) call(function ast.Expr) ast.Expr {

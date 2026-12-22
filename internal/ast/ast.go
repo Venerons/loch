@@ -150,7 +150,7 @@ type (
 	}
 
 	// StructLit creates a struct. Type is the name of its type, which is an
-	// *Ident or a *Selector.
+	// *Ident or a *Selector, or an *Index if it has type arguments.
 	StructLit struct {
 		At
 		Type   Expr
@@ -193,11 +193,16 @@ type (
 		Uniform bool
 	}
 
-	// Index is x[key].
+	// Index is x[key]. If x is a generic type or function, the key is its type
+	// argument, and Others contains the ones after it.
 	Index struct {
 		At
 		Object Expr
 		Key    Expr
+		Others []Expr
+		// Instance is the function denoted by the expression, if x is a generic
+		// function.
+		Instance *types.Instance
 	}
 
 	// Slice is x[low:high]. Low and High are nil if omitted.
@@ -224,6 +229,9 @@ type (
 		Function  Expr
 		Arguments []Expr
 		Spread    bool // the last argument is followed by "..."
+		// Instance is the function to call, if it is a generic function called
+		// without type arguments, which the checker has inferred.
+		Instance *types.Instance
 	}
 
 	// Spawn is "spawn call".
@@ -304,9 +312,10 @@ type (
 
 	FunctionDecl struct {
 		At
-		Name     string
-		Function *FunctionLit
-		Exported bool
+		Name           string
+		TypeParameters []TypeParameter
+		Function       *FunctionLit
+		Exported       bool
 	}
 
 	// MethodDecl is "fn (receiver) name(parameters) { ... }".
@@ -321,10 +330,11 @@ type (
 	// TypeDecl is "type name type", or "alias name = type".
 	TypeDecl struct {
 		At
-		Name     string
-		Type     Type
-		Alias    bool
-		Exported bool
+		Name           string
+		TypeParameters []TypeParameter
+		Type           Type
+		Alias          bool
+		Exported       bool
 	}
 
 	// ExprStmt is an expression used as a statement. It is always a function
@@ -386,6 +396,9 @@ type (
 		Name  string
 		Value Expr
 		Cases []*TypeCase
+		// Complete is true if the cases include all the types that the value can
+		// have, so that one of them is always executed.
+		Complete bool
 	}
 
 	// Select is "select { cases }".
@@ -609,6 +622,13 @@ func (*MapType) typ()       {}
 func (*OptionalType) typ()  {}
 func (*UnionType) typ()     {}
 func (*FunctionType) typ()  {}
+
+// TypeParameter is a type parameter of a generic declaration.
+type TypeParameter struct {
+	At
+	Name       string
+	Constraint Type
+}
 
 // Signature describes the parameters and results of a function.
 type Signature struct {

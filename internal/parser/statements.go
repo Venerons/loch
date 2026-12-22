@@ -261,28 +261,44 @@ func (p *parser) checkCount(at ast.At, variables int, values []ast.Expr) {
 func (p *parser) functionDeclaration() ast.Stmt {
 	p.expect(token.Fn)
 	at := p.here()
-	name := p.expect(token.Ident).Text
+	declaration := &ast.FunctionDecl{At: at, Name: p.expect(token.Ident).Text}
 	if p.at(token.LeftBracket) {
-		p.notSupported(p.current().Pos, "generic functions")
+		declaration.TypeParameters = p.typeParameters()
 	}
-	return &ast.FunctionDecl{At: at, Name: name, Function: p.functionRest(at)}
+	declaration.Function = p.functionRest(at)
+	return declaration
 }
 
 // atMethod reports whether the "fn (" at the current position begins a method
 // and not a function literal. In a method, the parentheses contain the receiver
-// and are followed by a name and by other parentheses.
+// and are followed by a name and by other parentheses. There can be brackets
+// between them: that is a mistake, but methodDeclaration explains it better.
 func (p *parser) atMethod() bool {
+	next := p.afterClosing(1, token.LeftParen, token.RightParen)
+	if p.peek(next).Kind != token.Ident {
+		return false
+	}
+	next++
+	if p.peek(next).Kind == token.LeftBracket {
+		next = p.afterClosing(next, token.LeftBracket, token.RightBracket)
+	}
+	return p.peek(next).Kind == token.LeftParen
+}
+
+// afterClosing returns the distance of the token that follows the bracket that
+// closes the one at the given distance.
+func (p *parser) afterClosing(start int, opening, closing token.Kind) int {
 	depth := 0
-	for n := 1; ; n++ {
+	for n := start; ; n++ {
 		switch p.peek(n).Kind {
 		case token.EOF:
-			return false
-		case token.LeftParen:
+			return n
+		case opening:
 			depth++
-		case token.RightParen:
+		case closing:
 			depth--
 			if depth == 0 {
-				return p.peek(n+1).Kind == token.Ident && p.peek(n+2).Kind == token.LeftParen
+				return n + 1
 			}
 		}
 	}
@@ -303,6 +319,9 @@ func (p *parser) methodDeclaration() ast.Stmt {
 	if strings.HasPrefix(name, "__") {
 		p.notSupported(at.Position, "metamethods")
 	}
+	if p.at(token.LeftBracket) {
+		p.fail(p.current().Pos, "a method cannot have type parameters: use a function, which can also be called as x.%s(...)", name)
+	}
 	method := &ast.MethodDecl{At: at, Receiver: receiver, Name: name, Function: p.functionRest(at)}
 	for _, parameter := range method.Function.Signature.Parameters {
 		if parameter.Name == receiver.Name && receiver.Name != "_" {
@@ -312,12 +331,13 @@ func (p *parser) methodDeclaration() ast.Stmt {
 	return method
 }
 
-// typeDeclaration parses "type name type" or "alias name = type".
+// typeDeclaration parses "type name type" or "alias name = type", in which the
+// name can be followed by type parameters.
 func (p *parser) typeDeclaration() ast.Stmt {
 	isAlias := p.advance().Kind == token.Alias
 	decl := &ast.TypeDecl{At: p.here(), Name: p.expect(token.Ident).Text, Alias: isAlias}
 	if p.at(token.LeftBracket) && p.peek(1).Kind != token.RightBracket {
-		p.notSupported(p.current().Pos, "generic types")
+		decl.TypeParameters = p.typeParameters()
 	}
 	if isAlias {
 		p.expect(token.Assign)

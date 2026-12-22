@@ -241,7 +241,7 @@ func (in *Interpreter) executeSelect(n *ast.Select, s *scope) outcome {
 	}
 	s = newScope(s)
 	if chosen.Name != "" {
-		in.declare(chosen.Name, chosen.Variable, value, s)
+		in.declare(chosen.Name, in.actual(chosen.Variable), value, s)
 	}
 	return in.executeClause(chosen.Body, n.Label, s)
 }

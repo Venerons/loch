@@ -49,7 +49,8 @@ type call struct {
 	name string         // empty for imports
 	pos  token.Position // of the call
 
-	results []*types.Type // the types of the results of the function
+	results  []*types.Type   // the types of the results of the function
+	instance *types.Instance // of the function: see Function.instance
 }
 
 // New creates an interpreter that writes the output of programs to output.
@@ -120,7 +121,11 @@ func (in *Interpreter) declareAll(statements []ast.Stmt, module *scope) {
 				module.reserve(declaration)
 			}
 		case *ast.MethodDecl:
-			method := in.newFunction(n.Static.Name+"."+n.Name, n.Function, module)
+			receiver := n.Static.Name
+			if n.Static.Instance != nil {
+				receiver = n.Static.Instance.Generic.Name
+			}
+			method := in.newFunction(receiver+"."+n.Name, n.Function, module)
 			method.receiverName = n.Receiver.Name
 			if in.methods[n.Static] == nil {
 				in.methods[n.Static] = make(map[string]*Function)
@@ -296,12 +301,13 @@ func (in *Interpreter) executeTry(n *ast.Try, s *scope) outcome {
 		return o
 	}
 	for _, clause := range n.Catches {
-		if !hasType(thrown.value, clause.Static) {
+		t := in.actual(clause.Static)
+		if !hasType(thrown.value, t) {
 			continue
 		}
 		clauseScope := newScope(s)
 		if clause.Name != "" {
-			in.declare(clause.Name, clause.Static, thrown.value, clauseScope)
+			in.declare(clause.Name, t, thrown.value, clauseScope)
 		}
 		return in.execute(clause.Body, clauseScope)
 	}
@@ -320,11 +326,11 @@ func (in *Interpreter) declareVariables(n *ast.VarDecl, s *scope) {
 			assignVariable(name, s, values[i])
 			continue
 		}
-		value := values[i]
+		value, t := values[i], in.actual(n.Static[i])
 		if n.Values != nil {
-			value = store(name.Pos(), value, n.Static[i], "the variable %s", name.Name)
+			value = store(name.Pos(), value, t, "the variable %s", name.Name)
 		}
-		in.declare(name.Name, n.Static[i], value, s)
+		in.declare(name.Name, t, value, s)
 	}
 }
 
@@ -459,22 +465,27 @@ func (in *Interpreter) executeTypeSwitch(n *ast.TypeSwitch, s *scope) outcome {
 	for _, clause := range n.Cases {
 		if clause.Default {
 			chosen = clause
-		} else if matchesType(clause, value) {
+		} else if in.matchesType(clause, value) {
 			chosen = clause
 			break
 		}
 	}
 	if chosen == nil {
+		if n.Complete {
+			// The value is of a type parameter whose constraint is a union, and
+			// the type argument is any.
+			throw(n.Value.Pos(), types.TypeError, "the value is %s, which is none of the types of the switch", value.typeName())
+		}
 		return outcome{}
 	}
 	if n.Name != "" {
-		in.declare(n.Name, chosen.Variable, value, s)
+		in.declare(n.Name, in.actual(chosen.Variable), value, s)
 	}
 	return in.executeClause(chosen.Body, n.Label, s)
 }
 
-func matchesType(clause *ast.TypeCase, value Value) bool {
-	return slices.ContainsFunc(clause.Static, func(t *types.Type) bool { return hasType(value, t) })
+func (in *Interpreter) matchesType(clause *ast.TypeCase, value Value) bool {
+	return slices.ContainsFunc(clause.Static, func(t *types.Type) bool { return hasType(value, in.actual(t)) })
 }
 
 // matches reports whether one of the items of a clause matches the value.
@@ -532,6 +543,10 @@ func (in *Interpreter) executeBody(body *ast.Block, label string, s *scope) (o o
 
 func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 	var result outcome
+	var declared []*types.Type
+	for _, t := range n.Static {
+		declared = append(declared, in.actual(t))
+	}
 
 	// iterate executes the body once. A loop with one variable takes the
 	// value called single, one with two variables takes the pair. It returns
@@ -539,10 +554,10 @@ func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 	iterate := func(single, first, second Value) bool {
 		iteration := newScope(s) // new variables for each iteration
 		if len(n.Names) == 1 {
-			in.declare(n.Names[0].Name, n.Static[0], single, iteration)
+			in.declare(n.Names[0].Name, declared[0], single, iteration)
 		} else {
-			in.declare(n.Names[0].Name, n.Static[0], first, iteration)
-			in.declare(n.Names[1].Name, n.Static[1], second, iteration)
+			in.declare(n.Names[0].Name, declared[0], first, iteration)
+			in.declare(n.Names[1].Name, declared[1], second, iteration)
 		}
 		o, stop := in.executeBody(n.Body, n.Label, iteration)
 		result = o

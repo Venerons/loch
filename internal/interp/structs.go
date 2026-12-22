@@ -31,7 +31,7 @@ func owner(x Value, member *types.Member) Value {
 }
 
 func (in *Interpreter) evaluateStruct(n *ast.StructLit, s *scope) Value {
-	t := n.Static
+	t := in.actual(n.Static)
 	fields := make([]Value, len(t.Fields)) // the fields that are not given are nil
 	for _, f := range n.Fields {
 		index := fieldIndex(t, f.Name)
@@ -55,5 +55,8 @@ func setField(pos token.Position, x Value, name string, value Value) {
 func bind(method *Function, receiver Value) Value {
 	bound := *method
 	bound.receiver = receiver
+	if instance := receiver.typ.Instance; instance != nil {
+		bound.typ, bound.instance = instance.Actual(method.typ), instance
+	}
 	return functionValue(&bound)
 }

@@ -32,7 +32,11 @@ func (in *Interpreter) findMember(pos token.Position, x Value, name string) (val
 			return x.asStruct().fields[index], true
 		}
 	}
-	if method, ok := in.methods[x.typ][name]; ok {
+	declared := x.typ
+	if declared.Instance != nil {
+		declared = declared.Instance.Generic.Type // the methods are in common
+	}
+	if method, ok := in.methods[declared][name]; ok {
 		return bind(method, x), true
 	}
 	switch x.kind() {
@@ -61,7 +65,7 @@ func (in *Interpreter) findMember(pos token.Position, x Value, name string) (val
 			message := func(token.Position, []Value) []Value {
 				return []Value{stringValue(x.asError().message)}
 			}
-			return functionValue(&Function{name: name, typ: x.typ.Methods[name], native: message}), true
+			return functionValue(&Function{name: name, typ: x.typ.Member(name).Type, native: message}), true
 		}
 	}
 	return nilValue, false

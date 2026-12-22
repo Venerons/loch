@@ -31,6 +31,9 @@ type symbol struct {
 
 	// alias is the declaration of a type alias, until typ is known.
 	alias *ast.TypeDecl
+	// generic is set for the types, aliases and functions with type parameters.
+	// In this case, typ is written in terms of them.
+	generic *types.Generic
 
 	module *module // for a moduleSymbol
 	path   string  // for a moduleSymbol, as written in the import

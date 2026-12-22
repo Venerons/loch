@@ -272,7 +272,8 @@ A program checked in *strict mode* (`loch check --strict`, `loch run --strict`) 
 
 - declare a function parameter without a type;
 - omit the result type of a function that returns values;
-- declare a variable with neither a type nor an initial value, or whose only initial value is `nil`.
+- declare a variable with neither a type nor an initial value, or whose only initial value is `nil`;
+- pass to a [generic function](#type-arguments) a function literal that does not declare its result, if a type argument is inferred from it.
 
 The type `any` may still be used explicitly. A program in which no expression has static type `any` cannot encounter `NilError` exceptions at run time, nor `TypeError` exceptions, apart from those of a few operations that depend on the value, such as a shift by a negative count.
 
@@ -325,7 +326,7 @@ TypeLit   = ArrayType | MapType | StructType | FunctionType | InterfaceType |
             EnumType | OptionalType .
 ```
 
-The predeclared types are `any`, `bool`, `int`, `float`, `byte`, `string`, `object`, `error` and the generic `iter`, `task` and `channel`. Other types are introduced with [type declarations](#type-declarations).
+The predeclared types are `any`, `bool`, `int`, `float`, `byte`, `string`, `object`, `error` and the generic `iter`, `task` and `channel`. The names `comparable`, `hashable`, `ordered` and `number` are also predeclared, but they are not types: they are [constraints](#constraints) of type parameters. Other types are introduced with [type declarations](#type-declarations).
 
 Values of type `bool`, `int`, `float`, `byte` and `string`, and of enum types, are *values*: assigning or passing them copies them. Values of array, map, struct, task, channel, function and iterator types are *references* to an underlying object: assigning or passing them does not copy the object, and every reference observes the changes made through the others. Loch has no pointers.
 
@@ -418,7 +419,7 @@ MapType = "map" "[" KeyType "]" ElementType .
 KeyType = Type .
 ```
 
-The key type must be comparable: `bool`, a numeric type, `string`, an enum type, a struct type (compared by identity), a [union](#union-types) of these types, or `any` (in which case keys are checked at run time). A floating-point NaN cannot be used as a key.
+The key type must be `bool`, a numeric type, `string`, an enum type, a struct type (compared by identity), a [union](#union-types) of these types, a [type parameter](#constraints) that can only stand for these types, or `any` (in which case keys are checked at run time). A floating-point NaN cannot be used as a key.
 
 ```
 var ages map[string]int = { "ada": 36, "alan": 41 }
@@ -551,7 +552,7 @@ An interface type specifies a set of methods. A value of any type whose [method 
 
 ```
 InterfaceType = "interface" "{" { InterfaceElem ";" } "}" .
-InterfaceElem = MethodName Signature | TypeName .
+InterfaceElem = MethodName Signature | TypeName [ TypeArgs ] .
 MethodName    = identifier .
 ```
 
@@ -757,13 +758,12 @@ The built-in function [`typeof`](#built-in-functions) returns the name of the ac
 
 ## Generics
 
-Functions and types may have *type parameters*, listed in square brackets after the name. Each type parameter has a *constraint*: an interface, or a [union](#union-types), or one of the predeclared constraints `comparable` (types supporting `==`), `ordered` (types supporting `<`: numbers and strings) and `number`, which is `int | float | byte`.
-
-If the constraint is a union, the type argument must be one of its members. All the values of type `T` then have the same type, so, unlike on values of union type, the operations that every member supports with operands of its own type are allowed: with `T number`, the sum of two values of type `T` is a `T`.
+Functions, types and aliases can have *type parameters*, listed in square brackets after the name. They stand for types that are chosen at each use, the *type arguments*.
 
 ```
 TypeParameters = "[" TypeParamDecl { "," TypeParamDecl } [ "," ] "]" .
-TypeParamDecl  = IdentifierList Type .
+TypeParamDecl  = IdentifierList Constraint .
+Constraint     = Type | "comparable" | "hashable" | "ordered" | "number" .
 ```
 
 ```
@@ -783,7 +783,101 @@ var m = max_of(3, 7)             // T is inferred as int
 var f = max_of[float](1, 2.5)
 ```
 
-Type arguments may be given explicitly in square brackets or, in function calls, inferred from the arguments.
+Only declarations at the top level of a module can have type parameters. A type declared inside a generic function cannot mention those of the function, except in an alias.
+
+A generic type or function with its type arguments is an *instance*. Instances are real types, also at run time: `typeof(s)` is `"Stack[string]"`, and a value of type `any` that holds a `Stack[string]` cannot be assigned to a variable of type `Stack[int]`. Two instances are the same type only if their type arguments are identical, and there is no conversion between different ones: a `Stack[int]` is not a `Stack[any]`, just as a `[]int` is not a `[]any`.
+
+### Constraints
+
+Each type parameter has a *constraint*, which specifies the types that it can stand for, and therefore what can be done with its values:
+
+Constraint | Type arguments | Operations on the values
+--- | --- | ---
+`any` | all | only those possible with every type, listed below
+`comparable` | the types that support `==`: all but functions | `==`, `!=`
+`hashable` | the types that can be the [key of a map](#map-types-and-objects) | `==`, `!=`; `T` can be the type of the keys of a map
+`ordered` | numeric types, `string` and enum types | those of `hashable`, `<`, `<=`, `>`, `>=`, `min` and `max`
+`number` | numeric types | those of `ordered`, `+`, `-`, `*`, `/`, `++` and `--`
+an interface | the types that implement it | its methods
+a union | exactly its members | those that all the members allow, as explained below
+
+`comparable`, `hashable`, `ordered` and `number` are not types, and can only be used as constraints. `ordered` and `number` also include the types declared from the predeclared ones, such as `type Meters float`. No other type can be a constraint.
+
+The body of a generic function is checked only once, where it is declared, and it can only use what the constraint guarantees. Mistakes are thus reported in the function, and not in the calls:
+
+```
+fn sum[T number](list []T) T {
+  var total T = 0
+  for x in list { total += x }
+  return total
+}
+
+fn add[T any](a T, b T) T {
+  return a + b                   // check-time error: not every type has a sum
+}
+```
+
+The values of type `T` can always be assigned to variables of type `T`, `?T` and `any`, passed to functions that accept them, interpolated in strings, and examined with [type assertions](#type-assertions) and [type switches](#type-switches). In addition:
+
+- All the values of type `T` have the same type. For this reason, unlike on values of [union type](#union-types), arithmetic is possible if the constraint is a union and every member supports the operator with operands of its own type, giving a result of that type: with `T int | string`, `a + b` is a `T`. This does not extend to a `T` and an `int`.
+- A literal can be used as a `T` if every type allowed by the constraint can represent it: with `T number`, `0` and `100` are valid, but `2.5` is not, because `T` could be `int`, and neither is `300`, because it could be `byte`.
+- A [conversion](#conversions) from or to `T` is possible if the constraint is `number` or a union, and it is possible for every type allowed: `T(x)`, `float(x)`.
+- A value of type `T` cannot be compared with `nil`, and `nil` is not a `T`: use the type `?T`. If the type argument is itself optional, `?T` is the same type as `T`.
+
+A constraint can mention the type parameters, including the one that it constrains:
+
+```
+type Comparable[T any] interface { compare(other T) int }
+
+fn largest[T Comparable[T]](a T, b T) T {
+  if a.compare(b) > 0 { return a }
+  return b
+}
+```
+
+The type `any` satisfies every constraint, as dynamic values can be used in any operation: `max_of[any]` compares its arguments at run time, and throws a `TypeError` if it is not possible.
+
+### Type arguments
+
+The type arguments are written in square brackets, all of them: `Pair[int, string]`. They are always required for types, and for a function that is used as a value, as in `var f = max_of[int]`.
+
+In a function call, instead, they can be omitted, and are then inferred from the arguments. Neither the constraints nor the way in which the result is used are considered.
+
+- If an argument has type `[]int` where the parameter is a `[]T`, `T` is `int`; the same applies to the other types that contain `T`.
+- If the parameter is a `T`, and several arguments correspond to it, `T` is the type of the argument to which all the others can be assigned. If there is none, this is a check-time error: `T` is never inferred as a union, nor as an interface that the arguments have in common.
+- A numeric literal takes the type found from the other arguments, if it can. In `max_of(Meters(1), 2)`, `T` is `Meters`.
+- `nil` and values of type `any` passed to a parameter such as `[]T` say nothing about `T`, which is `any` if the other arguments do not determine it.
+- A function literal is considered last, so that its parameters can take the types found from the other arguments. The type of its result, instead, must be declared: otherwise it is `any`, which is an error in [strict mode](#strict-mode).
+- If a type parameter cannot be found, as when it only appears in the result, this is a check-time error.
+
+```
+fn map_all[T, U any](list []T, f fn(T) U) []U {
+  var result []U = []
+  for x in list { result.push(f(x)) }
+  return result
+}
+
+fn pick[T any](a T, b T) T { return a }
+
+map_all(["a", "bc"], fn (s) int { return s.length })    // T is string, U is int
+["a", "bc"].map_all(fn (s) int { return s.length })     // the same
+pick(1, 2.5)                                            // T is float
+pick(circle, square)                                    // check-time error
+pick[Shape](circle, square)                             // ok
+```
+
+A call with [uniform function call syntax](#uniform-function-call-syntax) always infers the type arguments: to write them, use the ordinary syntax.
+
+### Recursive generic types
+
+A generic type can refer to itself, as in `type Tree[T ordered] struct { left, right ?Tree[T] }`. It is a check-time error if completing an instance requires a larger one, without end:
+
+```
+type Node[T any] struct { next ?Node[[]T] }    // check-time error: Node[int] needs
+                                               // Node[[]int], which needs Node[[][]int], ...
+```
+
+A generic function, instead, can call itself with larger types, because the instances are created when they are needed.
 
 ## Assignability
 
@@ -797,9 +891,10 @@ A value `x` of static type `V` can be assigned to a variable of type `T` (and, i
 6. `T` is `?U` and `x` is assignable to `U`, or `V` is `?W` and `W` is assignable to `U`;
 7. `T` is a [union](#union-types) and `x` is assignable to one of its members;
 8. `V` is a union and all its members are assignable to `T`;
-9. `V` is `any`: the assignment is allowed, and the value is [checked at run time](#boundaries-between-dynamic-and-typed-code).
+9. `V` is a [type parameter](#generics) whose constraint is an interface or a union, and a value of that type can be assigned to `T`;
+10. `V` is `any`: the assignment is allowed, and the value is [checked at run time](#boundaries-between-dynamic-and-typed-code).
 
-Two named types are identical only if they are the same declaration. Type literals are identical if they have the same structure.
+Two named types are identical only if they are the same declaration and, for [generic types](#generics), have identical type arguments. Type literals are identical if they have the same structure.
 
 ## Comparison
 
@@ -923,7 +1018,7 @@ data := load()
 
 ## Type declarations
 
-A *type declaration* `type A T` creates a new type, distinct from `T` but with the same structure. `T` cannot be a [union](#union-types). An *alias declaration* `alias A = T` gives another name to the type `T`: the two names denote the same type.
+A *type declaration* `type A T` creates a new type, distinct from `T` but with the same structure. `T` cannot be a [union](#union-types) or a type parameter. An *alias declaration* `alias A = T` gives another name to the type `T`: the two names denote the same type.
 
 ```
 TypeDecl  = "type" identifier [ TypeParameters ] Type .
@@ -932,6 +1027,7 @@ AliasDecl = "alias" identifier [ TypeParameters ] "=" Type .
 
 ```
 alias Bytes = []byte         // another name for []byte
+alias Table[V any] = map[string]V
 type Meters float            // a new type, distinct from float
 type Tree[T ordered] struct {
   left, right ?Tree[T]
@@ -968,7 +1064,7 @@ If the function declares results, its body must end with a `return` or `throw` s
 A *method* is a function associated with a named type, called its *receiver type*. The receiver is declared in an extra parameter list before the method name.
 
 ```
-MethodDecl = "fn" "(" identifier Type ")" identifier Signature Block .
+MethodDecl = "fn" "(" identifier TypeName [ TypeArgs ] ")" identifier Signature Block .
 ```
 
 ```
@@ -989,6 +1085,8 @@ r.area()                          // 24
 ```
 
 Methods can only be declared at the top level of a module. The receiver type must be a named type declared in the same module, and must not be an interface, optional or union type. Since structs, arrays and maps are references, a method can modify the receiver; for value types, such as `type Meters float`, the receiver is a copy. The *method set* of a type is the set of methods declared for it, plus those promoted from embedded fields.
+
+The receiver of a method of a [generic type](#generics) repeats the names of its type parameters, without their constraints: `fn (s Stack[T]) push(v T)`. A method belongs to all the instances of the type, and cannot be declared for one of them, such as `Stack[int]`. A method has no type parameters of its own: use a function, which can be called in the same way with [uniform function call syntax](#uniform-function-call-syntax).
 
 ### Metamethods
 
@@ -1205,7 +1303,7 @@ a[:2]                // [1, 2]
 
 ## Type assertions
 
-For a value `x` of type `any`, of an interface type or of a [union](#union-types) type, `x.(T)` asserts that `x` holds a value of type `T` (or, if `T` is an interface, of a type implementing it), and yields that value with static type `T`. If the assertion fails, a `TypeError` is thrown. An assertion that can never succeed, because `T` does not implement the interface type of `x` or no member of its union type can be a `T`, is a check-time error; the same applies to the cases of a [type switch](#type-switches).
+For a value `x` of type `any`, of an interface type, of a [union](#union-types) type or of the type of a [type parameter](#generics), `x.(T)` asserts that `x` holds a value of type `T` (or, if `T` is an interface, of a type implementing it), and yields that value with static type `T`. If the assertion fails, a `TypeError` is thrown. An assertion that can never succeed, because `T` does not implement the interface type of `x`, or no member of its union type can be a `T`, or the constraint of its type parameter excludes it, is a check-time error; the same applies to the cases of a [type switch](#type-switches).
 
 In the form `v, ok := x.(T)`, a failed assertion does not throw: `ok` is `false` and `v` is `nil`, and `v` has type `?T`. To use `v` as a `T`, compare it with `nil`: `ok` is only useful when `T` itself is optional or when the value is not needed.
 
@@ -1445,7 +1543,7 @@ switch {
 
 ### Type switches
 
-A type switch compares the actual type of a value of type `any`, of an interface type or of a [union](#union-types) type, also optional, with a list of types.
+A type switch compares the actual type of a value of type `any`, of an interface type, of a [union](#union-types) type or of the type of a [type parameter](#generics), also optional, with a list of types.
 
 ```
 TypeSwitchStmt  = "switch" [ SimpleStmt ";" ] [ identifier ":=" ] PrimaryExpr "." "(" "type" ")"
@@ -1455,7 +1553,7 @@ TypeCaseClause  = ( "case" Type { "," Type } | "default" ) ":" { Statement ";" }
 
 In a case that lists a single type, the declared variable has that type. The case `nil` matches a `nil` value. Otherwise, the variable has the type of the value being compared. If that is a union, though, the variable has the union of the types listed in the case or, in the `default` clause, of the members that no other case includes.
 
-A type switch on a union does not have to consider all the members. If it does, including `nil` for an optional union, the `default` clause is not needed to cover every path of a [function with results](#function-declarations). Adding a member to the union then makes the checker report the functions that ignore it.
+A type switch on a union does not have to consider all the members. If it does, including `nil` for an optional union, the `default` clause is not needed to cover every path of a [function with results](#function-declarations). Adding a member to the union then makes the checker report the functions that ignore it. The same applies to a type parameter whose constraint is a union. If its type argument is `any`, though, the value can be of another type: in that case, a switch that relies on this rule throws a `TypeError`.
 
 ```
 fn describe(x any) string {
@@ -1904,7 +2002,7 @@ check error: cannot use "four" (string) as int
 
 This section is not normative. It describes the reference implementation.
 
-The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. If the queue is empty and no task is waiting for something external, there is a deadlock.
+The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. There is only one syntax tree for each generic function, in which these types can mention the type parameters: each call carries its type arguments, and replaces the parameters with them. The instances are created once and remembered, so that identical types are the same object. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. If the queue is empty and no task is waiting for something external, there is a deadlock.
 
 # Appendix A: an example program
 

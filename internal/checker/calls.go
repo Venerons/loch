@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"slices"
+
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
@@ -59,6 +61,7 @@ func (c *Checker) call(n *ast.Call, s *scope) results {
 // useful for clone, whose result has the type of its argument.
 func (c *Checker) callFor(n *ast.Call, wanted *types.Type, s *scope) results {
 	mistakes := len(c.errors)
+	n.Instance = nil
 	if t, isType := c.typeName(n.Function, s); isType {
 		n.Static = t
 		if len(c.errors) > mistakes { // the type is wrong: one error is enough
@@ -94,6 +97,9 @@ func (c *Checker) callFor(n *ast.Call, wanted *types.Type, s *scope) results {
 func (c *Checker) callSymbol(n *ast.Call, name string, sym *symbol, receiver *argument, wanted *types.Type, s *scope) results {
 	if sym.builtin != "" {
 		return oneResult(c.callBuiltin(n, sym.builtin, receiver, wanted, s))
+	}
+	if sym.generic != nil {
+		return c.callGeneric(n, name, sym.generic, receiver, s)
 	}
 	if sym.kind == variableSymbol { // whose name is not the one of the function
 		return c.callType(n, "", c.useVariable(n.Function.Pos(), sym, name), receiver, s)
@@ -135,17 +141,15 @@ func (c *Checker) callType(n *ast.Call, name string, t *types.Type, receiver *ar
 		c.arguments(n, receiver, s)
 		return unknownResults
 	}
-	c.checkArguments(n, name, t, receiver, s)
+	if arguments, known := c.collectArguments(n, receiver, s); known && c.checkCount(n, name, t, arguments, s) {
+		c.checkArguments(n, t, arguments, s)
+	}
 	return results{types: t.Results}
 }
 
-// checkArguments compares the arguments of a call with the parameters of the
-// function.
-func (c *Checker) checkArguments(n *ast.Call, name string, t *types.Type, receiver *argument, s *scope) {
-	if name == "" {
-		name = "the function"
-	}
-	var arguments []argument
+// collectArguments returns the arguments of a call. If known is false, their
+// number is only known at run time, or there is a mistake.
+func (c *Checker) collectArguments(n *ast.Call, receiver *argument, s *scope) (arguments []argument, known bool) {
 	if receiver != nil {
 		arguments = append(arguments, *receiver)
 	}
@@ -153,11 +157,11 @@ func (c *Checker) checkArguments(n *ast.Call, name string, t *types.Type, receiv
 		// All the results of the call are passed to the function.
 		r := c.call(call, s)
 		if r.unknown {
-			return
+			return nil, false
 		}
 		if len(r.types) == 0 {
 			c.fail(call.Pos(), "the function does not return a value")
-			return
+			return nil, false
 		}
 		for _, result := range r.types {
 			arguments = append(arguments, argument{call, result})
@@ -167,7 +171,16 @@ func (c *Checker) checkArguments(n *ast.Call, name string, t *types.Type, receiv
 			arguments = append(arguments, argument{expr: expr})
 		}
 	}
+	return arguments, true
+}
 
+// checkCount verifies the number of arguments of a call to a function of type t.
+// If it is wrong, the arguments cannot be compared with the parameters, but
+// their expressions are checked anyway.
+func (c *Checker) checkCount(n *ast.Call, name string, t *types.Type, arguments []argument, s *scope) bool {
+	if name == "" {
+		name = "the function"
+	}
 	required, valid := len(t.Parameters), true
 	switch {
 	case n.Spread && (!t.Variadic || len(arguments) != required):
@@ -181,27 +194,34 @@ func (c *Checker) checkArguments(n *ast.Call, name string, t *types.Type, receiv
 		c.fail(n.Pos(), "%s expects %d arguments, not %d", name, required, len(arguments))
 		valid = false
 	}
-
-	for i, a := range arguments {
-		switch {
-		case !valid:
+	if !valid {
+		for _, a := range arguments {
 			if a.typ == nil {
 				c.expression(a.expr, s)
 			}
-		case n.Spread && i == len(arguments)-1:
+		}
+	}
+	return valid
+}
+
+// checkArguments compares the arguments of a call with the parameters of the
+// function. Their number has already been verified.
+func (c *Checker) checkArguments(n *ast.Call, t *types.Type, arguments []argument, s *scope) {
+	for i, a := range arguments {
+		if n.Spread && i == len(arguments)-1 {
 			c.spread(a.expr, t.Parameters[i], s)
-		default:
+		} else {
 			// The extra arguments of a variadic function belong to the last
 			// parameter.
-			c.argument(a, t.Parameters[min(i, required-1)], s)
+			c.argument(a, t.Parameters[min(i, len(t.Parameters)-1)], s)
 		}
 	}
 }
 
 func (c *Checker) argument(a argument, wanted *types.Type, s *scope) {
-	if a.typ == nil {
+	if a.typ == nil || !types.Assignable(a.typ, wanted) && dependsOnContext(a.expr) {
 		c.expect(a.expr, wanted, s)
-	} else if !types.Assignable(a.typ, wanted) && c.numericLiteral(a.expr, base(wanted)) == nil {
+	} else if !types.Assignable(a.typ, wanted) {
 		c.mismatch(a.expr.Pos(), describe(a.expr, a.typ), a.typ, wanted)
 	}
 }
@@ -345,6 +365,15 @@ func (c *Checker) callBuiltin(n *ast.Call, name string, receiver *argument, want
 		c.fail(n.Pos(), "%s expects at least 1 arguments, not 0", name)
 		return types.AnyType
 	}
+	// As with the operators, a literal can take the type of a type parameter.
+	first := len(list) - len(n.Arguments) // 1 if there is a receiver
+	if index := slices.IndexFunc(list, func(t *types.Type) bool { return t.Kind == types.Parameter }); index >= 0 {
+		for i, expr := range n.Arguments {
+			if first == 0 || first == 1 {
+				list[first+i] = c.adapt(expr, list[first+i], list[index])
+			}
+		}
+	}
 	result := list[0]
 	operator := token.Less
 	if name == "max" {
@@ -377,50 +406,16 @@ func (c *Checker) typeName(expr ast.Expr, s *scope) (t *types.Type, isType bool)
 		if sym := s.lookup(n.Name); sym != nil && sym.kind == typeSymbol {
 			return c.typeOf(n.Pos(), n.Name, sym, s), true
 		}
-	case *ast.Index: // a generic type with an argument, such as channel[int]
-		name, ok := n.Object.(*ast.Ident)
-		if !ok || !c.isGeneric(s.lookup(name.Name)) {
-			return nil, false
+	case *ast.Index: // a generic type with its arguments, such as channel[int]
+		if sym, name := c.named(n.Object, s); c.isGenericType(sym) {
+			return c.instantiateType(n.Object.Pos(), name, sym, c.typeArguments(n, name, s), s), true
 		}
-		argument, isType := c.typeArgument(n.Key, s)
-		if !isType {
-			c.fail(n.Key.Pos(), "expected a type between the brackets of %s", name.Name)
-			argument = types.AnyType
-		}
-		return c.instantiate(name.Pos(), s.lookup(name.Name), []*types.Type{argument}), true
 	case *ast.Selector:
-		module, ok := n.Object.(*ast.Ident)
-		if !ok {
-			return nil, false
-		}
-		if sym := s.lookup(module.Name); sym != nil && sym.kind == moduleSymbol {
-			if exported := sym.module.exports[n.Name]; exported != nil && exported.kind == typeSymbol {
-				return exported.typ, true
-			}
+		if sym, name := c.named(n, s); sym != nil && sym.kind == typeSymbol {
+			return c.typeOf(n.Pos(), name, sym, s), true
 		}
 	}
 	return nil, false
-}
-
-// typeArgument is like typeName, for the expression in brackets in
-// channel[int](), which can also be a union: the parser cannot distinguish it
-// from the operator in a[x | y].
-func (c *Checker) typeArgument(expr ast.Expr, s *scope) (t *types.Type, isType bool) {
-	n, ok := expr.(*ast.Binary)
-	if !ok || n.Operator != token.Pipe {
-		return c.typeName(expr, s)
-	}
-	left, isType := c.typeArgument(n.Left, s)
-	if !isType {
-		return nil, false
-	}
-	right, isType := c.typeArgument(n.Right, s)
-	if !isType {
-		return nil, false
-	}
-	c.unionMember(n.Left.Pos(), left)
-	c.unionMember(n.Right.Pos(), right)
-	return types.UnionOf(left, right), true
 }
 
 // moduleMember returns the symbol denoted by module.name. It is nil if what
@@ -479,6 +474,9 @@ func member(t *types.Type, name string) *types.Type {
 	if t.Kind == types.Any {
 		return t
 	}
+	if t.Kind == types.Parameter && t.Constraint.Kind == types.Union {
+		t = t.Constraint
+	}
 	if t.Kind == types.Union {
 		common := member(t.Members[0], name)
 		for _, m := range t.Members[1:] {
@@ -522,6 +520,8 @@ func (c *Checker) noMember(n *ast.Selector, t *types.Type) {
 	switch t.Kind {
 	case types.Nil:
 		c.fail(n.Pos(), "cannot access %s: the value is nil", n.Name)
+	case types.Parameter:
+		c.fail(n.Pos(), "%v has no member %s: its constraint is %v", t, n.Name, t.Constraint)
 	case types.Union:
 		first := t.Members[0]
 		for _, m := range t.Members {
