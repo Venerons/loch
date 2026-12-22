@@ -44,7 +44,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 2. **Errors and tools**: `throw`, `try`/`catch`, `defer`, run-time errors with stack traces, built-in functions, REPL.
 3. **Data types**: structs and methods, interfaces, enums, type assertions and switches, uniform function call syntax, imports and exports, conversions.
 4. **Checker**: static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
-5. **Concurrency**: goroutines with cooperative scheduling (global lock), channels, `select`, `std/sync`.
+5. **Concurrency**: tasks (`spawn`, `wait`) with cooperative scheduling (global lock), channels, `select`, `std/sync`, `std/time`.
 6. **Advanced features**: iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
@@ -59,11 +59,12 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 - **Strings**: immutable UTF-8 bytes; `s[i]` is a byte, `for c in s` yields one-character strings; interpolation with `"${expr}"`.
 - **Data**: arrays `[]T`, maps `map[K]V` (insertion-ordered), dynamic objects (`object` = `map[string]any`, with dot access), and declared structs. Structs, arrays and maps are reference types. There are no pointers, no fixed-size arrays and no constants.
 - **Errors**: exceptions with `throw` and `try`/`catch` (multiple typed `catch` clauses), thrown values must implement `error` (`message() string`); block-scoped `defer` replaces `finally`.
-- **Concurrency**: goroutines and channels, scheduled cooperatively: only one goroutine runs Loch code at a time, switching only at blocking operations.
+- **Concurrency**: `spawn f()` is an expression that yields a `task[T]`; `t.wait()` returns the result or rethrows the task's exception. An uncaught exception terminates the program if `spawn` was used as a statement; if the task was kept but never waited for, it is reported when the program ends. Channels (`channel[T](capacity)`, with methods `send`, `receive` and `close`) are for streams of values, and `select` waits on several of them. Tasks are scheduled cooperatively: only one runs Loch code at a time, switching only at blocking operations. A deadlock terminates the program and cannot be caught.
+- **Durations** are `float` numbers of seconds, with units in `std/time` (`5 * time.minute`); there is no duration type.
 - **Modules**: one file is one module; `import "std/..."` and `import "./file"`; top-level `export`; top-level statements run on first import.
 - **Syntax**: braces with automatic semicolon insertion, as in Go; one keyword per concept (`fn`, `bool`, `string`).
 
-Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, truthiness, `when`.
+Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, the built-in functions `make` and `close`, truthiness, `when`.
 
 ## Testing
 

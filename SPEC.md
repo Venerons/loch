@@ -6,11 +6,11 @@ Loch is an interpreted scripting language with a simple, Go-like syntax. It is m
 
 Loch is *gradually typed*. Every value knows its own type at run time, as in Python or Lua, and type annotations are optional. Where annotations are present, or where types can be inferred, a checker verifies the program before it runs; where they are absent, values are dynamic and checked as the program executes. A strict mode reports every place where a type is missing, for programs that want the guarantees of a statically typed language.
 
-Errors are reported with exceptions (`throw`, `try`/`catch`), and resources are released with `defer`. Concurrency is expressed with goroutines and channels, scheduled cooperatively: only one goroutine runs Loch code at a time, and goroutines switch when one of them waits, for instance for I/O.
+Errors are reported with exceptions (`throw`, `try`/`catch`), and resources are released with `defer`. Concurrency is expressed with tasks and channels, scheduled cooperatively: only one task runs Loch code at a time, and tasks switch when one of them waits, for instance for I/O.
 
 The reference runtime is written in Go. The design takes ideas from several languages:
 
-- from **Go**: the syntax, structs and methods, interfaces, goroutines, channels and `select`;
+- from **Go**: the syntax, structs and methods, interfaces, lightweight tasks (goroutines in Go), channels and `select`;
 - from **TypeScript** and **Python**: gradual typing, a strict mode, exceptions, and modules as files;
 - from **Lua** and **JavaScript**: dynamic objects with field access by name, and metamethods;
 - from **Nim**: uniform function call syntax, range expressions and iterator functions with `yield`;
@@ -109,12 +109,12 @@ Identifiers that begin with two underscores (`__`) are reserved for [metamethods
 The following keywords are reserved and may not be used as identifiers.
 
 ```
-break        defer        go           return       type
-case         else         if           select       var
-catch        enum         import       struct       yield
-chan         export       in           switch
-continue     fn           interface    throw
-default      for          map          try
+break        else         if           return       throw
+case         enum         import       select       try
+catch        export       in           spawn        type
+continue     fn           interface    struct       var
+default      for          map          switch       yield
+defer
 ```
 
 ## Operators and punctuation
@@ -124,7 +124,7 @@ The following character sequences represent operators (including assignment oper
 ```
 +    &     +=    &=     &&    ==    !=    (    )
 -    |     -=    |=     ||    <     <=    [    ]
-*    ^     *=    ^=     <-    >     >=    {    }
+*    ^     *=    ^=           >     >=    {    }
 /    <<    /=    <<=    ++    =     :=    ,    ;
 %    >>    %=    >>=    --    !     ...   .    :
 ?    ??    ..    ..<
@@ -315,12 +315,12 @@ Type     = TypeName [ TypeArgs ] | TypeLit | "(" Type ")" .
 TypeName = identifier | QualifiedIdent .
 TypeArgs = "[" Type { "," Type } [ "," ] "]" .
 TypeLit  = ArrayType | MapType | StructType | FunctionType | InterfaceType |
-           EnumType | ChannelType | OptionalType .
+           EnumType | OptionalType .
 ```
 
-The predeclared types are `any`, `bool`, `int`, `float`, `byte`, `string`, `object`, `error` and the generic `iter`. Other types are introduced with [type declarations](#type-declarations).
+The predeclared types are `any`, `bool`, `int`, `float`, `byte`, `string`, `object`, `error` and the generic `iter`, `task` and `channel`. Other types are introduced with [type declarations](#type-declarations).
 
-Values of type `bool`, `int`, `float`, `byte` and `string`, and of enum types, are *values*: assigning or passing them copies them. Values of array, map, struct, channel, function and iterator types are *references* to an underlying object: assigning or passing them does not copy the object, and every reference observes the changes made through the others. Loch has no pointers.
+Values of type `bool`, `int`, `float`, `byte` and `string`, and of enum types, are *values*: assigning or passing them copies them. Values of array, map, struct, task, channel, function and iterator types are *references* to an underlying object: assigning or passing them does not copy the object, and every reference observes the changes made through the others. Loch has no pointers.
 
 ## Boolean type
 
@@ -591,20 +591,24 @@ Color(2)             // Color.Blue
 tostring(c)          // "Green"
 ```
 
+## Task types
+
+A task is a function call that runs concurrently with the rest of the program. Tasks are created by [`spawn`](#spawn-expressions), and their types are written with the predeclared generic type `task`: `task[T]` is a task whose function returns a value of type `T`, `task[T, U]` one whose function returns two results, and so on. `task`, without type arguments, is a task whose function returns no result.
+
+The operations on tasks are described in [Concurrency](#tasks).
+
 ## Channel types
 
-A channel lets [goroutines](#concurrency) communicate by sending and receiving values of a given element type.
+A channel lets [tasks](#tasks) communicate by sending and receiving values of a given element type. Channel types are written with the predeclared generic type `channel`: `channel[T]` is a channel with elements of type `T`.
+
+A channel is created by calling its type like a function: `channel[T]()` creates an unbuffered channel, and `channel[T](capacity)` a channel with a buffer for `capacity` values, an `int`. The element type cannot be omitted; use `channel[any]` for a channel of values of any type.
 
 ```
-ChannelType = "chan" ElementType .
+var ch = channel[int]()          // unbuffered
+var jobs = channel[Job](100)     // buffered, capacity 100
 ```
 
-Channels are created with [`make`](#built-in-functions), with an optional buffer capacity. The operations on channels are described in [Concurrency](#concurrency).
-
-```
-var ch = make(chan int)          // unbuffered
-var jobs = make(chan Job, 100)   // buffered, capacity 100
-```
+The operations on channels are described in [Concurrency](#channels).
 
 ## Iterator types
 
@@ -722,7 +726,7 @@ The operators `==` and `!=` compare two values; `<`, `<=`, `>` and `>=` order th
 - Numbers are compared by value, after implicit conversion: `1 == 1.0` is true. Numbers are ordered.
 - Strings are compared and ordered byte by byte.
 - Enum values are compared and ordered by their integer values.
-- Arrays, maps, structs, channels and iterators are compared by *identity*: they are equal only if they are the same object. Their contents are not compared.
+- Arrays, maps, structs, tasks, channels and iterators are compared by *identity*: they are equal only if they are the same object. Their contents are not compared.
 - Optional values are equal if both are `nil`, or if neither is and their values are equal.
 - Values of type `any` are equal if their actual values are equal according to the rules above; values of unrelated types are not equal.
 - Functions are not comparable.
@@ -1063,7 +1067,7 @@ Selector      = "." identifier .
 Index         = "[" Expression "]" .
 Slice         = "[" [ Expression ] ":" [ Expression ] "]" .
 TypeAssertion = "." "(" Type ")" .
-Arguments     = "(" [ ( ExpressionList | Type [ "," ExpressionList ] ) [ "..." ] [ "," ] ] ")" .
+Arguments     = "(" [ ExpressionList [ "..." ] [ "," ] ] ")" .
 ```
 
 ## Selectors
@@ -1071,7 +1075,7 @@ Arguments     = "(" [ ( ExpressionList | Type [ "," ExpressionList ] ) [ "..." ]
 The selector `x.f` denotes, in order of precedence:
 
 1. the field or method `f` of `x`, if the type of `x` has one (including promoted ones);
-2. the built-in member `f` of a string, array or map, such as `length` or `push`;
+2. the built-in member `f` of a string, array, map, task or channel, such as `length`, `push` or `wait`;
 3. the entry with key `"f"`, if `x` is an [object](#objects);
 4. a call with [uniform function call syntax](#uniform-function-call-syntax), if `x.f` is called and a function `f` is in scope.
 
@@ -1143,14 +1147,14 @@ Calling a value of type `any` is checked at run time. A value whose type has a `
 
 ```
 Expression = UnaryExpr | Expression binary_op Expression .
-UnaryExpr  = PrimaryExpr | unary_op UnaryExpr .
+UnaryExpr  = PrimaryExpr | unary_op UnaryExpr | SpawnExpr .
 RangeExpr  = Expression ( ".." | "..<" ) Expression .
 
 binary_op  = "??" | "||" | "&&" | rel_op | add_op | mul_op .
 rel_op     = "==" | "!=" | "<" | "<=" | ">" | ">=" .
 add_op     = "+" | "-" | "|" | "^" .
 mul_op     = "*" | "/" | "%" | "<<" | ">>" | "&" .
-unary_op   = "+" | "-" | "!" | "^" | "<-" .
+unary_op   = "+" | "-" | "!" | "^" .
 ```
 
 Unary operators have the highest precedence. Binary operators have the following precedence levels, from highest to lowest; operators of the same level associate from left to right.
@@ -1211,9 +1215,15 @@ counts[word] = (counts[word] ?? 0) + 1
 
 `a..b` denotes the integers from `a` to `b` included; `a..<b` the integers from `a` to `b - 1`. Range expressions are not values: they may only appear in [`for … in`](#for-statements) statements and in the cases of [`switch`](#switch-statements) statements.
 
-### Receive operator
+## Spawn expressions
 
-For a channel `ch` of type `chan T`, `<-ch` receives a value from the channel and has type `?T`; it is `nil` if the channel has been closed and all its values have been received. See [Concurrency](#concurrency).
+`spawn f(args)` starts the call `f(args)` in a new [task](#tasks) and yields the task, without waiting for the call to complete.
+
+```
+SpawnExpr = "spawn" PrimaryExpr .
+```
+
+The operand must be a function or method call. The function and its arguments are evaluated immediately, in the current task; only the call itself is executed in the new one. The operand extends as far as possible: `spawn f().g()` runs the call to `g` in the new task. To call a method of the task itself, use parentheses, as in `(spawn f()).wait()`, or a variable.
 
 ## Conversions
 
@@ -1252,8 +1262,8 @@ The operands of an expression, the arguments of a call and the values of an assi
 ```
 Statement  = Declaration | SimpleStmt | Block | IfStmt | SwitchStmt | ForStmt |
              BreakStmt | ContinueStmt | ReturnStmt | ThrowStmt | TryStmt |
-             DeferStmt | GoStmt | SelectStmt | YieldStmt | LabeledStmt .
-SimpleStmt = ExpressionStmt | SendStmt | IncDecStmt | Assignment | ShortVarDecl .
+             DeferStmt | SelectStmt | YieldStmt | LabeledStmt .
+SimpleStmt = ExpressionStmt | IncDecStmt | Assignment | ShortVarDecl .
 ```
 
 ## Blocks and scope
@@ -1268,7 +1278,7 @@ A name declared in a block is visible from its declaration to the end of the blo
 
 ## Expression statements
 
-Function and method calls and receive operations can be used as statements. Their results, if any, are discarded.
+Function and method calls and [`spawn` expressions](#spawn-expressions) can be used as statements. Their results, if any, are discarded.
 
 ```
 ExpressionStmt = Expression .
@@ -1444,7 +1454,7 @@ YieldStmt = "yield" ExpressionList .
 ThrowStmt = "throw" Expression .
 ```
 
-When an exception is thrown, the execution of the current block is abandoned, its deferred calls are executed, and the exception propagates to the enclosing blocks and to the calling functions, until it reaches a `try` statement with a matching `catch` clause. If no `catch` clause matches, the goroutine ends and the program terminates with an error message and a stack trace.
+When an exception is thrown, the execution of the current block is abandoned, its deferred calls are executed, and the exception propagates to the enclosing blocks and to the calling functions, until it reaches a `try` statement with a matching `catch` clause. If no `catch` clause matches in the main program, the program terminates with an error message and a stack trace; in a [task](#errors-in-tasks), the task ends, and the exception is thrown again where its result is awaited.
 
 ```
 fn withdraw(account Account, amount int) {
@@ -1509,15 +1519,13 @@ fn copy_file(src string, dst string) {
 
 Because `defer` is bound to the block, a `defer` inside a loop body is executed at the end of each iteration.
 
-## Go, send and select statements
+## Select statements
 
-The `go` statement starts a function call in a new goroutine. The send statement `ch <- v` sends a value on a channel. The `select` statement waits on several channel operations at once. They are described in [Concurrency](#concurrency).
+The `select` statement waits on several channel operations at once. It is described in [Concurrency](#waiting-on-several-channels).
 
 ```
-GoStmt     = "go" Expression .
-SendStmt   = Expression "<-" Expression .
 SelectStmt = "select" "{" { CommClause } "}" .
-CommClause = ( "case" ( SendStmt | [ IdentifierList ":=" ] Expression ) | "default" ) ":" { Statement ";" } .
+CommClause = ( "case" [ identifier ":=" ] Expression | "default" ) ":" { Statement ";" } .
 ```
 
 # Errors and exceptions
@@ -1557,76 +1565,142 @@ Error | Thrown when
 `DivisionError` | An integer is divided by zero.
 `ConversionError` | A [conversion](#conversions) fails; a NaN is used as a map key.
 `ChannelError` | A value is sent on a closed channel, or a closed channel is closed again.
+`TimeoutError` | The time limit given to the `wait` method of a task expires.
 `AssertionError` | A call to `assert` fails.
 
 The standard library throws further error types, such as `errors.NotFound` when a file does not exist, documented with each module.
 
 # Concurrency
 
-## Goroutines
+## Tasks
 
-The `go` statement starts the execution of a function call in a new *goroutine*, a lightweight thread of execution managed by the runtime. The caller does not wait for the call to complete; results, if any, are discarded.
+A [`spawn` expression](#spawn-expressions) starts a function call in a new *task*, a lightweight thread of execution managed by the runtime, and yields a value that represents the task. The caller does not wait for the call to complete. The method `wait` waits for the task to end and returns the result of the function:
 
 ```
-go download(url)
-go fn () {
-    println("running in a goroutine")
+var user = spawn fetch_user(id)          // task[User]
+var posts = spawn fetch_posts(id)        // task[[]Post]
+show(user.wait(), posts.wait())          // the two requests run concurrently
+```
+
+Method | Description
+--- | ---
+`t.wait()` | Waits until the task ends, and returns the results of its function, if any.
+`t.wait(timeout float)` | Like `wait()`, but throws a `TimeoutError` if the task has not ended within the given [duration](#durations), in seconds. The task is not interrupted, and can be waited for again.
+
+`wait` can be called several times, also by different tasks: if the task has already ended, it returns the same results immediately. Any function can be started with `spawn`, and any function can call `wait`.
+
+When the result is not needed, `spawn` can be used as a statement:
+
+```
+spawn fn () {
+    println("running in a task")
 }()
 ```
 
-Goroutines are cheap: a program can run thousands of them.
+Tasks are cheap: a program can run thousands of them.
+
+### Errors in tasks
+
+If the function executed by a task throws an exception and does not catch it, the task ends. What happens next depends on how the task was started:
+
+- if `spawn` was used as a statement, nobody can wait for the task: the program terminates with an error message and a stack trace;
+- otherwise, the exception is kept in the task, and every call to `wait` throws it again, with its original stack trace. If `wait` has never thrown it when the program ends, it is reported on standard error, and the exit status is `1`.
+
+```
+var download = spawn fetch(url)
+try {
+    save(download.wait())
+} catch e {
+    println("download failed:", e.message())
+}
+```
 
 ## Cooperative scheduling
 
-Only one goroutine executes Loch code at any given time. A goroutine runs without interruption until it reaches a *scheduling point*, where it waits and another goroutine may run. The scheduling points are:
+Only one task executes Loch code at any given time. A task runs without interruption until it reaches a *scheduling point*, where it waits and another task may run. The scheduling points are:
 
+- waiting for a task with `wait`;
 - sending to or receiving from a channel, and `select`;
 - blocking operations of the standard library, such as reading from a file or a network connection, or `time.sleep`;
-- the end of the goroutine.
+- the end of the task.
 
-As a consequence, the code between two scheduling points is executed atomically, and goroutines cannot interfere with each other in the middle of it: there are no data races. A goroutine that computes for a long time without reaching a scheduling point delays all the others; it can let them run by calling `time.sleep(0)`.
+As a consequence, the code between two scheduling points is executed atomically, and tasks cannot interfere with each other in the middle of it: there are no data races. A task that computes for a long time without reaching a scheduling point delays all the others; it can let them run by calling `time.sleep(0)`.
 
-While a goroutine waits for I/O, the others keep running, so programs that perform many I/O operations, such as servers and downloaders, benefit fully from goroutines.
+While a task waits for I/O, the others keep running, so programs that perform many I/O operations, such as servers and downloaders, benefit fully from tasks.
+
+## Durations
+
+Durations are numbers of seconds, of type `float`. This applies to `t.wait(timeout)` and to the whole standard library. The module `std/time` provides:
+
+- `time.sleep(duration float)`, which suspends the current task for the given duration. If the duration is zero or negative, it only lets the other tasks run;
+- the units `time.millisecond` (`0.001`), `time.second` (`1.0`), `time.minute` (`60.0`) and `time.hour` (`3600.0`), variables of type `float` that make durations more readable.
+
+```
+import "std/time"
+
+time.sleep(2)                            // 2 seconds: the int is converted to float
+time.sleep(200 * time.millisecond)       // 0.2 seconds
+report.wait(5 * time.minute)             // report is a task; waits at most 300 seconds
+```
 
 ## Channels
 
-A channel, created with `make(chan T)` or `make(chan T, capacity)`, is a queue through which goroutines exchange values of type `T`.
+A task returns its results once, when it ends. To exchange a sequence of values while tasks are running, as between a producer and a consumer, use a channel. A [channel](#channel-types) is a queue through which tasks exchange values of type `T`.
 
-- `ch <- v` sends `v`. On an unbuffered channel, the sender waits until a receiver takes the value; on a buffered channel, it waits only if the buffer is full. Sending on a closed channel throws a `ChannelError`.
-- `<-ch` receives a value, waiting until one is available. Its type is `?T`: after the channel has been closed and all its values have been received, it yields `nil`.
-- `close(ch)` closes the channel, signaling that no more values will be sent.
-- `for v in ch` receives values until the channel is closed.
+Method | Description
+--- | ---
+`ch.send(v T)` | Sends `v`. On an unbuffered channel, the sender waits until a receiver takes the value; on a buffered channel, it waits only if the buffer is full. Sending on a closed channel throws a `ChannelError`.
+`ch.receive() ?T` | Receives a value, waiting until one is available. After the channel has been closed and all its values have been received, it returns `nil`.
+`ch.close()` | Closes the channel, signaling that no more values will be sent.
+
+`for v in ch` receives values until the channel is closed.
 
 ```
-var results = make(chan int)
-for i in 1..3 {
-    go fn (n int) { results <- n * n }(i)
+fn produce(numbers channel[int]) {
+    for i in 1..3 { numbers.send(i) }
+    numbers.close()
 }
-var total = 0
-for _ in 1..3 {
-    total += <-results ?? 0
-}
-println(total)       // 14
+
+var numbers = channel[int]()
+spawn produce(numbers)
+for n in numbers { println(n) }      // 1, 2, 3
 ```
 
-## Select statements
+## Waiting on several channels
 
 A `select` statement waits until one of several channel operations can proceed, and executes the corresponding case. If several can proceed, one is chosen at random. If none can proceed and there is a `default` case, it is executed immediately.
 
 ```
 select {
-case msg := <-messages:
+case msg := messages.receive():
     println("received", msg)
-case results <- value:
+case results.send(value):
     println("sent")
-case <-timeout:
-    println("timed out")
+case stop.receive():
+    println("stopped")
 default:
     println("nothing ready")
 }
 ```
 
-The module `std/sync` provides further synchronization tools, such as `WaitGroup` to wait for a group of goroutines to finish, and `Mutex` to protect data across scheduling points.
+The expression of each case must be a call to the method `send` or `receive` of a channel; only `receive` can be preceded by a variable, which has type `?T`. The channels and the values to send are evaluated once, in order, when the `select` statement begins; only the chosen operation is performed.
+
+To limit the time spent waiting for a task, `select` is not needed: use `t.wait(timeout)`.
+
+## Deadlock
+
+A *deadlock* occurs when the main program and all the tasks that have not ended are waiting for each other: each of them is blocked in `wait`, in a channel operation, in a `select` statement or in an operation of `std/sync`, and none is waiting for something external, such as I/O or the passing of time. Since none of them can ever proceed, the runtime terminates the program with an error message that shows where the main program and each task are blocked. A deadlock is not an exception: it cannot be caught, and deferred calls are not executed.
+
+```
+var ch = channel[int]()
+ch.send(1)           // deadlock: no other task can receive the value
+```
+
+A call to `t.wait(timeout)` ends when the time expires, so it never causes a deadlock. If only some tasks are blocked forever while others can proceed, the program continues, and no error is reported.
+
+## Synchronization
+
+The module `std/sync` provides further synchronization tools, such as `WaitGroup` to wait for a group of tasks to finish, and `Mutex` to protect data across scheduling points.
 
 # Built-in functions
 
@@ -1640,8 +1714,6 @@ Function | Description
 `typeof(x any) string` | Returns the name of the actual type of `x`, such as `"int"`, `"[]string"`, `"object"`, `"User"` or `"nil"`.
 `assert(cond bool, values ...any)` | Throws an `AssertionError` if `cond` is false, with a message made of the values.
 `clone(x T) T` | Returns a shallow copy of an array, map, object or struct: a new object containing the same elements, entries or fields. Other values are returned unchanged.
-`make(chan T, capacity ...int) chan T` | Creates a channel, with an optional buffer capacity.
-`close(ch chan T)` | Closes a channel.
 `next(it iter[T]) (?T, bool)` | Advances an iterator; returns the next value and `true`, or `nil` and `false` when the iteration is over. For `iter[K, V]`, it returns `(?K, ?V, bool)`.
 `min(a T, b ...T) T`, `max(a T, b ...T) T` | Return the smallest or largest of their arguments, which must be ordered.
 
@@ -1660,12 +1732,12 @@ Command | Description
 
 ## Program execution
 
-Before executing a program, `loch run` reads and checks the given module and all the modules it imports. If the checker finds errors, they are reported and nothing is executed. Then the given module is [executed](#module-execution), and the program ends when its top-level statements are complete. The program does not wait for other goroutines; to wait for them, use channels or `sync.WaitGroup`. `os.exit(code)` ends the program immediately.
+Before executing a program, `loch run` reads and checks the given module and all the modules it imports. If the checker finds errors, they are reported and nothing is executed. Then the given module is [executed](#module-execution), and the program ends when its top-level statements are complete. The program does not wait for other tasks; to wait for them, use their `wait` method. `os.exit(code)` ends the program immediately.
 
 The exit status of `loch run` is:
 
 - `0` if the program completes normally (or the status given to `os.exit`);
-- `1` if an exception is not caught, in any goroutine; the error message and stack trace are written to standard error;
+- `1` if an exception is not caught, including those of [tasks](#errors-in-tasks) that were never waited for, or if a [deadlock](#deadlock) occurs; the error message and stack trace are written to standard error;
 - `2` if the checker reports errors.
 
 ## Interactive session
@@ -1684,7 +1756,7 @@ check error: cannot use "four" (string) as int
 
 This section is not normative. It describes the reference implementation.
 
-The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are resolved by the checker, maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector. Goroutines are Go goroutines, and cooperative scheduling is implemented with a global lock that a goroutine holds while it executes Loch code and releases at each scheduling point.
+The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are resolved by the checker, maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, and cooperative scheduling is implemented with a global lock that a task holds while it executes Loch code and releases at each scheduling point.
 
 # Appendix A: an example program
 
@@ -1741,15 +1813,12 @@ var report = { total: users.length }
 report.generated_by = "loch"
 println(json.encode(report))
 
-// Goroutines and channels.
-var results = make(chan int)
-for i in 1..3 {
-    go fn (n int) { results <- n * n }(i)
-}
+// Tasks.
+fn square(n int) int { return n * n }
+
+var tasks = [spawn square(1), spawn square(2), spawn square(3)]
 var total = 0
-for _ in 1..3 {
-    total += <-results ?? 0
-}
+for t in tasks { total += t.wait() }
 println("sum of squares:", total)           // 14
 ```
 
@@ -1763,6 +1832,6 @@ Stage | Content
 2. Errors and tools | `throw`, `try`/`catch`, `defer`, run-time errors with stack traces, built-in functions, REPL.
 3. Data types | Structs and methods, interfaces, enums, type assertions and type switches, uniform function call syntax, imports and exports, conversions.
 4. Checker | Static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
-5. Concurrency | Goroutines with cooperative scheduling, channels, `select`, `std/sync`.
+5. Concurrency | Tasks with cooperative scheduling, `wait`, channels, `select`, `std/sync`, `std/time`.
 6. Advanced features | Iterator functions, metamethods, generics, `loch fmt`.
 7. Beyond | Optional experiments: a bytecode virtual machine, true parallelism.
