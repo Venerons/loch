@@ -59,3 +59,12 @@ var TimeUnits = map[string]float64{
 	"minute":      60,
 	"hour":        3600,
 }
+
+// The types defined in std/sync.
+var (
+	MutexType = &Type{Kind: Mutex, Name: "Mutex", Methods: map[string]*Type{
+		"lock":   FunctionOf(nil),
+		"unlock": FunctionOf(nil),
+	}}
+	LockError = newErrorType("LockError")
+)

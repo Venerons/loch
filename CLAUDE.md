@@ -29,7 +29,7 @@ internal/lexer/    source text -> tokens (including semicolon insertion and stri
 internal/ast/      syntax tree
 internal/parser/   tokens -> syntax tree
 internal/loader/   reads all the modules of a program before its execution
-internal/interp/   tree-walking interpreter, run-time values, tasks, std/errors and std/time
+internal/interp/   tree-walking interpreter, run-time values, tasks, channels, std/errors, std/sync and std/time
 internal/types/    static types and the relations between them (assignability, conversions, members)
 internal/checker/  static checker: verifies all the modules of a program before its execution
 internal/stdlib/   standard library modules (std/os, std/strings, std/json, ...)
@@ -52,7 +52,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1, 2, 3 and 4 completed; stage 5 in progress (done: tasks, scheduling, deadlocks and `std/time`; to do: channels, `select` and `std/sync`). Update this line as stages are completed.
+**Current status:** stages 1 to 5 completed; stage 6 is next. Update this line as stages are completed.
 
 ## Key design decisions
 
@@ -70,7 +70,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 - **Syntax**: braces with automatic semicolon insertion, as in Go; one keyword per concept (`fn`, `bool`, `string`): `type A T` creates a new type, `alias A = T` gives another name to a type. Keywords can be the names of fields and map entries.
 - **Formatting**: Loch code (examples, test scripts, `loch fmt` output) is indented with two spaces, and `case` clauses are indented inside `switch` and `select`. Other indentation is legal, but `loch fmt` has no options and never changes the content of string literals. This does not apply to the Go sources, which follow `gofmt`.
 
-Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, the built-in functions `make` and `close`, truthiness, `when`.
+Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, `WaitGroup` (an array of tasks is enough), the built-in functions `make` and `close`, truthiness, `when`.
 
 ## Testing
 

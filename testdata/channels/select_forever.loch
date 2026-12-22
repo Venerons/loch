@@ -1,0 +1,6 @@
+var ch = channel[int]()
+fn receive() { println(ch.receive()) }
+spawn receive()
+ch.send(1)
+select { }     // expect runtime error: deadlock: no task can proceed
+// expect: 1

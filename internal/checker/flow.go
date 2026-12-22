@@ -295,6 +295,10 @@ func forEachAssigned(statements []ast.Stmt, action func(*ast.Ident)) {
 			for _, clause := range n.Cases {
 				visit(clause.Body)
 			}
+		case *ast.Select:
+			for _, clause := range n.Cases {
+				visit(clause.Body)
+			}
 		case *ast.For:
 			visit(n.Init, n.Post, n.Body)
 		case *ast.ForIn:

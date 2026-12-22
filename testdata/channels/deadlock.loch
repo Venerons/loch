@@ -1,0 +1,3 @@
+var ch = channel[int]()
+defer println("not executed")
+ch.send(1)   // expect runtime error: deadlock: no task can proceed

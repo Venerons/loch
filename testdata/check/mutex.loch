@@ -1,0 +1,7 @@
+import "std/sync"
+var m = sync.Mutex(1)       // expect check error: a mutex is created without giving any value
+var n = sync.Mutex{}        // expect check error: a struct literal must begin with the name of a struct type
+var o sync.Mutex = nil      // expect check error: cannot use nil as Mutex
+m.lock(1)                   // expect check error: Mutex.lock expects 0 arguments, not 1
+m.try()                     // expect check error: Mutex has no member try
+var w sync.WaitGroup = 1    // expect check error: WaitGroup is not exported by std/sync

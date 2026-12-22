@@ -138,7 +138,7 @@ func equal(pos token.Position, x, y Value) bool {
 		return x.asInt() == y.asInt()
 	}
 	switch x.kind() {
-	case types.Array, types.Map, types.Struct, types.Error, types.Task:
+	case types.Array, types.Map, types.Struct, types.Error, types.Task, types.Channel, types.Mutex:
 		// These values are compared by identity: ref is a pointer. The type
 		// does not matter, since a struct can be seen as a value of several
 		// types.

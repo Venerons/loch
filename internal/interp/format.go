@@ -76,6 +76,10 @@ func (f *formatter) value(v Value) {
 		}
 	case types.Task:
 		f.WriteString("task")
+	case types.Channel:
+		f.WriteString("channel")
+	case types.Mutex:
+		f.WriteString("mutex")
 	case types.Struct:
 		f.WriteString(v.typ.Name)
 		f.nested(v, "{", "}", func() {

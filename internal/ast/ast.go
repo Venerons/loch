@@ -159,7 +159,7 @@ type (
 	}
 
 	// TypeExpr is a type literal used as an expression, to convert a value as
-	// in []int(x). Type names used in the same way are ordinary identifiers.
+	// in []int(x), or as a type argument, as in channel[[]int](). Type names used in the same way are ordinary identifiers.
 	TypeExpr struct {
 		At
 		Type Type
@@ -212,10 +212,11 @@ type (
 		Static *types.Type // the required type
 	}
 
-	// Call is function(arguments), or a conversion.
+	// Call is function(arguments), a conversion, or the creation of a channel or
+	// of a mutex.
 	Call struct {
 		At
-		Static    *types.Type // the T of a conversion T(x), nil for the other calls
+		Static    *types.Type // the type T of T(...), nil for the other calls
 		Function  Expr
 		Arguments []Expr
 		Spread    bool // the last argument is followed by "..."
@@ -383,6 +384,13 @@ type (
 		Cases []*TypeCase
 	}
 
+	// Select is "select { cases }".
+	Select struct {
+		At
+		Label string
+		Cases []*SelectCase
+	}
+
 	// For is a loop with an optional condition: "for { }", "for condition { }"
 	// or "for init; condition; post { }". All three parts may be nil.
 	For struct {
@@ -449,6 +457,18 @@ type Catch struct {
 	Static *types.Type // the type of the errors to catch
 }
 
+// SelectCase is a clause of a select statement: "case name := channel.receive()",
+// where the name may be empty, "case channel.send(value)", or default.
+type SelectCase struct {
+	At
+	Default  bool
+	Name     string
+	Channel  Expr
+	Value    Expr        // nil to receive
+	Variable *types.Type // of the variable
+	Body     *Block
+}
+
 // Case is a clause of a switch statement.
 type Case struct {
 	At
@@ -472,6 +492,7 @@ func (*VarDecl) stmt()      {}
 func (*MethodDecl) stmt()   {}
 func (*TypeDecl) stmt()     {}
 func (*TypeSwitch) stmt()   {}
+func (*Select) stmt()       {}
 func (*VarGroup) stmt()     {}
 func (*FunctionDecl) stmt() {}
 func (*ExprStmt) stmt()     {}

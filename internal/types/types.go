@@ -29,6 +29,8 @@ const (
 	Optional
 	Error // the types of the errors defined in std/errors
 	Task
+	Channel
+	Mutex // the type defined in std/sync
 )
 
 // Type is a type. Depending on its kind, only some of the fields are used.
@@ -37,7 +39,7 @@ type Type struct {
 	Name string // empty for type literals, such as []int
 
 	Key     *Type // of maps
-	Element *Type // of arrays and maps; for ?T, it is T
+	Element *Type // of arrays, maps and channels; for ?T, it is T
 
 	Fields      []Field
 	Enumerators []Enumerator
@@ -121,6 +123,10 @@ func TaskOf(results ...*Type) *Type {
 	return &Type{Kind: Task, Results: results}
 }
 
+func ChannelOf(element *Type) *Type {
+	return &Type{Kind: Channel, Element: element}
+}
+
 // String returns the type in the syntax of Loch.
 func (t *Type) String() string {
 	if t.Name != "" {
@@ -147,6 +153,8 @@ func (t *Type) String() string {
 			return "task"
 		}
 		return "task[" + join(t.Results) + "]"
+	case Channel:
+		return "channel[" + t.Element.String() + "]"
 	default:
 		return "interface"
 	}
@@ -225,7 +233,7 @@ func Identical(a, b *Type) bool {
 		return false
 	}
 	switch a.Kind {
-	case Array, Optional:
+	case Array, Optional, Channel:
 		return Identical(a.Element, b.Element)
 	case Map:
 		return Identical(a.Key, b.Key) && Identical(a.Element, b.Element)

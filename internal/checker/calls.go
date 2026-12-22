@@ -58,8 +58,17 @@ func (c *Checker) call(n *ast.Call, s *scope) results {
 // callFor checks a call. The type required by the context, if not nil, is only
 // useful for clone, whose result has the type of its argument.
 func (c *Checker) callFor(n *ast.Call, wanted *types.Type, s *scope) results {
+	mistakes := len(c.errors)
 	if t, isType := c.typeName(n.Function, s); isType {
 		n.Static = t
+		if len(c.errors) > mistakes { // the type is wrong: one error is enough
+			c.arguments(n, nil, s)
+			return oneResult(t)
+		}
+		if t.Kind == types.Channel || t.Kind == types.Mutex {
+			c.creation(n, t, s)
+			return oneResult(t)
+		}
 		return oneResult(c.conversion(n, t, s))
 	}
 
@@ -262,6 +271,21 @@ func (c *Checker) spawn(n *ast.Spawn, s *scope) *types.Type {
 	return n.Static
 }
 
+// creation checks a call T(...) that creates a channel or a mutex. Only channels
+// can have an argument, their capacity.
+func (c *Checker) creation(n *ast.Call, t *types.Type, s *scope) {
+	switch {
+	case t.Kind == types.Mutex && len(n.Arguments) > 0:
+		c.fail(n.Pos(), "a mutex is created without giving any value")
+		c.arguments(n, nil, s)
+	case n.Spread || len(n.Arguments) > 1:
+		c.fail(n.Pos(), "a channel is created with at most one value, its capacity")
+		c.arguments(n, nil, s)
+	case len(n.Arguments) == 1:
+		c.expect(n.Arguments[0], types.IntType, s)
+	}
+}
+
 // conversion checks a call T(x).
 func (c *Checker) conversion(n *ast.Call, t *types.Type, s *scope) *types.Type {
 	if n.Spread || len(n.Arguments) != 1 {
@@ -348,6 +372,17 @@ func (c *Checker) typeName(expr ast.Expr, s *scope) (t *types.Type, isType bool)
 		if sym := s.lookup(n.Name); sym != nil && sym.kind == typeSymbol {
 			return c.typeOf(n.Pos(), n.Name, sym, s), true
 		}
+	case *ast.Index: // a generic type with an argument, such as channel[int]
+		name, ok := n.Object.(*ast.Ident)
+		if !ok || !c.isGeneric(s.lookup(name.Name)) {
+			return nil, false
+		}
+		argument, isType := c.typeName(n.Key, s)
+		if !isType {
+			c.fail(n.Key.Pos(), "expected a type between the brackets of %s", name.Name)
+			argument = types.AnyType
+		}
+		return c.instantiate(name.Pos(), s.lookup(name.Name), []*types.Type{argument}), true
 	case *ast.Selector:
 		module, ok := n.Object.(*ast.Ident)
 		if !ok {

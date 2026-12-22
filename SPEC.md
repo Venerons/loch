@@ -610,7 +610,7 @@ The operations on tasks are described in [Concurrency](#tasks).
 
 A channel lets [tasks](#tasks) communicate by sending and receiving values of a given element type. Channel types are written with the predeclared generic type `channel`: `channel[T]` is a channel with elements of type `T`.
 
-A channel is created by calling its type like a function: `channel[T]()` creates an unbuffered channel, and `channel[T](capacity)` a channel with a buffer for `capacity` values, an `int`. The element type cannot be omitted; use `channel[any]` for a channel of values of any type.
+A channel is created by calling its type like a function: `channel[T]()` creates an unbuffered channel, and `channel[T](capacity)` a channel with a buffer for `capacity` values, an `int`. The element type cannot be omitted; use `channel[any]` for a channel of values of any type. A negative capacity throws a `ChannelError`. Like that of an array, the type of the elements is fixed: a `channel[int]` is not a `channel[any]`.
 
 ```
 var ch = channel[int]()          // unbuffered
@@ -946,7 +946,7 @@ fn divmod(a, b int) (int, int) {
 }
 ```
 
-If the function declares results, its body must end with a `return` or `throw` statement on every path. A loop without condition that contains no `break` for it never ends, so nothing is required after it; a `switch` covers every path only if it has a `default` clause, or if it is a [type switch](#type-switches) on a union type whose cases include all the members. A function declaration without a body declares a function implemented by the runtime; it may only appear in modules of the standard library.
+If the function declares results, its body must end with a `return` or `throw` statement on every path. A loop without condition that contains no `break` for it never ends, so nothing is required after it; a `switch` covers every path only if it has a `default` clause, or if it is a [type switch](#type-switches) on a union type whose cases include all the members. A `select` always executes one of its cases, so it covers every path even without `default`. A function declaration without a body declares a function implemented by the runtime; it may only appear in modules of the standard library.
 
 ## Methods
 
@@ -1647,7 +1647,7 @@ Error | Thrown when
 `IndexError` | An index or slice bound is out of range; `pop` or `remove` is called on an empty array.
 `DivisionError` | An integer is divided by zero.
 `ConversionError` | A [conversion](#conversions) fails; a NaN is used as a map key.
-`ChannelError` | A value is sent on a closed channel, or a closed channel is closed again.
+`ChannelError` | A value is sent on a closed channel, a closed channel is closed again, or a channel is created with a negative capacity.
 `StackOverflowError` | Function calls are nested too deeply, usually because a function calls itself forever.
 `TimeoutError` | The time limit given to the `wait` method of a task expires.
 `AssertionError` | A call to `assert` fails.
@@ -1704,13 +1704,13 @@ try {
 Only one task executes Loch code at any given time. A task runs without interruption until it reaches a *scheduling point*, where it waits and another task may run. The scheduling points are:
 
 - waiting for a task with `wait`, if it has not ended yet;
-- sending to or receiving from a channel, and `select`;
+- sending to or receiving from a channel, and `select`, if the operation cannot be performed immediately;
 - blocking operations of the standard library, such as reading from a file or a network connection, or `time.sleep`;
 - the end of the task.
 
-The tasks that can proceed take turns, in the order in which they became able to do so: a new task when it was created, a task that was waiting when its wait ended. The order of execution is therefore predictable, except for what depends on time and I/O.
+The tasks that can proceed take turns, in the order in which they became able to do so: a new task when it was created, a task that was waiting when its wait ended. The order of execution is therefore predictable, except for what depends on time, on I/O and on the random choices of `select`.
 
-As a consequence, the code between two scheduling points is executed atomically, and tasks cannot interfere with each other in the middle of it: there are no data races. A task that computes for a long time without reaching a scheduling point delays all the others; it can let them run by calling `time.sleep(0)`.
+As a consequence, the code between two scheduling points is executed atomically, and tasks cannot interfere with each other in the middle of it: there are no data races. A task that computes for a long time without reaching a scheduling point delays all the others; it can let them run by calling `time.sleep(0)`. The same applies to a loop that keeps trying a `select` with a `default` case, which never waits.
 
 While a task waits for I/O, the others keep running, so programs that perform many I/O operations, such as servers and downloaders, benefit fully from tasks.
 
@@ -1737,9 +1737,9 @@ Method | Description
 --- | ---
 `ch.send(v T)` | Sends `v`. On an unbuffered channel, the sender waits until a receiver takes the value; on a buffered channel, it waits only if the buffer is full. Sending on a closed channel throws a `ChannelError`.
 `ch.receive() ?T` | Receives a value, waiting until one is available. After the channel has been closed and all its values have been received, it returns `nil`.
-`ch.close()` | Closes the channel, signaling that no more values will be sent.
+`ch.close()` | Closes the channel, signaling that no more values will be sent. The tasks waiting to receive get `nil`; for those waiting to send, `send` throws a `ChannelError`. Closing a closed channel throws a `ChannelError`.
 
-`for v in ch` receives values until the channel is closed.
+`for v in ch` receives values until the channel is closed. Unlike `receive`, it distinguishes the end of the channel from a `nil` sent as a value, which is possible if `T` is `any` or an optional type.
 
 ```
 fn produce(numbers channel[int]) {
@@ -1769,7 +1769,7 @@ select {
 }
 ```
 
-The expression of each case must be a call to the method `send` or `receive` of a channel; only `receive` can be preceded by a variable, which has type `?T`. The channels and the values to send are evaluated once, in order, when the `select` statement begins; only the chosen operation is performed.
+The expression of each case must be a call to the method `send` or `receive` of a channel; only `receive` can be preceded by a variable, which has type `?T`. The channels and the values to send are evaluated once, in order, when the `select` statement begins; only the chosen operation is performed. A `select` without cases waits forever.
 
 To limit the time spent waiting for a task, `select` is not needed: use `t.wait(timeout)`.
 
@@ -1786,7 +1786,31 @@ A call to `t.wait(timeout)` ends when the time expires, so it never causes a dea
 
 ## Synchronization
 
-The module `std/sync` provides further synchronization tools, such as `WaitGroup` to wait for a group of tasks to finish, and `Mutex` to protect data across scheduling points.
+Since tasks only switch at [scheduling points](#cooperative-scheduling), most programs need no locks. When an operation on shared data contains a scheduling point, though, other tasks could see or modify the data in the middle of it. The type `Mutex` of the module `std/sync` prevents it: only one task at a time can hold a mutex.
+
+A mutex is created by calling its type like a function: `sync.Mutex()`.
+
+Method | Description
+--- | ---
+`m.lock()` | Locks the mutex. If another task holds it, waits until it is released; the tasks that are waiting obtain it in order of arrival. Waiting is a scheduling point.
+`m.unlock()` | Releases the mutex, which must be held by the current task.
+
+Locking a mutex that the current task already holds, or releasing one that it does not hold, throws a `sync.LockError`. With `defer`, the mutex is released however the block is exited:
+
+```
+import "std/sync"
+
+var mutex = sync.Mutex()
+
+fn increment() {
+  mutex.lock()
+  defer mutex.unlock()
+  var value = load()             // other tasks may run here...
+  save(value + 1)                // ...but none can call load before this ends
+}
+```
+
+A mutex is not released automatically when the task that holds it ends. To wait for a group of tasks, no special tool is needed: put them in an array, and call `wait` on each of them.
 
 # Built-in functions
 

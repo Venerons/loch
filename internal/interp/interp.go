@@ -63,6 +63,7 @@ func New(output io.Writer) *Interpreter {
 	in.universe = in.newUniverse()
 	in.standardModules = map[string]*Module{
 		"std/errors": in.newErrorsModule(),
+		"std/sync":   {}, // it only contains types, which the checker takes care of
 		"std/time":   in.newTimeModule(),
 	}
 	return in
@@ -182,6 +183,8 @@ func (in *Interpreter) execute(statement ast.Stmt, s *scope) outcome {
 		return in.executeSwitch(n, s)
 	case *ast.TypeSwitch:
 		return in.executeTypeSwitch(n, s)
+	case *ast.Select:
+		return in.executeSelect(n, s)
 	case *ast.For:
 		return in.executeFor(n, s)
 	case *ast.ForIn:
@@ -582,6 +585,16 @@ func (in *Interpreter) executeForIn(n *ast.ForIn, s *scope) outcome {
 		m := value.asMap()
 		for entry := m.first(); entry != nil; entry = m.after(entry) {
 			if !iterate(entry.key, entry.key, entry.value) {
+				break
+			}
+		}
+	case types.Channel:
+		if len(n.Names) == 2 {
+			throw(n.Value.Pos(), types.TypeError, "a channel gives only one value for each iteration")
+		}
+		for {
+			received, ok := in.receive(n.Value.Pos(), value.asChannel())
+			if !ok || !iterate(received, nilValue, nilValue) {
 				break
 			}
 		}

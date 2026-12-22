@@ -123,6 +123,10 @@ func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *ty
 	case *ast.Selector:
 		return c.selector(n, s)
 	case *ast.Index:
+		if t, isType := c.typeName(n, s); isType {
+			c.fail(n.Pos(), "%v is a type, not a value", t)
+			return types.AnyType
+		}
 		return c.index(n, s)
 	case *ast.Slice:
 		object := c.present(n.Object, c.expression(n.Object, s), s)
@@ -139,6 +143,9 @@ func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *ty
 		return types.AnyType
 	case *ast.Spawn:
 		return c.spawn(n, s)
+	case *ast.TypeExpr:
+		c.fail(n.Pos(), "%v is a type, not a value", c.resolve(n.Type, s))
+		return types.AnyType
 	default:
 		return c.singleResult(expr.(*ast.Call), wanted, s) // the only kind left
 	}

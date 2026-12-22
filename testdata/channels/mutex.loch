@@ -1,0 +1,75 @@
+import "std/errors"
+import "std/sync"
+import "std/time"
+
+// Without a mutex, tasks interfere with each other when an operation waits.
+var stored = 0
+fn increment() {
+  var value = stored
+  time.sleep(0)
+  stored = value + 1
+}
+fn run_all(f fn()) {
+  var tasks = []
+  for _ in 1..10 { tasks.push(spawn f()) }
+  for t in tasks { t.wait() }
+}
+run_all(increment)
+println(stored)                      // expect: 1
+
+var m = sync.Mutex()
+stored = 0
+run_all(fn () {
+  m.lock()
+  defer m.unlock()
+  increment()
+})
+println(stored, typeof(m), m)        // expect: 10 Mutex mutex
+
+// The mutex is given in order of arrival, also if the task that releases it
+// immediately tries to lock it again.
+fn twice(name string) {
+  for i in 1..2 {
+    m.lock()
+    println(name, i)
+    time.sleep(0)
+    m.unlock()
+  }
+}
+var a = spawn twice("a")
+var b = spawn twice("b")
+a.wait()
+b.wait()
+// expect: a 1
+// expect: b 1
+// expect: a 2
+// expect: b 2
+
+// Mistakes are reported immediately.
+try { m.unlock() } catch e sync.LockError { println(e) }   // expect: LockError: the mutex is not locked
+m.lock()
+try { m.lock() } catch e { println(e) }        // expect: LockError: the mutex is already locked by this task
+fn unlock_it() { m.unlock() }
+try { (spawn unlock_it()).wait() } catch e { println(e) }  // expect: LockError: the mutex is locked by another task
+m.unlock()
+
+// It is released also by an exception.
+fn fails() {
+  m.lock()
+  defer m.unlock()
+  throw errors.new("failed")
+}
+try { fails() } catch e { println(e) }         // expect: Error: failed
+m.lock()
+m.unlock()
+
+// It can be a field, and implement an interface.
+type Locker interface { lock(); unlock() }
+type Account struct { mutex sync.Mutex; balance int }
+var account = Account{mutex: sync.Mutex(), balance: 1}
+var locker Locker = account.mutex
+locker.lock()
+try { account.mutex.lock() } catch e { println(e) }        // expect: LockError: the mutex is already locked by this task
+var d any = account
+d.mutex.unlock()
+println(locker == account.mutex, account.mutex == m)       // expect: true false

@@ -1,0 +1,5 @@
+import "std/sync"
+var m = sync.Mutex()
+fn keep() { m.lock() }
+(spawn keep()).wait()
+m.lock()   // expect runtime error: deadlock: no task can proceed

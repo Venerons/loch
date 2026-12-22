@@ -13,6 +13,8 @@ func newUniverse() *scope {
 		"object": {kind: typeSymbol, typ: types.ObjectType},
 		// Without type arguments, it is a task that has no result.
 		"task": {kind: typeSymbol, typ: types.TaskOf()},
+		// It always needs a type argument: see typeOf.
+		"channel": {kind: typeSymbol},
 	}
 	for _, t := range []*types.Type{
 		types.AnyType, types.BoolType, types.IntType, types.FloatType, types.ByteType,
@@ -34,7 +36,11 @@ func newUniverse() *scope {
 // standardModules contains the modules of the standard library.
 var standardModules = map[string]*module{
 	"std/errors": newErrorsModule(),
-	"std/time":   newTimeModule(),
+	"std/sync": {exports: map[string]*symbol{
+		"Mutex":     {kind: typeSymbol, typ: types.MutexType},
+		"LockError": {kind: typeSymbol, typ: types.LockError},
+	}},
+	"std/time": newTimeModule(),
 }
 
 func newErrorsModule() *module {

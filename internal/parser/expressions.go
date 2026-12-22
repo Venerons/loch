@@ -196,13 +196,36 @@ func (p *parser) typeExpression() ast.Expr {
 	return expr
 }
 
+// typeArgument parses the type literal in brackets of channel[[]int](). Without
+// knowing what comes before the brackets, a type can only be distinguished from
+// the key of a[key] by its form: a type name is parsed as an expression. The
+// result is nil, and nothing is consumed, if there is something else.
+func (p *parser) typeArgument() ast.Expr {
+	switch p.current().Kind {
+	case token.Map, token.Question, token.Fn:
+	case token.LeftBracket:
+		if !p.atArrayType() {
+			return nil
+		}
+	default:
+		return nil
+	}
+	start := p.index
+	expr := &ast.TypeExpr{At: p.here(), Type: p.typ()}
+	if !p.at(token.RightBracket) { // it was the beginning of []int(x) or fn () { ... }
+		p.index = start
+		return nil
+	}
+	return expr
+}
+
 func (p *parser) indexOrSlice(object ast.Expr) ast.Expr {
 	at := p.here()
 	p.expect(token.LeftBracket)
 	var low, high ast.Expr
 	isSlice := false
 	p.withHeader(false, func() {
-		if !p.at(token.Colon) {
+		if low = p.typeArgument(); low == nil && !p.at(token.Colon) {
 			low = p.expression()
 		}
 		if p.accept(token.Colon) {

@@ -54,6 +54,8 @@ func (c *Checker) statement(statement ast.Stmt, s *scope) {
 		c.switchStatement(n, s)
 	case *ast.TypeSwitch:
 		c.typeSwitch(n, s)
+	case *ast.Select:
+		c.selectStatement(n, s)
 	case *ast.For:
 		c.forStatement(n, s)
 	case *ast.ForIn:
@@ -417,6 +419,47 @@ func (c *Checker) typeCase(clause *ast.TypeCase, value *types.Type, s *scope) {
 	}
 }
 
+func (c *Checker) selectStatement(n *ast.Select, s *scope) {
+	// All the channels and the values are evaluated before choosing a clause.
+	for _, clause := range n.Cases {
+		if !clause.Default {
+			c.selectCase(clause, s)
+		}
+	}
+	// One of the clauses is always executed: a select without clauses, or whose
+	// clauses all end with return, is never left.
+	start, end := c.flow, unreachable
+	target := c.inTarget(n.Label, false, func() {
+		for _, clause := range n.Cases {
+			body := newScope(s)
+			if clause.Name != "" {
+				c.declareVariable(&ast.Ident{At: clause.At, Name: clause.Name}, clause.Variable, body)
+			}
+			c.flow = start
+			c.statement(clause.Body, body)
+			end = join(end, c.flow)
+		}
+	})
+	c.flow = join(end, target.breaks)
+}
+
+// selectCase checks the operation of a clause, and finds the type of the
+// variable that receives the value.
+func (c *Checker) selectCase(clause *ast.SelectCase, s *scope) {
+	channel := c.present(clause.Channel, c.expression(clause.Channel, s), s)
+	element := channel.Element
+	if channel.Kind != types.Channel {
+		if channel.Kind != types.Any {
+			c.fail(clause.Channel.Pos(), "a case of select requires a channel, not %v", channel)
+		}
+		element = types.AnyType
+	}
+	clause.Variable = types.OptionalOf(element)
+	if clause.Value != nil {
+		c.expect(clause.Value, element, s)
+	}
+}
+
 func (c *Checker) forStatement(n *ast.For, s *scope) {
 	s = newScope(s)
 	if n.Init != nil {
@@ -460,6 +503,11 @@ func (c *Checker) forIn(n *ast.ForIn, s *scope) {
 			single, first, second = types.StringType, types.IntType, types.StringType
 		case types.Map:
 			single, first, second = t.Key, t.Key, t.Element
+		case types.Channel:
+			single = t.Element
+			if len(n.Names) == 2 {
+				c.fail(n.Names[1].Pos(), "a channel gives only one value for each iteration")
+			}
 		default:
 			c.fail(n.Value.Pos(), "cannot iterate over %v", t)
 		}

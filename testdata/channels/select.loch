@@ -1,0 +1,116 @@
+import "std/errors"
+import "std/time"
+
+var a = channel[int](1)
+var b = channel[string](1)
+
+// If no operation can proceed, default is executed.
+fn poll() string {
+  select {
+    case n := a.receive(): return "a ${n}"
+    case s := b.receive(): return "b ${s}"
+    default: return "nothing"
+  }
+}
+println(poll())                       // expect: nothing
+b.send("x")
+println(poll(), poll())               // expect: b x nothing
+
+// Without default, it waits for the first one.
+fn after(seconds float, value int) { time.sleep(seconds); a.send(value) }
+spawn after(0.01, 5)
+select {
+  case n := a.receive():
+    if n != nil { println(n + 1) }    // expect: 6
+  case s := b.receive(): println("never", s)
+}
+
+// Only the chosen operation is performed. The others are withdrawn.
+var c = channel[int]()
+fn choose() string {
+  select {
+    case a.receive(): return "received"
+    case c.send(1): return "sent"
+  }
+}
+var t = spawn choose()
+time.sleep(0)
+println(c.receive(), t.wait())        // expect: 1 sent
+a.send(9)
+println(a.receive())                  // expect: 9
+var u = spawn choose()
+time.sleep(0)
+a.send(1)
+println(u.wait())                     // expect: received
+select {
+  case c.receive(): println("never")
+  default: println("withdrawn")       // expect: withdrawn
+}
+
+// Two selects can communicate with each other, in one direction or the other.
+fn exchange(v int) string {
+  select {
+    case c.send(v): return "sent"
+    case n := c.receive(): return "received ${n}"
+  }
+}
+var first = spawn exchange(1)
+var second = spawn exchange(2)
+var outcome = first.wait() + ", " + second.wait()
+println(outcome == "sent, received 1" || outcome == "received 2, sent")   // expect: true
+
+// The channels and the values are evaluated once, in order, before choosing.
+fn show(name string, ch channel[int]) channel[int] { println(name); return ch }
+fn value() int { println("value"); return 3 }
+a.send(0)
+select {
+  case show("first", c).send(value()): println("never")
+  case show("second", a).receive(): println("chosen")
+}
+// expect: first
+// expect: value
+// expect: second
+// expect: chosen
+
+// A closed channel is always ready.
+b.close()
+select { case s := b.receive(): println(s) }           // expect: nil
+try {
+  select { case b.send("y"): println("never") }
+} catch e errors.ChannelError { println(e) }           // expect: ChannelError: cannot send on a closed channel
+
+// break leaves the select, a label the loop around it.
+var count = 0
+loop:
+for {
+  select {
+    case a.receive(): break
+    default:
+      if count == 2 { break loop }
+      count++
+      a.send(count)
+  }
+}
+println(count)                        // expect: 2
+
+// If several operations can proceed, the choice is random.
+var left = channel[int](100)
+var right = channel[int](100)
+for i in 1..100 { left.send(i); right.send(i) }
+var lefts = 0
+for _ in 1..100 {
+  select {
+    case left.receive(): lefts++
+    case right.receive():
+  }
+}
+println(0 < lefts && lefts < 100)     // expect: true
+
+// Dynamic values.
+var d any = a
+select {
+  case d.send(4): println(d.receive())      // expect: 4
+}
+try { select { case d.send("z"): } } catch e { println(e) }   // expect: TypeError: cannot use string as int in the channel
+d = 1
+try { select { case d.receive(): } } catch e { println(e) }   // expect: TypeError: a case of select requires a channel, not int

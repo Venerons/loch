@@ -12,8 +12,7 @@ import (
 
 // laterFeatures lists the keywords that begin statements not supported yet.
 var laterFeatures = map[token.Kind]string{
-	token.Select: "select statements",
-	token.Yield:  "yield statements",
+	token.Yield: "yield statements",
 }
 
 func (p *parser) statement() ast.Stmt {
@@ -50,6 +49,8 @@ func (p *parser) anyStatement() ast.Stmt {
 		return p.ifStatement()
 	case token.Switch:
 		return p.switchStatement("")
+	case token.Select:
+		return p.selectStatement("")
 	case token.For:
 		return p.forStatement("")
 	case token.Break, token.Continue:
@@ -561,6 +562,62 @@ func (p *parser) typeSwitchRest(statement *ast.TypeSwitch) ast.Stmt {
 	return statement
 }
 
+func (p *parser) selectStatement(label string) ast.Stmt {
+	statement := &ast.Select{At: p.here(), Label: label}
+	p.expect(token.Select)
+	p.expect(token.LeftBrace)
+	p.withHeader(false, func() {
+		p.inside(enclosing{label: label}, func() {
+			hasDefault := false
+			for !p.at(token.RightBrace) {
+				clause := p.selectCase()
+				if clause.Default && hasDefault {
+					p.fail(clause.Pos(), "a select can have only one default clause")
+				}
+				hasDefault = hasDefault || clause.Default
+				statement.Cases = append(statement.Cases, clause)
+			}
+		})
+	})
+	p.expect(token.RightBrace)
+	return statement
+}
+
+func (p *parser) selectCase() *ast.SelectCase {
+	clause := &ast.SelectCase{At: p.here()}
+	if p.accept(token.Default) {
+		clause.Default = true
+		clause.Body = p.clauseBody()
+		return clause
+	}
+	p.expect(token.Case)
+	if p.at(token.Ident) && p.peek(1).Kind == token.Define {
+		clause.Name = p.advance().Text
+		p.advance()
+	}
+
+	start := p.here()
+	call, _ := p.expression().(*ast.Call)
+	if call != nil && !call.Spread {
+		operation, _ := call.Function.(*ast.Selector)
+		switch {
+		case operation == nil:
+		case operation.Name == "receive" && len(call.Arguments) == 0:
+			clause.Channel = operation.Object
+		case operation.Name == "send" && len(call.Arguments) == 1:
+			clause.Channel, clause.Value = operation.Object, call.Arguments[0]
+		}
+	}
+	if clause.Channel == nil {
+		p.fail(start.Position, "a case of select must be channel.send(value) or channel.receive()")
+	}
+	if clause.Value != nil && clause.Name != "" {
+		p.fail(start.Position, "send does not return a value")
+	}
+	clause.Body = p.clauseBody()
+	return clause
+}
+
 // clauseBody parses the colon and the statements of a clause.
 func (p *parser) clauseBody() *ast.Block {
 	p.expect(token.Colon)
@@ -668,6 +725,8 @@ func (p *parser) labeledStatement() ast.Stmt {
 		return p.forStatement(label.Text)
 	case token.Switch:
 		return p.switchStatement(label.Text)
+	case token.Select:
+		return p.selectStatement(label.Text)
 	}
 	p.fail(label.Pos, "only for, switch and select statements can have a label")
 	return nil
@@ -700,7 +759,7 @@ func (p *parser) jumpStatement() ast.Stmt {
 	case !found && isContinue:
 		p.fail(at.Position, "continue outside a loop")
 	case !found:
-		p.fail(at.Position, "break outside a loop or switch")
+		p.fail(at.Position, "break outside a loop, switch or select")
 	}
 
 	if isContinue {

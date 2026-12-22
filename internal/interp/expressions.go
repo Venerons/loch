@@ -202,8 +202,18 @@ func (in *Interpreter) newFunction(name string, literal *ast.FunctionLit, s *sco
 
 // call evaluates a function call and returns its results.
 func (in *Interpreter) call(n *ast.Call, s *scope) []Value {
-	if n.Static != nil {
-		return []Value{convert(n.Pos(), in.evaluate(n.Arguments[0], s), n.Static)}
+	if t := n.Static; t != nil {
+		switch t.Kind {
+		case types.Channel:
+			var capacity *Value
+			if len(n.Arguments) > 0 {
+				capacity = in.optional(n.Arguments[0], s)
+			}
+			return []Value{newChannel(n.Pos(), t, capacity)}
+		case types.Mutex:
+			return []Value{{typ: t, ref: &Mutex{}}}
+		}
+		return []Value{convert(n.Pos(), in.evaluate(n.Arguments[0], s), t)}
 	}
 	function, arguments := in.prepareCall(n, s)
 	return in.invoke(n.Pos(), function, arguments)

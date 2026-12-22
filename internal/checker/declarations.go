@@ -97,7 +97,7 @@ func (c *Checker) complete(t *types.Type) {
 	t.Name = name
 	// A new type does not have the methods of the type it is defined from,
 	// unless these are part of its definition.
-	if t.Kind == types.Interface || t.Kind == types.Error {
+	if t.Kind == types.Interface || t.Kind == types.Error || t.Kind == types.Mutex {
 		t.Methods = maps.Clone(source.Methods)
 	} else {
 		t.Methods = make(map[string]*types.Type)
@@ -198,15 +198,14 @@ func isMistake(t *types.Type, name *ast.NamedType) bool {
 }
 
 func (c *Checker) resolveNamed(n *ast.NamedType, s *scope) *types.Type {
-	isTask := n.Module == "" && s.lookup(n.Name) == c.universe.symbols["task"]
-	if isTask && len(n.Arguments) > 0 {
-		var results []*types.Type
+	if n.Module == "" && len(n.Arguments) > 0 && c.isGeneric(s.lookup(n.Name)) {
+		var arguments []*types.Type
 		for _, argument := range n.Arguments {
-			results = append(results, c.resolve(argument, s))
+			arguments = append(arguments, c.resolve(argument, s))
 		}
-		return types.TaskOf(results...)
+		return c.instantiate(n.Pos(), s.lookup(n.Name), arguments)
 	}
-	isFuture := n.Name == "iter" || n.Name == "channel"
+	isFuture := n.Name == "iter"
 	if len(n.Arguments) > 0 || n.Module == "" && isFuture && s.lookup(n.Name) == nil {
 		c.fail(n.Pos(), "not implemented yet: the type %s", n.Name)
 		return types.AnyType
@@ -234,9 +233,30 @@ func (c *Checker) resolveNamed(n *ast.NamedType, s *scope) *types.Type {
 	return c.typeOf(n.Pos(), n.Name, sym, s)
 }
 
+// isGeneric reports whether a symbol is one of the predeclared generic types.
+func (c *Checker) isGeneric(sym *symbol) bool {
+	return sym != nil && (sym == c.universe.symbols["task"] || sym == c.universe.symbols["channel"])
+}
+
+// instantiate returns the type denoted by a generic type with some arguments.
+func (c *Checker) instantiate(pos token.Position, generic *symbol, arguments []*types.Type) *types.Type {
+	if generic == c.universe.symbols["task"] {
+		return types.TaskOf(arguments...)
+	}
+	if len(arguments) != 1 {
+		c.fail(pos, "channel requires one type argument, not %d", len(arguments))
+		return types.AnyType
+	}
+	return types.ChannelOf(arguments[0])
+}
+
 // typeOf returns the type that a typeSymbol stands for. If it is an alias that
 // has not been used yet, its declaration must be examined first.
 func (c *Checker) typeOf(pos token.Position, name string, sym *symbol, s *scope) *types.Type {
+	if sym == c.universe.symbols["channel"] {
+		c.fail(pos, "the type of the elements is missing: use channel[T], or channel[any] for values of any type")
+		return types.AnyType
+	}
 	if decl := sym.alias; decl != nil {
 		// If the alias refers to itself, we will be here again before typ is
 		// known.
