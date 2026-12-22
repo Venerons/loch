@@ -2,6 +2,7 @@ package interp
 
 import (
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/venerons/loch/internal/token"
@@ -76,6 +77,11 @@ func convert(pos token.Position, v Value, t *Type) Value {
 	case from == KindEnum && t.kind == KindInt:
 		return numberValue(t, v.asInt())
 
+	case from == t.kind && (from == KindBool || from == KindFunction),
+		from == KindStruct && t.kind == KindStruct && sameFields(v.typ, t):
+		// Between a declared type and the type it is defined from.
+		return Value{typ: t, bits: v.bits, ref: v.ref}
+
 	case from == KindMap && t.kind == KindStruct:
 		return objectToStruct(pos, v.asMap(), t)
 
@@ -101,6 +107,13 @@ func convert(pos token.Position, v Value, t *Type) Value {
 		result.typ = t
 	}
 	return result
+}
+
+// sameFields reports whether two struct types have the same fields.
+func sameFields(a, b *Type) bool {
+	return slices.EqualFunc(a.fields, b.fields, func(x, y field) bool {
+		return x.name == y.name && x.embedded == y.embedded && identical(x.typ, y.typ)
+	})
 }
 
 func isNumeric(kind Kind) bool {

@@ -1,6 +1,8 @@
 package interp
 
 import (
+	"math"
+
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 )
@@ -43,8 +45,8 @@ var (
 	// Functions do not remember the types of their parameters and results.
 	functionType = &Type{kind: KindFunction, name: "fn"}
 
-	// For now there is no checker to give a more precise type to array and map
-	// literals, so all of them have the most general one.
+	// For now the types found by the checker are not used here: all the array
+	// and map literals have the most general one.
 	arrayType  = &Type{kind: KindArray, element: anyType}
 	objectType = &Type{kind: KindMap, key: stringType, element: anyType}
 
@@ -296,9 +298,9 @@ func hasType(v Value, t *Type) bool {
 // as in the field of a struct. It returns the value to store, which may have
 // been converted to a wider numeric type.
 //
-// Without the checker, some information is missing: whether the value comes
-// from a literal, and the types of the elements of array and map literals. For
-// now, in these cases the value is accepted.
+// For now, the interpreter does not know what the checker has found out:
+// whether the value comes from a literal, and the types of functions and of
+// array and map literals. In these cases the value is accepted.
 func assignable(v Value, t *Type) (result Value, ok bool) {
 	if hasType(v, t) {
 		return v, true
@@ -309,9 +311,14 @@ func assignable(v Value, t *Type) (result Value, ok bool) {
 	case KindFloat, KindInt, KindByte:
 		// An int that fits in a byte could come from a literal.
 		fitsInByte := v.kind() == KindInt && v.asInt() >= 0 && v.asInt() <= 255
-		if isPredeclared(v.typ) && (numericRank(v.kind()) <= numericRank(t.kind) || fitsInByte) {
+		// The same goes for a float without fractional part and an int.
+		isWhole := v.kind() == KindFloat && t.kind == KindInt &&
+			v.asFloat() == math.Trunc(v.asFloat()) && isInt64(v.asFloat())
+		if isPredeclared(v.typ) && (numericRank(v.kind()) <= numericRank(t.kind) || fitsInByte || isWhole) {
 			return convertNumber(v, t), true
 		}
+	case KindFunction:
+		return v, v.kind() == KindFunction
 	case KindArray:
 		return v, v.typ != nil && identical(v.typ, arrayType)
 	case KindMap:

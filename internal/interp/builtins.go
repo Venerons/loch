@@ -113,14 +113,20 @@ func clone(v Value) Value {
 }
 
 // best returns the value that comes before all the others in the order defined
-// by the operator: the smallest for <, the largest for >.
+// by the operator: the smallest for <, the largest for >. If the values are
+// numbers of different types, the result has the widest type.
 func best(pos token.Position, operator token.Kind, values []Value) Value {
 	result := values[0]
 	// Comparing the first value with itself verifies that it can be ordered.
 	ordered(pos, operator, result, result)
 	for _, value := range values[1:] {
-		if ordered(pos, operator, value, result) {
+		better := ordered(pos, operator, value, result)
+		t, _ := commonType(value, result)
+		if better {
 			result = value
+		}
+		if result.isNumber() {
+			result = convertNumber(result, t)
 		}
 	}
 	return result
