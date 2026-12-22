@@ -1244,12 +1244,18 @@ FunctionLit = "fn" Signature Block .
 ```
 
 ```
+fn count(list []int, accept fn(int) bool) int {
+  var total = 0
+  for x in list { if accept(x) { total++ } }
+  return total
+}
+
 var square = fn (x float) float { return x * x }
 var numbers = [3, 1, 2]
-numbers.sort(fn (a, b) { return a < b })
+count(numbers, fn (n) { return n > 1 })        // 2
 ```
 
-When a function literal is used where a function of known type is expected, as in the call to `sort` above, its parameters without a type take the types of the expected function, and its result type is inferred likewise. In the example, `a` and `b` have type `int`.
+When a function literal is used where a function of known type is expected, as in the call to `count` above, its parameters without a type take the types of the expected function, and its result type is inferred likewise. In the example, `n` has type `int`.
 
 Function literals are *closures*: they can use the variables of the enclosing functions, which remain alive as long as the closure does.
 
