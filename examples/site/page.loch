@@ -39,9 +39,9 @@ export fn read_page(source string, path string) Page {
     var length = lines[1:].position("---")
     if length == nil { throw PageError{path: path, line: 1, reason: "the properties are not terminated by ---"} }
     for i, line in lines[1:length + 1] {
-      var colon = line.index_of(":")
-      if colon == nil { throw PageError{path: path, line: i + 2, reason: "expected \"name: value\""} }
-      properties[line[:colon].trim()] = line[colon + 1:].trim()
+      var name, value = line.cut(":")
+      if value == nil { throw PageError{path: path, line: i + 2, reason: "expected \"name: value\""} }
+      properties[name.trim()] = value.trim()
     }
     start = length + 2
   }
@@ -68,13 +68,12 @@ fn (p Page) render(template string) string {
   var parts = template.split("{{")
   var result = parts[:1]
   for part in parts[1:] {
-    var end = part.index_of("}}")
-    if end == nil { throw PageError{path: "template.html", reason: "a {{ is not closed"} }
-    var name = part[:end].trim()
-    var value = values[name]
-    if value == nil { throw PageError{path: "template.html", reason: "unknown name {{${name}}}"} }
+    var name, text = part.cut("}}")
+    if text == nil { throw PageError{path: "template.html", reason: "a {{ is not closed"} }
+    var value = values[name.trim()]
+    if value == nil { throw PageError{path: "template.html", reason: "unknown name {{${name.trim()}}}"} }
     result.push(value)
-    result.push(part[end + 2:])
+    result.push(text)
   }
   return result.join("")
 }

@@ -19,8 +19,14 @@ println("7".pad_start(3, "0"), "7".pad_end(3, "."), "1234".pad_start(3, "0"), "�
 println("x".pad_start(6, "àb"), "x".pad_end(4, "àb"), "x".pad_end(-9223372036854775808, "a"))                                      // expect: àbàbàx xàbà x
 
 // Dividing and joining.
-println("a,b,,c".split(","), "".split(","), "a".split(","), ",".split(","), "a--b".split("--"))     // expect: ["a", "b", "", "c"] [""] ["a"] ["", ""] ["a", "b"]
-println("one\ntwo\r\n\nfour".lines(), "one\n".lines(), "".lines(), "\n".lines(), "a\rb\r".lines())  // expect: ["one", "two", "", "four"] ["one"] [] [""] ["a\rb\r"]
+println("a,b,,c".split(","), "".split(","), "a".split(","), ",".split(","), "a--b".split("--"))    // expect: ["a", "b", "", "c"] [""] ["a"] ["", ""] ["a", "b"]
+println("one\ntwo\r\n\nfour".lines(), "one\n".lines(), "".lines(), "\n".lines(), "a\rb\r".lines()) // expect: ["one", "two", "", "four"] ["one"] [] [""] ["a\rb\r"]
+var name, value = "title: a: b".cut(": ")
+println(name, value) // expect: title a: b
+name, value = "title".cut(":")
+println(name, value) // expect: title nil
+name, value = ":".cut(":")
+println(name == "", value == "")                                                                    // expect: true true
 println("  the quick\tfox\n".words(), "  ".words(), typeof("".words()))                             // expect: ["the", "quick", "fox"] [] []string
 println("héllo".chars(), "".chars(), "a\xffb".chars().length)                                       // expect: ["h", "é", "l", "l", "o"] [] 3
 println(["a", "b"].join(", "), [1, 2.5].join("+"), [true].join("-"), join([1, "a", nil, [2]], " ")) // expect: a, b 1+2.5 true 1 a nil [2]
@@ -39,6 +45,7 @@ for c in "aé😀" { assert(from_code(code_of(c)) == c) }
 
 // Values that cannot be accepted.
 try { "abc".split("") } catch e errors.ArgumentError { println(e) }     // expect: ArgumentError: the separator is empty
+try { "abc".cut("") } catch e { println(e) }                            // expect: ArgumentError: the separator is empty
 try { "abc".replace("", "x") } catch e { println(e) }                   // expect: ArgumentError: the string to replace is empty
 try { "abc".repeat(-1) } catch e { println(e) }                         // expect: ArgumentError: cannot repeat a string -1 times
 try { "abc".repeat(9223372036854775807) } catch e { println(e) }        // expect: ArgumentError: the resulting string would be too long

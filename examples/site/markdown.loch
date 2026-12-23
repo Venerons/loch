@@ -141,10 +141,9 @@ fn element(text string) (string, int) {
 // closing mark, and the length of everything. Otherwise, it returns nil.
 fn delimited(text string, opening string, closing string) (?string, int) {
   if !text.starts_with(opening) { return nil, 0 }
-  var content = text[opening.length:]
-  var end = content.index_of(closing)
-  if end == nil || end == 0 { return nil, 0 }
-  return content[:end], opening.length + end + closing.length
+  var content, rest = text[opening.length:].cut(closing)
+  if rest == nil || content == "" { return nil, 0 }
+  return content, opening.length + content.length + closing.length
 }
 
 // Links between the pages must lead to their HTML versions.

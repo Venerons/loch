@@ -17,9 +17,11 @@ math.pi = 3              // expect check error: cannot assign
 // index_of returns nil if it finds nothing.
 var line = "a=b"
 var i = line.index_of("=")
-println(line[:i])         // expect check error: may be nil
-println(line.repeat("2")) // expect check error: cannot use "2" (string) as int
-println((12).upper())     // expect check error: cannot use 12
+println(line[:i]) // expect check error: may be nil
+var name, value = line.cut("=")
+println(name.length, value.length) // expect check error: may be nil
+println(line.repeat("2"))          // expect check error: cannot use "2" (string) as int
+println((12).upper())              // expect check error: cannot use 12
 
 // The type arguments must satisfy the constraints.
 var xs = [3, 1, 2]

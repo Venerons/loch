@@ -58,6 +58,15 @@ func (in *Interpreter) stringFunctions() map[string]nativeFunction {
 			requireText(pos, "the separator", separator)
 			return []Value{stringArray(strings.Split(arguments[0].asString(), separator))}
 		},
+		"cut": func(pos token.Position, arguments []Value) []Value {
+			separator := arguments[1].asString()
+			requireText(pos, "the separator", separator)
+			before, after, found := strings.Cut(arguments[0].asString(), separator)
+			if !found {
+				return []Value{stringValue(before), nilValue}
+			}
+			return []Value{stringValue(before), stringValue(after)}
+		},
 		"lines": func(_ token.Position, arguments []Value) []Value {
 			var lines []string
 			for line := range strings.Lines(arguments[0].asString()) {

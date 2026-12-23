@@ -2066,6 +2066,7 @@ Name | Description
 `repeat(s string, times int) string` | `s` repeated the given number of times, which cannot be negative.
 `pad_start(s string, width int, fill string) string`, `pad_end(s string, width int, fill string) string` | `s` with `fill` added at the beginning, or at the end, as many times as necessary to reach the given width. The last repetition may be incomplete. If `s` is already long enough, the result is `s`. `fill` cannot be empty.
 `split(s string, separator string) []string` | The parts of `s` between the occurrences of `separator`, which cannot be empty. They are always one more than the occurrences: `split("", ",")` is `[""]`.
+`cut(s string, separator string) (string, ?string)` | The parts of `s` before and after the first occurrence of `separator`, which cannot be empty. If there is none, they are `s` and `nil`.
 `lines(s string) []string` | The lines of `s`, without the characters that end them: `"\n"` or `"\r\n"`. If the last line ends with them, no empty line follows it.
 `words(s string) []string` | The parts of `s` separated by white space, none of which is empty.
 `chars(s string) []string` | The characters of `s`.
@@ -2079,9 +2080,10 @@ These functions throw an `ArgumentError` if an argument does not respect the con
 ```
 import . "std/strings"
 
-"  Ada Lovelace ".trim().lower().words() // ["ada", "lovelace"]
-"7".pad_start(3, "0")                    // "007"
-"a,b,c".split(",").join(" - ")           // "a - b - c"
+"  Ada Lovelace ".trim().lower().words()  // ["ada", "lovelace"]
+"7".pad_start(3, "0")                     // "007"
+"a,b,c".split(",").join(" - ")            // "a - b - c"
+var name, value = "title: Home".cut(": ") // "title" and "Home"
 
 var line = "name=ada"
 var i = line.index_of("=")

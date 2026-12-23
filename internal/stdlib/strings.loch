@@ -61,6 +61,11 @@ export fn pad_end(s string, width int, fill string) string
 // empty: to divide a string into characters, use chars.
 export fn split(s string, separator string) []string
 
+// Returns the parts of s before and after the first occurrence of separator,
+// which cannot be empty. If there is none, the first part is s and the second is
+// nil.
+export fn cut(s string, separator string) (string, ?string)
+
 // Returns the lines of s, without the characters that end them, which are "\n" or
 // "\r\n". The last line may end without them.
 export fn lines(s string) []string
