@@ -40,12 +40,32 @@ type File struct {
 // ExportedNames returns the names declared with export, in order. It may include
 // the blank identifier.
 func (f *File) ExportedNames() []string {
+	return f.declaredNames(true)
+}
+
+// OwnNames returns the names that the file gives to something at its top level:
+// those that it declares, and those of the modules that it imports. The names
+// imported with "import ." are not included, and must not hide them.
+func (f *File) OwnNames() []string {
+	names := f.declaredNames(false)
+	for _, spec := range f.Imports {
+		if spec.Name != "." {
+			names = append(names, spec.Name)
+		}
+	}
+	return names
+}
+
+func (f *File) declaredNames(onlyExported bool) []string {
 	var names []string
+	add := func(name string, exported bool) {
+		if exported || !onlyExported {
+			names = append(names, name)
+		}
+	}
 	addVariables := func(decl *VarDecl) {
 		for _, name := range decl.Names {
-			if decl.Exported {
-				names = append(names, name.Name)
-			}
+			add(name.Name, decl.Exported)
 		}
 	}
 	for _, statement := range f.Statements {
@@ -57,13 +77,9 @@ func (f *File) ExportedNames() []string {
 				addVariables(decl)
 			}
 		case *TypeDecl:
-			if n.Exported {
-				names = append(names, n.Name)
-			}
+			add(n.Name, n.Exported)
 		case *FunctionDecl:
-			if n.Exported {
-				names = append(names, n.Name)
-			}
+			add(n.Name, n.Exported)
 		}
 	}
 	return names

@@ -183,8 +183,9 @@ func (c *Checker) examine(source *loader.Module, m *module) {
 	c.module = m
 	c.flow = flow{}
 	c.targets = nil
+	own := source.File.OwnNames()
 	for _, spec := range source.File.Imports {
-		c.importModule(spec, source.Imports[spec.Path])
+		c.importModule(spec, source.Imports[spec.Path], own)
 	}
 	c.declareAll(source.File.Statements)
 	c.statements(source.File.Statements, m.scope)
@@ -198,8 +199,10 @@ func (c *Checker) examine(source *loader.Module, m *module) {
 }
 
 // importModule declares what is imported by the current module. The source is
-// nil for the modules of the standard library that are not written in Loch.
-func (c *Checker) importModule(spec *ast.Import, source *loader.Module) {
+// nil for the modules of the standard library that are not written in Loch. With
+// "import .", the names that the current module gives to something else are not
+// imported.
+func (c *Checker) importModule(spec *ast.Import, source *loader.Module, own []string) {
 	var imported *module
 	if source == nil {
 		imported = standardModules[spec.Path]
@@ -222,9 +225,17 @@ func (c *Checker) importModule(spec *ast.Import, source *loader.Module) {
 	}
 	// The order is not important, except to always report the same errors.
 	for _, name := range slices.Sorted(maps.Keys(imported.exports)) {
+		if slices.Contains(own, name) {
+			continue
+		}
+		scope := c.module.scope
+		if scope.symbols[name] != nil && !scope.redeclarable {
+			c.fail(spec.Pos(), "%s is also exported by another module imported with a period", name)
+			continue
+		}
 		sym := *imported.exports[name]
 		sym.imported = true
-		c.declare(spec.Pos(), name, &sym, c.module.scope)
+		c.declare(spec.Pos(), name, &sym, scope)
 	}
 }
 

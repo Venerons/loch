@@ -46,6 +46,9 @@ func TestInteract(t *testing.T) {
 		// The entries and the program read the same input.
 		{"input", "import \"std/io\"\nvar name = io.read_line()\nAda\nname\nfor line in io.input_lines() { println(line); break }\na\n1\nio.read_line()\n",
 			"> > > \"Ada\"\n> a\n> 1\n> nil\n> \n"},
+		// The last declaration counts, whether it is an import or not.
+		{"imported names", "import . \"std/arrays\"\nfn count(x int) int { return x }\ncount(5)\nimport . \"std/arrays\"\ncount([1], fn (x) bool { return true })\n",
+			"> > > 5\n> > 1\n> \n"},
 		{"rejected import", "import \"./wrong\"\nimport \"./wrong\"\n",
 			"> check error: undefined: x\n> check error: undefined: x\n> \n"},
 		{"types of the session", "type A struct { x int }\nfn (a A) double() int { return a.x * 2 }\nvar a = A{x: 2}\na.double()\na.y\n",

@@ -1,0 +1,28 @@
+// The names declared by a file have the precedence over those imported with a
+// period, everywhere in the file.
+import . "./lib/geometry"
+import . "std/arrays"
+import . "std/strings"
+import arrays "std/arrays"
+import repeat "std/math"
+// expect: executing log
+// expect: executing geometry
+
+println(count(3), (4).count()) // expect: 6 8
+
+fn count(x int) int { return x * 2 }
+fn sum_all(xs []int) int { return xs.reduce(0, fn (a, b) int { return a + b }) }
+
+// The hidden function is available through the name of the module.
+println(arrays.count([1, 2], fn (x) bool { return x > 1 })) // expect: 1
+
+// Types, variables and names of modules too.
+type Point struct { name string }
+println(Point{name: "a"}) // expect: Point{name: "a"}
+fn last_created() string { return created }
+var created = "mine"
+println(created, last_created(), repeat.floor(2.5)) // expect: mine mine 2
+
+// The functions of the other module still see their own names.
+println(typeof(origin()), origin())        // expect: Point Point{x: 0, y: 0}
+println("a,b".split(","), sum_all([1, 2])) // expect: ["a", "b"] 3

@@ -1,0 +1,10 @@
+import . "std/arrays"
+import . "std/strings"
+
+// The name is that of the variable, even before its declaration.
+println(count) // expect check error: undefined: count
+var count = 1
+println([1].count(fn (x) bool { return true })) // expect check error: []int has no member count
+fn trim(x int) int { return x }
+println(" a ".trim()) // expect check error: cannot use " a " (string) as int
+count = 2

@@ -941,7 +941,7 @@ The import path identifies the module:
 - paths beginning with `std/` denote modules of the standard library;
 - paths beginning with `./` or `../` denote a file relative to the directory of the importing file, with the `.loch` extension omitted. In the interactive session, they are relative to the current directory.
 
-The imported module is bound to a name, by default the last element of its path, through which its exported names are accessed. An explicit name may be given instead, and must be if the last element is not a valid identifier, as in `import utils "./my-utils"`. With a period `.` instead of a name, the exported names are imported directly into the file, without qualification; they must not conflict with the other names declared at the top level of the module.
+The imported module is bound to a name, by default the last element of its path, through which its exported names are accessed. An explicit name may be given instead, and must be if the last element is not a valid identifier, as in `import utils "./my-utils"`. With a period `.` instead of a name, the exported names are imported directly into the file, without qualification. The names that the file itself declares at its top level, and those that it gives to other modules, have the precedence: in the whole file, they hide the imported ones. This way, a module can export new names without breaking the programs that import it. Two modules imported with a period, instead, must not export the same name, unless the file hides it.
 
 ```
 import "std/math"   // math.sqrt(2.0)

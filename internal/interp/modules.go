@@ -1,6 +1,8 @@
 package interp
 
 import (
+	"slices"
+
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/token"
@@ -10,16 +12,18 @@ import (
 // executeModule executes a module in the given scope, starting from the modules
 // it imports.
 func (in *Interpreter) executeModule(module *loader.Module, s *scope) {
+	own := module.File.OwnNames()
 	for _, spec := range module.File.Imports {
-		in.importModule(spec, module.Imports[spec.Path], s)
+		in.importModule(spec, module.Imports[spec.Path], own, s)
 	}
 	in.declareAll(module.File.Statements, s)
 	in.executeStatements(module.File.Statements, module.File.HasDefer, s)
 }
 
 // importModule declares what is imported by a module in its scope. The source is
-// nil for the modules of the standard library that are not written in Loch.
-func (in *Interpreter) importModule(spec *ast.Import, source *loader.Module, s *scope) {
+// nil for the modules of the standard library that are not written in Loch. With
+// "import .", the names that the module gives to something else are not imported.
+func (in *Interpreter) importModule(spec *ast.Import, source *loader.Module, own []string, s *scope) {
 	module := in.standardModules[spec.Path]
 	if source != nil {
 		module = in.importFile(spec, source)
@@ -29,7 +33,9 @@ func (in *Interpreter) importModule(spec *ast.Import, source *loader.Module, s *
 		return
 	}
 	for name, v := range module.exports {
-		s.share(name, v)
+		if !slices.Contains(own, name) {
+			s.share(name, v)
+		}
 	}
 }
 
