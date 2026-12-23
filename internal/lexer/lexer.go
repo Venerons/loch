@@ -193,7 +193,7 @@ func (l *lexer) skipSpace() bool {
 		if endOfLine && len(l.interpolations) > 0 {
 			l.fail(start, "newline in string interpolation")
 		}
-		if endOfLine && l.endsStatement() {
+		if endOfLine && l.endsStatement() && !l.nextLineContinues() {
 			l.start = l.offset
 			l.emit(token.Semicolon, "\n", start)
 			return true
@@ -215,6 +215,28 @@ func (l *lexer) endsStatement() bool {
 		return true
 	}
 	return false
+}
+
+// nextLineContinues reports whether the next line that contains something, other
+// than comments, continues the current one because it begins with a selector,
+// such as .name, or a type assertion. In an import, instead, the period is
+// followed by a string:
+//
+//	import (
+//	  "std/os"
+//	  . "std/strings"
+//	)
+func (l *lexer) nextLineContinues() bool {
+	ahead := *l
+	ahead.tokens = nil // without tokens, skipSpace inserts no semicolons
+	ahead.comments = nil
+	ahead.skipSpace()
+	if ahead.peek() != '.' {
+		return false
+	}
+	ahead.advance()
+	ahead.skipSpace()
+	return isLetter(ahead.peek()) || ahead.peek() == '('
 }
 
 // generalComment skips a /* comment */, which may contain other comments.

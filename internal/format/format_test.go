@@ -434,6 +434,48 @@ switch x {
     // the end
 }
 `},
+	{"lines that begin with a period", `
+var a = xs
+.sorted() // b
+// c
+
+.map_all(fn (x) int {
+return x
+})
+.length
+if a
+.b { c() }
+f({
+a: b
+.c,
+})
+`, `
+var a = xs
+  .sorted() // b
+  // c
+
+  .map_all(fn (x) int {
+    return x
+  })
+  .length
+if a
+  .b { c() }
+f({
+  a: b
+    .c,
+})
+`},
+	{"imports that begin with a period", `
+import (
+"./a"
+. "./b"
+)
+`, `
+import (
+  "./a"
+  . "./b"
+)
+`},
 	{"comments that continue the one above", `
 a(1) // a long
      // comment
@@ -662,6 +704,8 @@ func TestRandomLayout(t *testing.T) {
 				return pick("", "", "", "  ", "\n\n", "// c\n", "    // c\n  // d\n", "/* c */", "/* c\nd */", ";", ";;\n")
 			case after.isAutomatic():
 				return pick("", "", "", " // c", " // c\n // c", " // c\n       // c", ";", " ; // c", "/* c */", " /* c */ ; /* d */", " /* c\n */ ")
+			case endsOperand(before.Kind) && after.Kind == token.Dot:
+				return pick(" ", " ", "\n", "\n\n  ", " // c\n", " // c\n  // d\n\n", " /* c\n */ ")
 			case endsOperand(before.Kind) || before.Kind == token.Break || before.Kind == token.Continue ||
 				before.Kind == token.Return || before.Kind == token.Increment || before.Kind == token.Decrement:
 				return pick(" ", " ", "  ", " /* c */ ") // a line break would end the statement

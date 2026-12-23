@@ -1,0 +1,10 @@
+import . "std/arrays"
+
+// Each mistake is reported on its own line.
+var xs = [3, 1, 2]
+xs
+  .sorted()
+  .missing() // expect check error: missing
+var text string = xs
+  .sorted()
+  .length // expect check error: cannot use int as string

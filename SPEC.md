@@ -83,9 +83,19 @@ The formal syntax uses semicolons `;` as terminators in a number of productions.
     - an integer, floating-point, or string literal
     - one of the keywords `break`, `continue`, or `return`
     - one of the operators and punctuation `++`, `--`, `)`, `]`, or `}`
+
+    unless the next line continues it: blank lines and comments aside, it begins with a period followed by a name or by `(`, that is, with a [selector](#selectors) or a [type assertion](#type-assertions).
 2. To allow complex statements to occupy a single line, a semicolon may be omitted before a closing `)` or `}`.
 
-As a consequence, an opening brace `{` must be on the same line as the statement it belongs to. Code examples in this document elide semicolons using these rules.
+As a consequence, an opening brace `{` must be on the same line as the statement it belongs to, and a long chain of calls can have one call on each line:
+
+```
+var recent = pages
+  .sorted_by(by_date)
+  .reversed()
+```
+
+Code examples in this document elide semicolons using these rules.
 
 ## Identifiers
 
@@ -2380,7 +2390,7 @@ fn area(w int, h int) int {
 
 ## Interactive session
 
-Started without arguments, `loch` reads declarations and statements from the terminal, and checks and executes each of them as soon as it is complete, in a single module that persists for the whole session. When an entry is an expression, its value is printed, with strings in quotes. Uncaught exceptions are reported, and the session continues. If an entry is not complete, for instance because a brace has not been closed, it continues in the next line. Unlike in a file, a name that has already been declared can be declared again: the new declaration replaces the previous one. Tasks that have not ended continue when a later entry reaches a scheduling point; an uncaught exception in a task, or a deadlock, ends the current entry and not the session.
+Started without arguments, `loch` reads declarations and statements from the terminal, and checks and executes each of them as soon as it is complete, in a single module that persists for the whole session. When an entry is an expression, its value is printed, with strings in quotes. Uncaught exceptions are reported, and the session continues. If an entry is not complete, for instance because a brace has not been closed, it continues in the next line. An entry that is already complete is executed immediately, so the next line cannot continue it with a period, as it could [in a file](#semicolons). Unlike in a file, a name that has already been declared can be declared again: the new declaration replaces the previous one. Tasks that have not ended continue when a later entry reaches a scheduling point; an uncaught exception in a task, or a deadlock, ends the current entry and not the session.
 
 ```
 > var xs = [1, 2, 3]

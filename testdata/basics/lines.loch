@@ -1,0 +1,51 @@
+import . "std/arrays"
+import . "std/strings"
+
+// A line that begins with a period and a name continues the previous one.
+var words = "the quick brown fox"
+  .split(" ")
+  .sorted()
+  .reversed()
+println(words) // expect: ["the", "quick", "fox", "brown"]
+
+// There can be comments and empty lines in the middle.
+var lengths = words // of the words
+  // The type of the parameter is inferred, as usual.
+  .map_all(fn (word) int {
+    return word
+      .length
+  })
+
+  /* From the
+     shortest. */
+  .sorted()
+println(lengths) // expect: [3, 3, 5, 5]
+
+if words
+  .has("fox") {
+  println("found") // expect: found
+}
+println(words[1:]
+  .length, words
+    .join(" ")) // expect: 3 the quick fox brown
+
+var v any = words
+println(v
+  .([]string)
+  .length) // expect: 4
+
+// A line that begins with a number does not.
+switch words.length {
+  case 4:
+    println("four") // expect: four
+    .5.println()    // expect: 0.5
+}
+
+// The position of an error is that of the line where it occurs.
+words
+  .sorted()
+  .map_all(fn (word) string {
+    return word
+  })
+  .join(", ")
+  .repeat(-1) // expect runtime error: ArgumentError: cannot repeat a string -1 times

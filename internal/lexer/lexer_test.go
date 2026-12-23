@@ -52,6 +52,15 @@ func TestTokenize(t *testing.T) {
 		{"no semicolon after operator", "a +\n b\n", `a + b \n`},
 		{"no semicolon on empty lines", "\n\nx\n\n\n", `x \n`},
 		{"explicit semicolon", "x; y", `x ; y \n`},
+		{"selector in the next line", "x\n  .y()\n.z\n", `x . y ( ) . z \n`},
+		{"selector after comments", "x // c\n\n// d\n/* e\n*/ .y", `x . y \n`},
+		{"type assertion in the next line", "x\n.(int)", `x . ( int ) \n`},
+		{"keyword in the next line", "x\n.type", `x . type \n`},
+		{"selector after a semicolon", "x;\n.y", `x ; . y \n`},
+		{"number in the next line", "x\n.5", `x \n .5 \n`},
+		{"range in the next line", "x\n..y", `x \n .. y \n`},
+		{"import in the next line", "\"a\"\n. \"b\"", `'a' \n . 'b' \n`},
+		{"space after the period", "x\n. /* c */\ny", `x . y \n`},
 		{"comment before newline", "x // c\ny", `x \n y \n`},
 		{"comment over lines", "x /* a\nb */ y", `x \n y \n`},
 		{"comment on one line", "x /* a */ y", `x y \n`},
@@ -137,4 +146,14 @@ func TestScan(t *testing.T) {
 	// The empty texts are those of the automatic semicolons and of the end.
 	check(tokens, []string{"x", "=", "\"a${", "`b`", "}\\n\"", "", "0x1F", "", ""})
 	check(comments, []string{"// c", "/* d\n/* e */ */"})
+
+	// The comments before a line that continues the previous one are read twice,
+	// but recorded once.
+	source = "x // a\n// b\n.y"
+	tokens, comments, err = Scan("test.loch", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(tokens, []string{"x", ".", "y", "", ""})
+	check(comments, []string{"// a", "// b"})
 }
