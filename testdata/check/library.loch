@@ -1,5 +1,6 @@
 import . "std/arrays"
 import "std/io"
+import "std/json"
 import "std/math"
 import "std/os"
 import . "std/strings"
@@ -42,3 +43,7 @@ for i, line in os.file_lines("") { } // expect check error: the iterator
 // Functions of std/io.
 println(io.read_line().length) // expect check error: may be nil
 var age int = io.read_line()   // expect check error: cannot use ?string as int
+
+// Functions of std/json.
+json.decode([1])                  // expect check error: cannot use []int as string
+var bytes []byte = json.encode(1) // expect check error: cannot use string as []byte

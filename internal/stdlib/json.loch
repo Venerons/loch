@@ -1,0 +1,23 @@
+// The module std/json: texts in the format JSON (RFC 8259).
+
+// Returns the value described by a text in the format JSON. Arrays become
+// []any, objects become object, and null becomes nil. A number becomes an int if
+// it is written without a fraction and an exponent and is not too large,
+// otherwise a float. To obtain values of other types, convert the result, as in
+// User(json.decode(text)).
+//
+// If the text is not valid, it throws a ParseError that contains the line and
+// the column of the mistake.
+export fn decode(text string) any
+
+// Returns the text that describes a value in the format JSON, on a single line.
+//
+// Structs become objects, and enumerators become their names, whatever their
+// metamethods are. The keys of maps can be strings, integers, which become
+// strings, or enumerators. The values that JSON cannot describe, such as
+// functions, NaN, and objects that contain themselves, throw an ArgumentError.
+export fn encode(value any) string
+
+// Like encode, but each element and each entry has its own line, indented with
+// two spaces for each level.
+export fn encode_pretty(value any) string

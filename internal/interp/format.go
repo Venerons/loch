@@ -101,14 +101,19 @@ func (f *formatter) value(v Value) {
 			}
 		})
 	case types.Enum:
-		for _, member := range v.typ.Enumerators {
-			if member.Value == v.asInt() {
-				f.WriteString(member.Name)
-			}
-		}
+		f.WriteString(enumeratorName(v))
 	case types.Error:
 		f.WriteString(v.typ.Name + ": " + v.asError().message)
 	}
+}
+
+func enumeratorName(v Value) string {
+	for _, enumerator := range v.typ.Enumerators {
+		if enumerator.Value == v.asInt() {
+			return enumerator.Name
+		}
+	}
+	return ""
 }
 
 func (f *formatter) nested(v Value, opening, closing string, content func()) {

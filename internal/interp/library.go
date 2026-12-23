@@ -11,6 +11,7 @@ func (in *Interpreter) library() map[string]map[string]nativeFunction {
 	return map[string]map[string]nativeFunction{
 		"std/arrays":  in.arrayFunctions(),
 		"std/io":      in.ioFunctions(),
+		"std/json":    in.jsonFunctions(),
 		"std/math":    in.mathFunctions(),
 		"std/os":      in.osFunctions(),
 		"std/strings": in.stringFunctions(),

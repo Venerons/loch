@@ -16,11 +16,12 @@ var (
 	ArgumentError      = newErrorType("ArgumentError")
 	NotFoundError      = newErrorType("NotFoundError")
 	IOError            = newErrorType("IOError")
+	ParseError         = newErrorType("ParseError")
 
 	ErrorTypes = []*Type{
 		GenericError, TypeError, NilError, IndexError, DivisionError, ConversionError,
 		ChannelError, IteratorError, StackOverflowError, TimeoutError, AssertionError, ArgumentError,
-		NotFoundError, IOError,
+		NotFoundError, IOError, ParseError,
 	}
 )
 

@@ -1,0 +1,115 @@
+import "std/json"
+import . "std/strings"
+import "std/errors"
+import "std/math"
+
+// Decoding.
+var data = json.decode(`{"name": "Ada", "tags": ["x", 1, 2.0, null, true, {}], "address": {"city": "London"}}`)
+println(data)                                                                                                 // expect: {name: "Ada", tags: ["x", 1, 2, nil, true, {}], address: {city: "London"}}
+println(data.name, data.tags[1:3], data.address.city, data.none)                                              // expect: Ada [1, 2] London nil
+println(typeof(data), typeof(data.tags), typeof(data.address))                                                // expect: object []any object
+println(json.decode(" 1 "), json.decode(`"a"`), json.decode("null"), json.decode(`{"b": 1, "a": 2, "b": 3}`)) // expect: 1 a nil {b: 3, a: 2}
+// Only the numbers written as integers are integers, if they are not too large.
+fn kinds(text string) string {
+  var list []string = []
+  for x in json.decode(text) { list.push("${typeof(x)} ${x}") }
+  return list.join(", ")
+}
+println(kinds("[0, -7, 9223372036854775807, 9223372036854775808]"))                                // expect: int 0, int -7, int 9223372036854775807, float 9.223372036854776e+18
+println(kinds("[1.0, -2.5e3, 1E+2, 3e-1]"))                                                        // expect: float 1, float -2500, float 100, float 0.3
+println(json.decode(`["\u00e8 \ud83d\ude00", "\"\\\/\n\t"]`), json.decode(`"\ud83d"`) == "\ufffd") // expect: ["è 😀", "\"\\/\n\t"] true
+
+// Encoding.
+type Level enum { low, high }
+type Address struct { city string; zip ?string }
+type User struct {
+  name string
+  level Level
+  address Address
+}
+fn (u User) __tostring() string { return u.name }
+var user = User{name: "Ada", level: Level.high, address: Address{city: "London", zip: nil}}
+println(json.encode(user))                                                          // expect: {"name":"Ada","level":"high","address":{"city":"London","zip":null}}
+println(json.encode([1, 2.0, 2.5, 1e30, true, nil, "a\"\\\n\t\x01è/"]))             // expect: [1,2.0,2.5,1e+30,true,null,"a\"\\\n\t\u0001è/"]
+println(json.encode([byte(1)]), json.encode({}), json.encode([]), json.encode(nil)) // expect: [1] {} [] null
+var totals map[Level]int = {[Level.low]: 1}
+var squares map[int]int = {[2]: 4, [3]: 9}
+println(json.encode(totals), json.encode(squares), json.encode({"a b": 1, c: [{}]})) // expect: {"low":1} {"2":4,"3":9} {"a b":1,"c":[{}]}
+println(json.encode_pretty({user: user, list: [1, [2, 3]], empty: [[], {}]}))
+// expect: {
+// expect:   "user": {
+// expect:     "name": "Ada",
+// expect:     "level": "high",
+// expect:     "address": {
+// expect:       "city": "London",
+// expect:       "zip": null
+// expect:     }
+// expect:   },
+// expect:   "list": [
+// expect:     1,
+// expect:     [
+// expect:       2,
+// expect:       3
+// expect:     ]
+// expect:   ],
+// expect:   "empty": [
+// expect:     [],
+// expect:     {}
+// expect:   ]
+// expect: }
+
+// What has been encoded can be read again.
+var copy = User(json.decode(json.encode(user)))
+println(object(copy), copy.level == Level.high)                                                          // expect: {name: "Ada", level: high, address: Address{city: "London", zip: nil}} true
+println(map[int]int(json.decode(json.encode(squares))), map[Level]int(json.decode(json.encode(totals)))) // expect: {2: 4, 3: 9} {low: 1}
+for x in [0, -5, 0.1, 3.0, 1e300, -1e-7, "è\x00😀\x7f", true, nil] {
+  var y = json.decode(json.encode(x))
+  assert(x == y && typeof(x) == typeof(y), x)
+  assert(json.decode(json.encode_pretty([x]))[0] == x, x)
+}
+
+// Texts that are not valid.
+fn mistake(text string) string {
+  try { json.decode(text) } catch e errors.ParseError { return e.message() }
+  return "valid"
+}
+println(mistake(""))                             // expect: line 1, column 1: expected a value, found the end of the text
+println(mistake("{\n  \"è\": 1,\n  \"b\" 2\n}")) // expect: line 3, column 7: expected :, found 2
+println(mistake("[1, 2,]"))                      // expect: line 1, column 7: expected a value, found ]
+println(mistake("{\"a\": 1,}"))                  // expect: line 1, column 9: expected a string, found }
+println(mistake("{a: 1}"))                       // expect: line 1, column 2: expected a string, found a
+println(mistake("[1 2]"))                        // expect: line 1, column 4: expected , or ], found 2
+println(mistake("[True]"))                       // expect: line 1, column 2: expected a value, found True
+println(mistake("['a']"))                        // expect: line 1, column 2: expected a value, found '
+println(mistake("[1] []"))                       // expect: line 1, column 5: expected the end of the text, found [
+println(mistake("01"))                           // expect: line 1, column 1: a number cannot begin with 0
+println(mistake("[.5]"))                         // expect: line 1, column 2: expected a value, found .
+println(mistake("[1.]"))                         // expect: line 1, column 4: expected a digit, found ]
+println(mistake("1e999"))                        // expect: line 1, column 1: the number is too large
+println(mistake("[\"abc]"))                      // expect: line 1, column 2: the string is not terminated
+println(mistake("\"a\tb\""))                     // expect: line 1, column 3: a string cannot contain the control character '\t': use an escape sequence
+println(mistake(`"\x"`))                         // expect: line 1, column 2: unknown escape sequence
+println(mistake(`"\u12"`))                       // expect: line 1, column 2: \u must be followed by four hexadecimal digits
+println(mistake("\"\xff\""))                     // expect: line 1, column 1: the string contains bytes that are not valid UTF-8
+println(mistake("[".repeat(20000)))              // expect: line 1, column 10001: too many nested arrays and objects
+
+// Values that cannot be encoded.
+fn refused(x any) string {
+  try { json.encode(x) } catch e errors.ArgumentError { return e.message() }
+  return "accepted"
+}
+println(refused([fn (x int) int { return x }])) // expect: cannot encode a value of type fn(int) int
+println(refused({x: math.nan}))                 // expect: cannot encode nan: JSON only has finite numbers
+println(refused(-math.inf))                     // expect: cannot encode -inf: JSON only has finite numbers
+println(refused(channel[int]()))                // expect: cannot encode a value of type channel[int]
+println(refused("\xff"))                        // expect: cannot encode a string that is not valid UTF-8
+var by_flag map[bool]int = {[true]: 1}
+println(refused(by_flag)) // expect: cannot encode a map with a key of type bool
+var circular = {list: []}
+circular.list.push(circular)
+println(refused(circular)) // expect: cannot encode a value that contains itself
+var shared = [1]
+println(json.encode([shared, shared])) // expect: [[1],[1]]
+var deep any = []
+for i in 0..<20000 { deep = [deep] }
+println(refused(deep)) // expect: cannot encode the value: too many nested arrays and objects

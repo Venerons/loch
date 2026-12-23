@@ -53,7 +53,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1 to 6 completed. The standard library is in progress: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays`, `std/os` and `std/io` are done; next come `std/json` and `std/fmt`. Update this line as stages are completed.
+**Current status:** stages 1 to 6 completed. The standard library is in progress: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays`, `std/os`, `std/io` and `std/json` are done; next comes `std/fmt`. Update this line as stages are completed.
 
 ## Key design decisions
 

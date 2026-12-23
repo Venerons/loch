@@ -2228,6 +2228,47 @@ for line in os.file_lines("server.log") {
 }
 ```
 
+## std/json
+
+Texts in the format [JSON](https://www.rfc-editor.org/rfc/rfc8259).
+
+Name | Description
+--- | ---
+`decode(text string) any` | The value described by a text.
+`encode(value any) string` | The text that describes a value, on a single line and without spaces.
+`encode_pretty(value any) string` | Like `encode`, but each element and each entry has its own line, indented with two spaces for each level.
+
+`decode` returns dynamic values: a JSON object becomes an `object`, with the entries in the same order, an array becomes a `[]any`, and `null` becomes `nil`. A number becomes an `int` if it is written without a fraction and an exponent, as `3`, and is in the range of `int`; otherwise, as `3.0` and `3e2`, it becomes a `float`. If an object contains the same key several times, the last value counts. To obtain values of other types, and check at the same time that the data is what the program expects, use a [conversion](#conversions).
+
+If the text is not valid, `decode` throws an `errors.ParseError`, whose message contains the line and the column of the mistake.
+
+`encode` accepts what JSON can describe. Besides the values returned by `decode`:
+
+- structs become objects, with one entry per field;
+- enumerators become strings that contain their names;
+- the keys of a map can be strings, integers or enumerators, and are written as strings;
+- a `float` always has a fraction or an exponent, as in `2.0`, so that `decode` returns a `float` again.
+
+[Metamethods](#metamethods) such as `__tostring` are ignored. Any other value throws an `errors.ArgumentError`: functions, tasks and the like, infinity and NaN, strings that are not valid UTF-8, and arrays, maps and structs that contain themselves.
+
+```
+import "std/json"
+
+type Level enum { low, high }
+type Task struct {
+  title string
+  level Level
+  note ?string
+}
+
+var task = Task(json.decode(`{"title": "Study", "level": "high"}`))
+task.level == Level.high // true
+task.note                // nil: the entry is missing
+json.encode(task)        // {"title":"Study","level":"high","note":null}
+```
+
+Both functions throw an exception if there are more than 10,000 arrays and objects inside each other.
+
 # The loch command
 
 Loch programs are run with the `loch` command.
