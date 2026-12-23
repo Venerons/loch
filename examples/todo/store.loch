@@ -25,7 +25,7 @@ export fn load(path string) Store {
     store.items = []Item(json.decode(os.read_file(path)))
   } catch e errors.NotFoundError {
     // This is the first time that the program is used.
-  } catch e errors.ParseError | errors.ConversionError | errors.TypeError {
+  } catch e errors.ParseError | errors.ConversionError {
     throw errors.wrap(e, "${path} is not a valid list")
   }
   return store

@@ -1478,7 +1478,7 @@ The operand must be a function or method call. The function and its arguments ar
 
 ## Conversions
 
-A conversion `T(x)` converts the value `x` to the type `T`.
+A conversion `T(x)` converts the value `x` to the type `T`. If the checker knows that it is not possible, it reports an error; if this is only discovered at run time, the conversion throws a `ConversionError`, whatever the reason.
 
 ```
 Conversion = Type "(" Expression [ "," ] ")" .
@@ -1496,7 +1496,7 @@ The following conversions are possible:
 - from a struct to `object`, which creates a new object with one entry per field;
 - from an array to another array type, which creates a new array converting each element: `[]int(x)`;
 - from a map to another map type, which creates a new map converting each key and each value: `map[string]int(x)`;
-- from a value of type `any` to any type `T`, with the same run-time check as an assignment.
+- from a value of type `any` to any type `T`, according to the type that the value has at run time.
 
 A map literal converted to a map type is created directly with that type, as in `Ages({ada: 36})` with `type Ages map[string]int`.
 
@@ -1827,7 +1827,7 @@ Error | Thrown when
 `NilError` | A field, method, index, call or arithmetic operation is applied to `nil`.
 `IndexError` | An index or slice bound is out of range; `pop` or `remove` is called on an empty array.
 `DivisionError` | An integer is divided by zero.
-`ConversionError` | A [conversion](#conversions) fails; a NaN is used as a map key.
+`ConversionError` | A [conversion](#conversions) fails, also because the value is `nil` or of an unsuitable type; a NaN is used as a map key.
 `ChannelError` | A value is sent on a closed channel, a closed channel is closed again, or a channel is created with a negative capacity.
 `IteratorError` | An iterator is advanced or closed while its body is being executed.
 `StackOverflowError` | Function calls are nested too deeply, usually because a function calls itself forever.

@@ -8,7 +8,8 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
-// convert implements the conversions T(x) (SPEC.md, "Conversions").
+// convert implements the conversions T(x) (SPEC.md, "Conversions"). If it is not
+// possible, whatever the reason, it throws a ConversionError.
 func convert(pos token.Position, v Value, t *types.Type) Value {
 	from := v.kind()
 	switch {
@@ -105,12 +106,10 @@ func convert(pos token.Position, v Value, t *types.Type) Value {
 	switch {
 	case hasType(v, t): // an array or map converted to an interface or any
 		return v
-	case v.isNil():
-		throw(pos, types.NilError, "cannot convert nil to %v", t)
-	case t.Kind == types.String:
-		throw(pos, types.TypeError, "cannot convert %s to %v: use tostring", v.typeName(), t)
+	case t.Kind == types.String && !v.isNil():
+		throw(pos, types.ConversionError, "cannot convert %s to %v: use tostring", v.typeName(), t)
 	}
-	throw(pos, types.TypeError, "cannot convert %s to %v", v.typeName(), t)
+	throw(pos, types.ConversionError, "cannot convert %s to %v", v.typeName(), t)
 	return nilValue
 }
 

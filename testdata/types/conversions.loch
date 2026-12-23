@@ -1,3 +1,5 @@
+import "std/errors"
+
 println(int(2.7), int(-2.7), byte(300), byte(-1), float(3) / 2) // expect: 2 -2 44 255 1.5
 println(int("42") + 1, int("-7"), float("2.5"), float("1e3"))   // expect: 43 -7 2.5 1000
 println(typeof(byte(1)), typeof(float(1)), typeof(string("a"))) // expect: byte float string
@@ -37,7 +39,7 @@ println(ok) // expect: true
 // A conversion can also be a check.
 var x any = 5
 println(any(x), bool(true))            // expect: 5 true
-try { bool(x) } catch e { println(e) } // expect: TypeError: cannot convert int to bool
+try { bool(x) } catch e { println(e) } // expect: ConversionError: cannot convert int to bool
 
 // The entries of the fields that can be nil may be missing.
 type Level enum { low, high }
@@ -61,3 +63,17 @@ println([]Level(["low", 1, "high"]))                                            
 println(map[Level]int(object({low: "1"})))                                             // expect: {low: 1}
 try { Level("LOW") } catch e { println(e) }                                            // expect: ConversionError: Level has no enumerator "LOW"
 try { Level("") } catch e { println(e) }                                               // expect: ConversionError: Level has no enumerator ""
+
+// Whatever the reason, a conversion that fails throws a ConversionError.
+fn failure(convert fn() any) string {
+  try { convert() } catch e errors.ConversionError { return e.message() }
+  return "converted"
+}
+var text any = "x"
+var nothing any = nil
+println(failure(fn () any { return []Contact(text) }))               // expect: cannot convert string to []Contact
+println(failure(fn () any { return Contact(text) }))                 // expect: cannot convert string to Contact
+println(failure(fn () any { return []Contact([{name: "a"}, nil]) })) // expect: cannot convert nil to Contact
+println(failure(fn () any { return []int([1, nil]) }))               // expect: cannot convert nil to int
+println(failure(fn () any { return map[string]int(nothing) }))       // expect: cannot convert nil to map[string]int
+println(failure(fn () any { return bool(text) }))                    // expect: cannot convert string to bool
