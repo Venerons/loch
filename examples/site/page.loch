@@ -1,0 +1,90 @@
+// The pages of a site: Markdown files that begin with some properties.
+//
+//   ---
+//   title: My first page
+//   date: 2027-01-31
+//   ---
+//   The text of the page.
+import "std/os"
+import . "std/arrays"
+import . "std/strings"
+import . "./markdown"
+
+export type Page struct {
+  path string // of the HTML file, relative to the directory of the site
+  title string
+  date ?string
+  content string // in HTML
+}
+
+// PageError is a mistake in a page or in the template.
+export type PageError struct {
+  path string
+  line ?int // nil if it is not known
+  reason string
+}
+
+fn (e PageError) message() string {
+  if e.line == nil { return "${e.path}: ${e.reason}" }
+  return "${e.path}:${e.line}: ${e.reason}"
+}
+
+// Reads a page. The path is relative to the directory of the sources.
+export fn read_page(source string, path string) Page {
+  var text = os.read_file(os.join_path(source, path))
+  var lines = text.lines()
+  var properties map[string]string = {}
+  var start = 0
+  if lines.length > 0 && lines[0] == "---" {
+    var length = lines[1:].position("---")
+    if length == nil { throw PageError{path: path, line: 1, reason: "the properties are not terminated by ---"} }
+    for i, line in lines[1:length + 1] {
+      var colon = line.index_of(":")
+      if colon == nil { throw PageError{path: path, line: i + 2, reason: "expected \"name: value\""} }
+      properties[line[:colon].trim()] = line[colon + 1:].trim()
+    }
+    start = length + 2
+  }
+  var html = to_html(lines[start:].join("\n"))
+  return Page{
+    path: path.remove_suffix(".md") + ".html",
+    title: properties["title"] ?? os.file_name(path).remove_suffix(".md"),
+    date: properties["date"],
+    content: html,
+  }
+}
+
+// Returns the complete HTML document of a page. In the template, {{title}},
+// {{date}} and {{content}} stand for the properties of the page, and {{root}} for
+// the relative path of the main directory of the site.
+fn (p Page) render(template string) string {
+  var depth = p.path.replace("\\", "/").split("/").length - 1
+  var values = {
+    title: escape(p.title),
+    date: escape(p.date ?? ""),
+    root: "../".repeat(depth),
+    content: p.content,
+  }
+  var parts = template.split("{{")
+  var result = parts[:1]
+  for part in parts[1:] {
+    var end = part.index_of("}}")
+    if end == nil { throw PageError{path: "template.html", reason: "a {{ is not closed"} }
+    var name = part[:end].trim()
+    var value = values[name]
+    if value == nil { throw PageError{path: "template.html", reason: "unknown name {{${name}}}"} }
+    result.push(value)
+    result.push(part[end + 2:])
+  }
+  return result.join("")
+}
+
+// Returns a page with the links to all the others, from the most recent.
+export fn index_of_pages(pages []Page) Page {
+  var links = pages.sorted_by(fn (page) string { return page.date ?? "" }).reversed().map_all(fn (page) string {
+    var date = ""
+    if page.date != nil { date = " (${page.date})" }
+    return "<li><a href=\"${escape(page.path)}\">${escape(page.title)}</a>${date}</li>"
+  })
+  return Page{path: "index.html", title: "Index", content: "<ul>\n${links.join("\n")}\n</ul>"}
+}

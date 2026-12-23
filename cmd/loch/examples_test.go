@@ -91,3 +91,106 @@ func TestTodo(t *testing.T) {
 		}
 	}
 }
+
+// writeFiles creates files with the given contents, by path.
+func writeFiles(t *testing.T, directory string, files map[string]string) {
+	t.Helper()
+	for path, content := range files {
+		path = filepath.Join(directory, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSite(t *testing.T) {
+	source := t.TempDir()
+	output := filepath.Join(source, "public") // it must not become part of the site
+	writeFiles(t, source, map[string]string{
+		"template.html":   "<{{title}}|{{ date }}|{{root}}>\n{{content}}\n",
+		"about.md":        "About *me*",
+		"posts/old.md":    "---\ntitle: Old & new\ndate: 2027-01-01\n---\n# Hello\n",
+		"posts/recent.md": "---\ntitle: Recent\ndate: 2027-02-01\n---\nSee [this](old.md).\n",
+		"images/logo.bin": "\xff\x00",
+		".hidden/x.md":    "---",
+	})
+	want := map[string]string{
+		"about.html":        "<about||>\n<p>About <em>me</em></p>\n",
+		"posts/old.html":    "<Old &amp; new|2027-01-01|../>\n<h1>Hello</h1>\n",
+		"posts/recent.html": "<Recent|2027-02-01|../>\n<p>See <a href=\"old.html\">this</a>.</p>\n",
+		"images/logo.bin":   "\xff\x00",
+		"index.html": "<Index||>\n<ul>\n<li><a href=\"posts/recent.html\">Recent</a> (2027-02-01)</li>\n" +
+			"<li><a href=\"posts/old.html\">Old &amp; new</a> (2027-01-01)</li>\n<li><a href=\"about.html\">about</a></li>\n</ul>\n",
+	}
+	for range 2 { // the second time, the output already exists
+		text, status := runExample(t, "site/main.loch", source, output)
+		if text != "4 pages, 1 other files\n" || status != 0 {
+			t.Fatalf("got status %d and output\n%s", status, text)
+		}
+		found := 0
+		filepath.WalkDir(output, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				found++
+			}
+			return err
+		})
+		if found != len(want) {
+			t.Errorf("the site has %d files instead of %d", found, len(want))
+		}
+		for path, content := range want {
+			got, err := os.ReadFile(filepath.Join(output, path))
+			if err != nil || string(got) != content {
+				t.Errorf("%s: got %q and error %v, want %q", path, got, err, content)
+			}
+		}
+	}
+
+	// All the wrong pages are reported, and the others are created.
+	writeFiles(t, source, map[string]string{"bad.md": "---\ntitle\n---\n", "worse.md": "---\ntitle: x\n"})
+	text, status := runExample(t, "site/main.loch", source, output)
+	if status != 1 || text != "site: bad.md:2: expected \"name: value\"\n"+
+		"site: worse.md:1: the properties are not terminated by ---\n4 pages, 1 other files\n" {
+		t.Errorf("got status %d and output\n%s", status, text)
+	}
+	writeFiles(t, source, map[string]string{"template.html": "{{author}}"})
+	text, status = runExample(t, "site/main.loch", source, output)
+	if status != 1 || !strings.Contains(text, "template.html: unknown name {{author}}") {
+		t.Errorf("got status %d and output\n%s", status, text)
+	}
+	if text, status := runExample(t, "site/main.loch", filepath.Join(source, "none"), output); status != 1 || !strings.Contains(text, "no such file") {
+		t.Errorf("got status %d and output\n%s", status, text)
+	}
+	if _, status := runExample(t, "site/main.loch"); status != 2 {
+		t.Errorf("without arguments: got status %d", status)
+	}
+}
+
+func TestMarkdown(t *testing.T) {
+	tests := []struct{ name, markdown, html string }{
+		{"empty", "\n\n", ""},
+		{"headings", "# A `b`\n###### c\n####### d\n#e", "<h1>A <code>b</code></h1>\n<h6>c</h6>\n<p>####### d\n#e</p>"},
+		{"paragraphs", "a\n  b\n\n\nc", "<p>a\nb</p>\n<p>c</p>"},
+		{"marks", "**a *b* c** `<*x*>` & \"d\"", "<p><strong>a <em>b</em> c</strong> <code>&lt;*x*&gt;</code> &amp; &quot;d&quot;</p>"},
+		{"not marks", "2 * 3 * 4, a*, **b, `c, ``", "<p>2 * 3 * 4, a*, **b, `c, ``</p>"},
+		{"links", "[a *b*](x.md) [c](http://d/e.md) [f] (g) ![h](i.png)!",
+			`<p><a href="x.html">a <em>b</em></a> <a href="http://d/e.md">c</a> [f] (g) <img src="i.png" alt="h">!</p>`},
+		{"lists", "- a\n* b\n1. c\n12. d", "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<ol>\n<li>c</li>\n<li>d</li>\n</ol>"},
+		{"quotes", "> a\n>\n> - b\n>> c", "<blockquote>\n<p>a</p>\n<ul>\n<li>b</li>\n</ul>\n<blockquote>\n<p>c</p>\n</blockquote>\n</blockquote>"},
+		{"code", "```\n# a\n\n<b>\n```\nc\n```\nd", "<pre><code># a\n\n&lt;b&gt;</code></pre>\n<p>c</p>\n<pre><code>d</code></pre>"},
+		{"rules", "a\n* * *\n***\n--\n---", "<p>a</p>\n<hr>\n<hr>\n<p>--</p>\n<hr>"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			source, output := t.TempDir(), t.TempDir()
+			writeFiles(t, source, map[string]string{"template.html": "{{content}}", "index.md": test.markdown})
+			runExample(t, "site/main.loch", source, output)
+			got, err := os.ReadFile(filepath.Join(output, "index.html"))
+			if err != nil || string(got) != test.html {
+				t.Errorf("got  %q (error: %v)\nwant %q", got, err, test.html)
+			}
+		})
+	}
+}

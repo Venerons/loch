@@ -1,0 +1,154 @@
+// Conversion of texts from Markdown to HTML. It supports the most common
+// elements: headings, paragraphs, lists, quotes, code and horizontal lines, and
+// inside the text code, bold, italic, links and images.
+import . "std/arrays"
+import . "std/strings"
+
+// Returns the HTML version of a text.
+export fn to_html(text string) string {
+  return blocks(text.lines()).join("\n")
+}
+
+// Replaces the characters that have a special meaning in HTML.
+export fn escape(text string) string {
+  return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+// Returns the HTML version of each block of a text: a block is a group of lines,
+// such as a paragraph or a list.
+fn blocks(lines []string) []string {
+  var result []string = []
+  var i = 0
+
+  // Reads the lines from the current one, as long as they satisfy a condition.
+  var take = fn (test fn(string) bool) []string {
+    var start = i
+    for i < lines.length && test(lines[i]) { i++ }
+    return lines[start:i]
+  }
+
+  for i < lines.length {
+    var line = lines[i]
+    if line.trim() == "" {
+      i++
+    } else if line.starts_with("```") {
+      i++
+      var code = take(fn (line) bool { return !line.starts_with("```") })
+      i++ // the closing line
+      result.push("<pre><code>${escape(code.join("\n"))}</code></pre>")
+    } else if heading_level(line) > 0 {
+      var level = heading_level(line)
+      result.push("<h${level}>${inline(line[level + 1:].trim())}</h${level}>")
+      i++
+    } else if is_rule(line) {
+      result.push("<hr>")
+      i++
+    } else if line.starts_with(">") {
+      var quoted = take(fn (line) bool { return line.starts_with(">") })
+      var inner = blocks(quoted.map_all(fn (line) string { return line[1:].remove_prefix(" ") }))
+      result.push("<blockquote>\n${inner.join("\n")}\n</blockquote>")
+    } else if is_item(line) {
+      result.push(list("ul", take(is_item), 2))
+    } else if is_numbered(line) {
+      var items = take(is_numbered)
+      result.push(list("ol", items.map_all(fn (line) string { return line[line.position_of("."):] }), 2))
+    } else {
+      var paragraph = take(is_text)
+      result.push("<p>${inline(paragraph.map_all(trim).join("\n"))}</p>")
+    }
+  }
+  return result
+}
+
+fn position_of(text string, part string) int { return text.index_of(part) ?? 0 }
+
+// Returns the number of # at the beginning of a heading, or 0 if the line is not
+// one.
+fn heading_level(line string) int {
+  for level in 1..6 {
+    if line.starts_with("#".repeat(level) + " ") { return level }
+  }
+  return 0
+}
+
+fn is_rule(line string) bool {
+  var characters = line.replace(" ", "").chars()
+  return characters.length >= 3 && characters.unique().length == 1 && "-*_".contains(characters[0])
+}
+
+fn is_item(line string) bool {
+  return (line.starts_with("- ") || line.starts_with("* ")) && !is_rule(line)
+}
+
+fn is_numbered(line string) bool {
+  var dot = line.index_of(". ")
+  return dot != nil && line[:dot].is_digit()
+}
+
+fn is_text(line string) bool {
+  return line.trim() != "" && heading_level(line) == 0 && !line.starts_with("```") && !line.starts_with(">") &&
+    !is_rule(line) && !is_item(line) && !is_numbered(line)
+}
+
+// Returns a list whose items begin after the given number of characters.
+fn list(tag string, lines []string, start int) string {
+  var items = lines.map_all(fn (line) string { return "<li>${inline(line[start:].trim())}</li>" })
+  return "<${tag}>\n${items.join("\n")}\n</${tag}>"
+}
+
+// Returns the HTML version of the text inside a block.
+fn inline(text string) string {
+  var parts []string = []
+  var rest = text
+  for rest != "" {
+    var html, length = element(rest)
+    if length == 0 {
+      // Ordinary text, up to the next character that could begin an element.
+      for c in rest {
+        if length > 0 && "`*![".contains(c) { break }
+        length += c.length
+      }
+      html = escape(rest[:length])
+    }
+    parts.push(html)
+    rest = rest[length:]
+  }
+  return parts.join("")
+}
+
+// Returns the HTML version of the element at the beginning of a text, and its
+// length in the text. If there is none, the length is 0.
+fn element(text string) (string, int) {
+  for mark, tag in ({"`": "code", "**": "strong", "*": "em"}) {
+    var content, length = delimited(text, mark, mark)
+    // The asterisk of "2 * 3" is not a mark.
+    if content == nil || content != content.trim() { continue }
+    if tag == "code" { return "<code>${escape(content)}</code>", length }
+    return "<${tag}>${inline(content)}</${tag}>", length
+  }
+  var is_image = text.starts_with("!")
+  var link = text.remove_prefix("!")
+  var label, label_length = delimited(link, "[", "]")
+  if label == nil { return "", 0 }
+  var address, address_length = delimited(link[label_length:], "(", ")")
+  if address == nil { return "", 0 }
+  var length = label_length + address_length
+  if is_image { return "<img src=\"${escape(address)}\" alt=\"${escape(label)}\">", length + 1 }
+  return "<a href=\"${escape(html_path(address))}\">${inline(label)}</a>", length
+}
+
+// If a text begins with an opening mark, returns what follows it until the
+// closing mark, and the length of everything. Otherwise, it returns nil.
+fn delimited(text string, opening string, closing string) (?string, int) {
+  if !text.starts_with(opening) { return nil, 0 }
+  var content = text[opening.length:]
+  var end = content.index_of(closing)
+  if end == nil || end == 0 { return nil, 0 }
+  return content[:end], opening.length + end + closing.length
+}
+
+// Links between the pages must lead to their HTML versions.
+fn html_path(address string) string {
+  if address.contains("://") || !address.ends_with(".md") { return address }
+  return address.remove_suffix(".md") + ".html"
+}

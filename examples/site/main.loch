@@ -1,0 +1,96 @@
+// Creates a web site from a directory of Markdown files:
+//
+//   loch run main.loch SOURCE OUTPUT
+//
+// Each file x.md becomes a page x.html, and the other files are copied. If there
+// is no index.md, the main page contains the links to all the others. The file
+// template.html, if there is one, contains what surrounds the text of each page.
+import "std/errors"
+import "std/io"
+import "std/os"
+import . "std/arrays"
+import . "std/strings"
+import . "./page"
+
+var default_template = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{{title}}</title>
+</head>
+<body>
+<p><a href="{{root}}index.html">Home</a> {{date}}</p>
+<h1>{{title}}</h1>
+{{content}}
+</body>
+</html>
+`
+
+// Returns the paths of all the files in a directory, relative to it, except those
+// in the directory of the output, which could be inside the other one.
+fn files(directory string, inside string, output string) iter[string] {
+  for name in os.list_dir(os.join_path(directory, inside)) {
+    var path = os.join_path(inside, name)
+    var complete = os.join_path(directory, path)
+    if name.starts_with(".") || complete == os.join_path(output) {
+      continue
+    } else if os.is_dir(complete) {
+      for other in files(directory, path, output) { yield other }
+    } else {
+      yield path
+    }
+  }
+}
+
+fn write(output string, path string, content string) {
+  var target = os.join_path(output, path)
+  os.make_dir(os.parent_dir(target))
+  os.write_file(target, content)
+}
+
+// Creates the site, and returns the number of mistakes found.
+fn build(source string, output string) int {
+  var mistakes = 0
+  var report = fn (e error) {
+    io.print_error("site:", e.message())
+    mistakes++
+  }
+
+  // While a file is being read, the others can proceed.
+  var reading []task[Page] = []
+  var copying []task = []
+  var template = default_template
+  for path in files(source, "", output) {
+    if path == "template.html" {
+      template = os.read_file(os.join_path(source, path))
+    } else if path.ends_with(".md") {
+      reading.push(spawn read_page(source, path))
+    } else {
+      copying.push(spawn write(output, path, os.read_file(os.join_path(source, path))))
+    }
+  }
+
+  var pages []Page = []
+  for t in reading {
+    try { pages.push(t.wait()) } catch e PageError { report(e) }
+  }
+  if !pages.some(fn (page) bool { return page.path == "index.html" }) {
+    pages.push(index_of_pages(pages))
+  }
+  var writing = pages.map_all(fn (page) task { return spawn write(output, page.path, page.render(template)) })
+  for t in writing.concat(copying) { t.wait() }
+  println("${pages.length} pages, ${copying.length} other files")
+  return mistakes
+}
+
+var args = os.args()
+if args.length != 2 {
+  io.print_error("usage: site SOURCE OUTPUT")
+  os.exit(2)
+}
+try {
+  if build(args[0], args[1]) > 0 { os.exit(1) }
+} catch e PageError | errors.NotFoundError | errors.IOError {
+  io.print_error("site:", e.message())
+  os.exit(1)
+}
