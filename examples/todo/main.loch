@@ -69,8 +69,7 @@ fn show(items []Item, all bool) {
   var visible = items.filter(fn (item) bool { return all || item.state == State.open })
   var width = visible.reduce(0, fn (width, item) int { return max(width, item.title.chars().length) })
   for item in visible {
-    var mark = " "
-    if item.state == State.done { mark = "x" }
+    var mark = if item.state == State.done { "x" } else { " " }
     var number = tostring(item.id).pad_start(3, " ")
     println("${number} [${mark}] ${item.title.pad_end(width, " ")}  ${item.due ?? ""}".trim_end())
   }

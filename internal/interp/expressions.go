@@ -60,6 +60,8 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		return in.unaryOperation(n.Pos(), n.Operator, in.evaluate(n.Operand, s))
 	case *ast.Binary:
 		return in.evaluateBinary(n, s)
+	case *ast.IfExpr:
+		return in.evaluateIf(n, s)
 	case *ast.Selector:
 		if n.Static != nil {
 			return numberValue(n.Static, n.Static.Enumerator(n.Name).Value)
@@ -83,6 +85,19 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		n = expr.(*ast.Call) // the only kind of expression left
 		return in.evaluateExactly(1, n.Pos(), []ast.Expr{n}, s)[0]
 	}
+}
+
+func (in *Interpreter) evaluateIf(n *ast.IfExpr, s *scope) Value {
+	if n.Init != nil {
+		s = newScope(s)
+		in.execute(n.Init, s)
+	}
+	branch := n.Else
+	if in.condition(n.Condition, s) {
+		branch = n.Then
+	}
+	// The branches can have different types, such as int and float.
+	return store(branch.Pos(), in.evaluate(branch, s), in.actual(n.Static), "the result of the if expression")
 }
 
 // numericLiteral returns the value of a numeric literal of the given type.

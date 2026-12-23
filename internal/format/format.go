@@ -156,8 +156,11 @@ type bracket struct {
 	// element begins.
 	start int
 
-	inHeader bool // for blocks: in the header of an if, for or switch
-	inClause bool // for blocks: after a "case ...:" or "default:"
+	inHeader bool // in the header of an if, for or switch
+	// conditional is the indentation of the line where the last if expression
+	// begins: its branches are indented like that line.
+	conditional int
+	inClause    bool // for blocks: after a "case ...:" or "default:"
 }
 
 type formatter struct {
@@ -230,7 +233,10 @@ func (f *formatter) item() {
 	if b.fresh {
 		b.start = f.output.indentation()
 	}
-	if b.kind == block {
+	if current.role == parser.Conditional {
+		b.inHeader = true
+		b.conditional = f.output.indentation()
+	} else if b.kind == block {
 		switch current.Kind {
 		case token.If, token.For, token.Switch:
 			b.inHeader = true
@@ -286,6 +292,10 @@ func (f *formatter) open(opening item) {
 			inner.kind = body
 		case opening.role == parser.LiteralBody:
 			inner.kind = block
+		case opening.role == parser.Branch:
+			inner.kind = block
+			inner.outer = current.conditional
+			current.inHeader = false
 		default:
 			// The block of a statement is indented like the statement, even if
 			// its header continues on more lines.

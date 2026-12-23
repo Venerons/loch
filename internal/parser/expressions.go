@@ -38,7 +38,72 @@ var precedence = map[token.Kind]int{
 }
 
 func (p *parser) expression() ast.Expr {
+	if p.at(token.If) {
+		return p.ifExpression()
+	}
 	return p.binary(1)
+}
+
+// ifExpression parses an if used as an expression. It is always a whole
+// expression, and never an operand: in "if a { 1 } else { 2 } + 3", it would not
+// be clear where the last branch ends.
+func (p *parser) ifExpression() ast.Expr {
+	if p.inHeader {
+		p.fail(p.current().Pos, "expected an expression, found if (here, an if expression must be in parentheses)")
+	}
+	n := &ast.IfExpr{At: p.here()}
+	p.mark(Conditional)
+	p.expect(token.If)
+	p.withHeader(true, func() {
+		start := p.here()
+		n.Init, n.Condition = p.initAndExpression()
+		if n.Condition == nil {
+			p.fail(p.current().Pos, "expected a condition")
+		}
+		// An expression does not modify the variables that already exist.
+		if declaration, ok := n.Init.(*ast.VarDecl); n.Init != nil && (!ok || !declaration.Short) {
+			p.fail(start.Position, "in an if expression, only a declaration with := can precede the condition")
+		}
+	})
+	n.Then = p.branch()
+	if !p.accept(token.Else) {
+		p.fail(p.current().Pos, "expected else, found %v: an if expression must always have a value", p.current())
+	}
+	if p.at(token.If) {
+		n.Else = p.ifExpression()
+		return n
+	}
+	n.Else = p.branch()
+
+	next := p.current().Kind
+	if precedence[next] > 0 || next == token.Dot || next == token.LeftParen || next == token.LeftBracket {
+		p.failOperand()
+	}
+	return n
+}
+
+// branch parses a branch of an if expression.
+func (p *parser) branch() ast.Expr {
+	const rule = "each branch of an if expression contains only an expression"
+	p.mark(Branch)
+	p.expect(token.LeftBrace)
+	if p.at(token.RightBrace) {
+		p.fail(p.current().Pos, "expected an expression, found }: %s", rule)
+	}
+	var value ast.Expr
+	p.withHeader(false, func() { value = p.expression() })
+	for p.accept(token.Semicolon) {
+	}
+	if !p.at(token.RightBrace) {
+		p.fail(p.current().Pos, "expected }, found %v: %s", p.current(), rule)
+	}
+	p.advance()
+	return value
+}
+
+// failOperand reports that an if expression is used as an operand.
+func (p *parser) failOperand() {
+	p.fail(p.current().Pos, "unexpected %v: an if expression used as an operand must be in parentheses", p.current())
 }
 
 func (p *parser) expressionList() []ast.Expr {
@@ -328,6 +393,9 @@ func (p *parser) operand() ast.Expr {
 		p.mark(Function)
 		p.advance()
 		return p.functionRest(at, true)
+	case token.If:
+		p.failOperand()
+		return nil
 	default:
 		p.fail(t.Pos, "expected an expression, found %v", t)
 		return nil

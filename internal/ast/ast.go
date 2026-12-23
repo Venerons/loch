@@ -206,6 +206,18 @@ type (
 		Static      *types.Type // of the result, only for ??
 	}
 
+	// IfExpr is an if used as an expression: its value is the one of the branch
+	// chosen by the condition. Init may be nil. In a chain, Else is another
+	// IfExpr.
+	IfExpr struct {
+		At
+		Init      Stmt
+		Condition Expr
+		Then      Expr
+		Else      Expr
+		Static    *types.Type
+	}
+
 	// Selector is x.name.
 	Selector struct {
 		At
@@ -303,6 +315,7 @@ func (*MapLit) expr()        {}
 func (*FunctionLit) expr()   {}
 func (*Unary) expr()         {}
 func (*Binary) expr()        {}
+func (*IfExpr) expr()        {}
 func (*Selector) expr()      {}
 func (*Index) expr()         {}
 func (*Slice) expr()         {}

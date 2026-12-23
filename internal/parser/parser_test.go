@@ -56,6 +56,8 @@ func describe(expr ast.Expr) string {
 		return fmt.Sprintf("(%v%s)", e.Operator, describe(e.Operand))
 	case *ast.Binary:
 		return fmt.Sprintf("(%s %v %s)", describe(e.Left), e.Operator, describe(e.Right))
+	case *ast.IfExpr:
+		return fmt.Sprintf("if(%s, %s, %s)", describe(e.Condition), describe(e.Then), describe(e.Else))
 	case *ast.Selector:
 		return describe(e.Object) + "." + e.Name
 	case *ast.Index:
@@ -328,6 +330,19 @@ func TestErrors(t *testing.T) {
 		{"if { }", "expected a condition"},
 		{"if x := f(); { }", "expected a condition"},
 		{"if x {\n}\nelse { }", "3:1: expected an expression, found else"},
+		{"var x = if a { 1 }", "1:19: expected else, found end of line: an if expression must always have a value"},
+		{"var x = if a { } else { 2 }", "1:16: expected an expression, found }: each branch"},
+		{"var x = if a { f(); 1 } else { 2 }", "1:21: expected }, found 1: each branch of an if expression contains only an expression"},
+		{"var x = if a { throw e } else { 2 }", "1:16: expected an expression, found throw"},
+		{"var x = if { 1 } else { 2 }", "1:12: expected a condition"},
+		{"var x = if y = 1; a { 1 } else { 2 }", "1:12: in an if expression, only a declaration with := can precede"},
+		{"var x = if a { 1 } else { 2 } + 3", "1:31: unexpected +: an if expression used as an operand must be in parentheses"},
+		{"var x = if a { 1 } else { 2 }.y", "1:30: unexpected .: an if expression used as an operand"},
+		{"var x = if a { 1 } else { 2 }\n  .y", "2:3: unexpected .: an if expression used as an operand"},
+		{"var x = 1 + if a { 1 } else { 2 }", "1:13: unexpected if: an if expression used as an operand"},
+		{"var x = -if a { 1 } else { 2 }", "1:10: unexpected if: an if expression used as an operand"},
+		{"for if a { b } else { c } { }", "1:5: expected an expression, found if (here, an if expression must be in parentheses)"},
+		{"if a { 1 } else { 2 }", "this expression is not used"},
 		{"for x in {a: 1} { }", "map and struct literals must be in parentheses"},
 		{"for i, j in 1..2 { }", "a range gives only one value"},
 		{"for ;; i := 1 { }", "cannot declare variables in the last part"},
@@ -423,6 +438,8 @@ func TestEntries(t *testing.T) {
 		{"1 +", true},
 		{"f(1,", true},
 		{"var x =", true},
+		{"var x = if a {", true},
+		{"var x = if a {\n  1\n} else {\n", true},
 		{"/* comment", true},
 		{"`string", true},
 		{`"string`, false},

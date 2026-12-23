@@ -84,8 +84,7 @@ export fn index_of_pages(pages []Page) Page {
     .sorted_by(fn (page) string { return page.date ?? "" })
     .reversed()
     .map_all(fn (page) string {
-      var date = ""
-      if page.date != nil { date = " (${page.date})" }
+      var date = if page.date != nil { " (${page.date})" } else { "" }
       return "<li><a href=\"${escape(page.path)}\">${escape(page.title)}</a>${date}</li>"
     })
   return Page{path: "index.html", title: "Index", content: "<ul>\n${links.join("\n")}\n</ul>"}

@@ -1,0 +1,122 @@
+import . "std/arrays"
+import "std/errors"
+
+fn sign(x int) string {
+  return if x < 0 { "negative" } else if x > 0 { "positive" } else { "zero" }
+}
+println(sign(-1), sign(1), sign(0)) // expect: negative positive zero
+
+// On several lines.
+var n = 5
+var size = if n < 3 {
+  "small"
+} else if n < 10 { // a comment
+  "medium"
+} else {
+  // another
+  "large"
+}
+println(size) // expect: medium
+
+// It can be used wherever there is an expression.
+println(if n == 5 { "five" } else { "other" }, [if n > 9 { 1 } else { 2 }, 3])    // expect: five [2, 3]
+println("${n} item${if n == 1 { "" } else { "s" }}")                              // expect: 5 items
+println({kind: if n % 2 == 0 { "even" } else { "odd" }})                          // expect: {kind: "odd"}
+println(1 + (if n > 3 { 10 } else { 20 }), (if n > 3 { "a" } else { "b" }) + "c") // expect: 11 ac
+println((if n > 3 { [1, 2] } else { [] }).length)                                 // expect: 2
+if (if n > 3 { true } else { false }) { println("yes") }                          // expect: yes
+var a, b = if n > 3 { 1 } else { 2 }, if n > 9 { 3 } else { 4 }
+println(a, b) // expect: 1 4
+n = if n > 3 { n - 1 } else { n }
+println(n)                                                                                    // expect: 4
+println([1, 2, 3].map_all(fn (x) string { return if x == 2 { "two" } else { tostring(x) } })) // expect: ["1", "two", "3"]
+var nested = if n > 3 { if n > 4 { "a" } else { "b" } } else { "c" }
+println(nested) // expect: b
+var map_value = if n > 3 { {a: 1} } else { {} }
+println(map_value) // expect: {a: 1}
+
+// Only the branch that has been chosen is evaluated.
+fn show(text string) string {
+  println(text)
+  return text
+}
+var shown = if n > 3 { show("then") } else { show("else") } // expect: then
+println(shown.length)                                       // expect: 4
+
+// The type is the one required by the context, if there is one.
+var x float = if n > 3 { 1 } else { 2.5 }
+println(typeof(x)) // expect: float
+var y any = if n > 3 { 1 } else { 2.5 }
+println(typeof(y)) // expect: int
+var z int | string = if n > 3 { "a" } else { 1 }
+println(z) // expect: a
+var list []float = if n > 3 { [1, 2] } else { [] }
+println(typeof(list)) // expect: []float
+
+// Otherwise, it is that of the branch to which the others can be assigned.
+var small byte = 7
+var widened = if n > 3 { n } else { x }
+var also_widened = if n > 3 { small } else { n }
+println(typeof(widened), typeof(also_widened)) // expect: float int
+// The literals take the type of the others, if they can.
+var numbers = if n > 3 { 1 } else { 2.5 }
+var bytes = if n > 3 { small } else { 1 }
+println(typeof(numbers), typeof(bytes)) // expect: float byte
+var empty = if n > 9 { list } else { [] }
+var also_empty = if n > 9 { [1] } else { [] }
+println(typeof(empty), typeof(also_empty)) // expect: []float []int
+type Meters float
+var m Meters = 3
+var distance = if n > 9 { m } else { 0 }
+println(typeof(distance)) // expect: Meters
+fn same(a int) int { return a }
+var add = if n > 9 { same } else { fn (a) int { return a + 1 } }
+println(typeof(add), add(1)) // expect: fn(int) int 2
+
+// With nil, it is optional.
+fn half(x int) ?int { return if x % 2 == 0 { x / 2 } else { nil } }
+println(half(4), half(5)) // expect: 2 nil
+var h = if n > 9 { nil } else if n > 8 { 1 } else { half(8) }
+println((h ?? 0) + 1) // expect: 5
+
+// What the condition says is known in the branches, and the variables declared
+// before it are visible in all of them.
+type User struct { name string }
+fn find(name string) ?User { return if name == "ada" { User{name: name} } else { nil } }
+fn greet(user ?User) string { return if user != nil { "hello, " + user.name } else { "nobody" } }
+println(greet(find("ada")), greet(nil)) // expect: hello, ada nobody
+var email = if user := find("ada"); user == nil {
+  "none"
+} else if at := "@"; user.name == "ada" {
+  user.name + at + "example.com"
+} else {
+  user.name
+}
+println(email) // expect: ada@example.com
+
+// In generic and iterator functions.
+fn larger[T ordered](a T, b T) T { return if a > b { a } else { b } }
+fn or_zero[T number](x ?T) T { return if x != nil { x } else { 0 } }
+println(larger(1, 2), larger("a", "b"), typeof(or_zero(x)), typeof(or_zero[float](nil))) // expect: 2 b float float
+fn steps(count int) iter[int] {
+  for i in 0..<count { yield if i % 2 == 0 { i } else { -i } }
+}
+for i in steps(4) { println(i) }
+// expect: 0
+// expect: -1
+// expect: 2
+// expect: -3
+
+// Values of type any are checked when the program is executed.
+var dynamic any = "text"
+println(if n > 3 { dynamic } else { 1 })                                             // expect: text
+try { println(if dynamic { 1 } else { 2 }) } catch e errors.TypeError { println(e) } // expect: TypeError: a condition must be a bool, not string
+var number int = if n > 3 {
+  1
+} else {
+  2
+}
+println(number) // expect: 1
+number = if n > 9 { 1 } else {
+  dynamic // expect runtime error: TypeError: cannot use string as int
+}

@@ -670,6 +670,7 @@ println((u ?? guest).name) // ok
 When the checker can prove that a variable or parameter of type `?T` is not `nil` at some point of the program, the variable has type `T` at that point. This is called *narrowing*. A variable `x` of type `?T` is narrowed:
 
 - in the block of `if x != nil { … }`, and in the `else` block of `if x == nil { … } else { … }`;
+- in the same way, in the branches of an [if expression](#if-expressions);
 - in the right operand of `x != nil && …` and of `x == nil || …`;
 - in the body of `for x != nil { … }`;
 - after an `if x == nil { … }` whose block always ends with `return`, `throw`, `break` or `continue`;
@@ -1250,7 +1251,7 @@ var field = "email"
 var entry = {[field]: "ada@example.com"} // { email: … }
 ```
 
-An expression statement cannot begin with `{`. In the header of an `if`, `for` or `switch` statement, map literals and [struct literals](#struct-literals) must be enclosed in parentheses, because the brace would otherwise start the block.
+An expression statement cannot begin with `{`. In the header of an `if`, `for` or `switch`, map literals and [struct literals](#struct-literals) must be enclosed in parentheses, because the brace would otherwise start the block.
 
 ### Struct literals
 
@@ -1277,6 +1278,30 @@ println("cost: \${price}")                   // cost: ${price}
 ```
 
 The expression may be any expression, including function calls and string literals, but it may not contain newlines. A `$` that is not followed by `{` is an ordinary character. Raw string literals do not support interpolation. To control the formatting of numbers, such as the number of decimal places, use the functions of the module `std/fmt`.
+
+## If expressions
+
+```
+IfExpr = "if" [ ShortVarDecl ";" ] Expression Branch "else" ( IfExpr | Branch ) .
+Branch = "{" Expression "}" .
+```
+
+Where a value is needed, as after `=` or `return`, `if` begins an *if expression*, whose value is that of the branch chosen by the condition. Only that branch is evaluated. Each branch contains only an expression, and there must always be an `else`. At the beginning of a statement, instead, `if` always begins an [if statement](#if-statements).
+
+```
+var size = if n < 10 { "small" } else if n < 100 { "medium" } else { "large" }
+println("${n} item${if n == 1 { "" } else { "s" }}")
+var email = if user := find(users, name); user != nil { user.email } else { "none" }
+```
+
+The condition follows the rules of if statements, and can be preceded by a [short variable declaration](#variable-declarations). An if expression is always a whole expression: to use it as an operand, enclose it in parentheses, as in `1 + (if a { 2 } else { 3 })`. This is also necessary in the header of an `if`, `for` or `switch` statement, or of another if expression.
+
+If the context requires a type, it applies to each branch: in `var x float = if a { 1 } else { 2.5 }`, `1` is a `float`. If that type is `any`, each value keeps its own. Otherwise:
+
+- the type is that of the branch to which all the others can be [assigned](#assignability), and the values of the others are converted to it;
+- if there is none, this is a check-time error;
+- numeric, array, map and function literals take the type of the other branches, if they can: if `names` is a `[]string`, `if a { names } else { [] }` is a `[]string`;
+- if a branch can be `nil`, the type is optional: `if a { 1 } else { nil }` is a `?int`.
 
 ## Function literals
 
@@ -1405,7 +1430,7 @@ Calling a value of type `any` is checked at run time. A value whose type has a `
 ## Operators
 
 ```
-Expression = UnaryExpr | Expression binary_op Expression .
+Expression = UnaryExpr | Expression binary_op Expression | IfExpr .
 UnaryExpr  = PrimaryExpr | unary_op UnaryExpr | SpawnExpr .
 RangeExpr  = Expression ( ".." | "..<" ) Expression .
 

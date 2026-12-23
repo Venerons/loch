@@ -454,7 +454,7 @@ func (p *parser) ifStatement() ast.Stmt {
 }
 
 // initAndExpression parses the header "[ SimpleStmt ; ] [ Expression ]" of if
-// statements.
+// statements and expressions.
 func (p *parser) initAndExpression() (init ast.Stmt, expr ast.Expr) {
 	if !p.headerStartsWithStatement() {
 		if p.at(token.LeftBrace) {

@@ -23,6 +23,10 @@ const (
 	Function
 	// LiteralBody is the role of the "{" of the body of a function literal.
 	LiteralBody
+	// Conditional is the role of the "if" of an if expression.
+	Conditional
+	// Branch is the role of the "{" of the branches of an if expression.
+	Branch
 )
 
 // Roles parses a source file, given its tokens, and returns the roles of those

@@ -27,6 +27,9 @@ func (c *Checker) expression(expr ast.Expr, s *scope) *types.Type {
 // expect checks an expression used where a value of the given type is required,
 // and returns its type.
 func (c *Checker) expect(expr ast.Expr, wanted *types.Type, s *scope) *types.Type {
+	if n, ok := expr.(*ast.IfExpr); ok {
+		return c.ifExpression(n, wanted, c.expect, s) // the mistakes are in its branches
+	}
 	t := c.expressionFor(expr, wanted, s)
 	if !types.Assignable(t, wanted) {
 		c.mismatch(expr.Pos(), describe(expr, t), t, wanted)
@@ -74,6 +77,9 @@ func whyNotImplemented(t, interfaceType *types.Type) string {
 // other expressions, and if the literal has mistakes, the result may be a
 // different type.
 func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *types.Type {
+	if n, ok := expr.(*ast.IfExpr); ok {
+		return c.ifExpression(n, wanted, c.expressionFor, s)
+	}
 	if wanted != nil {
 		wanted = base(wanted)
 		if wanted.Kind == types.Union {

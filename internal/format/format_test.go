@@ -434,6 +434,79 @@ switch x {
     // the end
 }
 `},
+	{"if expressions", `
+var a=if b{1}else if c>0{-1}else{{d:1}}
+var e = "x${ if b { 1 }else{ 2 } }"+(if b{1}else{2})
+var f=if g:=h();g{
+1
+}else if i{ // j
+[1,
+2]
+} else {
+// k
+fn(x) {
+return x
+}
+}
+var l=
+if b{
+1
+}else{
+2
+}
+m({if:1,n:if b{
+1;
+}else{
+2
+}}, if o:=1 ;
+o>0 { p }else{
+q
+}, if r&&
+s{
+t
+}else{u})
+x = if v{if w{
+1
+}else{
+2
+}}else{3}
+`, `
+var a = if b { 1 } else if c > 0 { -1 } else { {d: 1} }
+var e = "x${if b { 1 } else { 2 }}" + (if b { 1 } else { 2 })
+var f = if g := h(); g {
+  1
+} else if i { // j
+  [1,
+    2]
+} else {
+  // k
+  fn (x) {
+    return x
+  }
+}
+var l =
+  if b {
+    1
+  } else {
+    2
+  }
+m({if: 1, n: if b {
+  1
+} else {
+  2
+}}, if o := 1;
+  o > 0 { p } else {
+  q
+}, if r &&
+  s {
+  t
+} else { u })
+x = if v { if w {
+  1
+} else {
+  2
+} } else { 3 }
+`},
 	{"lines that begin with a period", `
 var a = xs
 .sorted() // b
