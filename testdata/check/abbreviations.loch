@@ -1,0 +1,8 @@
+type Point struct { x, y int }
+var x, y = 1, "a"
+println(Point{x, y})          // expect check error: cannot use y (string) as int
+println({x, missing})         // expect check error: undefined: missing
+println(Point{x: 1, y: 2, x}) // expect check error: the field x is given twice
+var squares map[int]int = {x} // expect check error: cannot use "x" (string) as int
+var z = 1
+println(Point{x, y: 2, z}) // expect check error: Point has no field z

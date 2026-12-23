@@ -20,7 +20,7 @@ export type Store struct {
 
 // Reads the list from a file. If the file does not exist, the list is empty.
 export fn load(path string) Store {
-  var store = Store{path: path, items: []}
+  var store = Store{path, items: []}
   try {
     store.items = []Item(json.decode(os.read_file(path)))
   } catch e errors.NotFoundError {
@@ -40,7 +40,7 @@ fn (s Store) save() {
 
 fn (s Store) add(title string, due ?string) Item {
   var last = s.items.reduce(0, fn (id, item) int { return max(id, item.id) })
-  var item = Item{id: last + 1, title: title, state: State.open, due: due}
+  var item = Item{id: last + 1, title, state: State.open, due}
   s.items.push(item)
   return item
 }

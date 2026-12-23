@@ -37,7 +37,7 @@ fn (s Scope) find(name string, position Position) Scope {
     if scope.values.has(name) { return scope }
     scope = scope.parent
   }
-  throw TinyError{position: position, reason: "undefined: ${name}"}
+  throw TinyError{position, reason: "undefined: ${name}"}
 }
 
 // Returned is the result of a statement that ends the function.
@@ -59,7 +59,7 @@ fn (i Interpreter) execute_all(statements []Statement, scope Scope) ?Returned {
 }
 
 fn (i Interpreter) execute_block(statements []Statement, parent Scope) ?Returned {
-  return i.execute_all(statements, Scope{values: {}, parent: parent})
+  return i.execute_all(statements, Scope{values: {}, parent})
 }
 
 // Executes a statement. The result is nil, unless it is a return.
@@ -97,7 +97,7 @@ fn (i Interpreter) evaluate(expr Expr, scope Scope) Value {
   switch e := expr.(type) {
     case Literal: return e.value
     case Variable: return scope.find(e.name, e.position).values[e.name]
-    case Function: return Closure{function: e, scope: scope}
+    case Function: return Closure{function: e, scope}
     case Unary: return i.unary(e, scope)
     case Binary: return i.binary(e, scope)
     case Call: return i.call(e, scope)
@@ -158,7 +158,7 @@ fn (i Interpreter) call(e Call, scope Scope) Value {
       for index, name in f.function.parameters { values[name] = arguments[index] }
       i.depth++
       defer i.leave()
-      var returned = i.execute_all(f.function.body, Scope{values: values, parent: f.scope})
+      var returned = i.execute_all(f.function.body, Scope{values, parent: f.scope})
       return if returned != nil { returned.value } else { nil }
     case Builtin:
       check_count(e, f.count)
@@ -194,5 +194,5 @@ export fn run(program []Statement, output fn(string)) {
   var values map[string]Value = {}
   for builtin in builtins { values[builtin.name] = builtin }
   // The program has its own scope, so it can use the same names.
-  Interpreter{depth: 0}.execute_block(program, Scope{values: values})
+  Interpreter{depth: 0}.execute_block(program, Scope{values})
 }

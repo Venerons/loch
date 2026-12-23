@@ -434,6 +434,15 @@ switch x {
     // the end
 }
 `},
+	{"abbreviated fields", `
+var a=P{ x,y :1 , z }; var b={ x }
+f({ x,
+y }, if c{{x}}else{P{ x }})
+`, `
+var a = P{x, y: 1, z}; var b = {x}
+f({x,
+  y}, if c { {x} } else { P{x} })
+`},
 	{"if expressions", `
 var a=if b{1}else if c>0{-1}else{{d:1}}
 var e = "x${ if b { 1 }else{ 2 } }"+(if b{1}else{2})

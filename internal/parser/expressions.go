@@ -217,6 +217,11 @@ func (p *parser) structLiteral(typeName ast.Expr) ast.Expr {
 	p.mark(Literal)
 	p.expect(token.LeftBrace)
 	p.commaSeparated(token.RightBrace, func() {
+		if p.atAbbreviation() {
+			name := p.identifier()
+			literal.Fields = append(literal.Fields, ast.FieldValue{At: name.At, Name: name.Name, Value: name})
+			return
+		}
 		name := p.memberName()
 		field := ast.FieldValue{At: name.At, Name: name.Name}
 		p.expect(token.Colon)
@@ -224,6 +229,19 @@ func (p *parser) structLiteral(typeName ast.Expr) ast.Expr {
 		literal.Fields = append(literal.Fields, field)
 	})
 	return literal
+}
+
+// atAbbreviation reports whether the current token is a name without a value in
+// a struct or map literal, as in Point{x, y}, which stands for Point{x: x, y: y}.
+func (p *parser) atAbbreviation() bool {
+	if !p.at(token.Ident) {
+		return false
+	}
+	switch p.peek(1).Kind {
+	case token.Comma, token.RightBrace, token.Semicolon: // the last one is a mistake: a comma is missing
+		return true
+	}
+	return false
 }
 
 // typeAssertion parses the "(type)" of "object.(type)".
@@ -432,6 +450,9 @@ func (p *parser) interpolation() ast.Expr {
 func (p *parser) mapEntry() ast.MapEntry {
 	var key ast.Expr
 	switch {
+	case p.atAbbreviation():
+		name := p.identifier()
+		return ast.MapEntry{Key: &ast.StringLit{At: name.At, Value: name.Name}, Value: name}
 	case p.atMemberName() && p.peek(1).Kind == token.Colon:
 		name := p.memberName()
 		key = &ast.StringLit{At: name.At, Value: name.Name}

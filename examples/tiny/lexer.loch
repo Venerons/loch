@@ -57,7 +57,7 @@ fn (l Lexer) read_text(start Position) string {
       case "\\":
         var position = l.position
         var escaped = escapes[l.advance()]
-        if escaped == nil { throw TinyError{position: position, reason: "unknown escape sequence"} }
+        if escaped == nil { throw TinyError{position, reason: "unknown escape sequence"} }
         parts.push(escaped)
       default:
         parts.push(char)
@@ -76,24 +76,24 @@ export fn tokens(source string) iter[Token] {
     var char = l.current()
     var pair = l.chars[l.index:min(l.index + 2, l.chars.length)].join("")
     if char == "" {
-      yield Token{kind: Kind.end, text: "the end of the program", position: position}
+      yield Token{kind: Kind.end, text: "the end of the program", position}
       return
     } else if pair == "//" {
       l.read_while(fn (c) bool { return c != "\n" })
     } else if char.is_digit() {
-      yield Token{kind: Kind.number, text: l.read_while(is_digit), position: position}
+      yield Token{kind: Kind.number, text: l.read_while(is_digit), position}
     } else if is_name_part(char) {
       var name = l.read_while(is_name_part)
-      yield Token{kind: if keywords.has(name) { Kind.keyword } else { Kind.name }, text: name, position: position}
+      yield Token{kind: if keywords.has(name) { Kind.keyword } else { Kind.name }, text: name, position}
     } else if char == "\"" {
       l.advance()
-      yield Token{kind: Kind.text, text: l.read_text(position), position: position}
+      yield Token{kind: Kind.text, text: l.read_text(position), position}
     } else if long_symbols.has(pair) {
-      yield Token{kind: Kind.symbol, text: l.advance() + l.advance(), position: position}
+      yield Token{kind: Kind.symbol, text: l.advance() + l.advance(), position}
     } else if short_symbols.has(char) {
-      yield Token{kind: Kind.symbol, text: l.advance(), position: position}
+      yield Token{kind: Kind.symbol, text: l.advance(), position}
     } else {
-      throw TinyError{position: position, reason: "unexpected character ${char}"}
+      throw TinyError{position, reason: "unexpected character ${char}"}
     }
   }
 }

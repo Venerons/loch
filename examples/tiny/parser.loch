@@ -74,18 +74,18 @@ fn (p Parser) statement() Statement {
     p.expect("=")
     var value = p.expression(1)
     p.expect(";")
-    return Let{position: position, name: name, value: value}
+    return Let{position, name, value}
   } else if p.accept("fn") {
     var name = p.name()
-    return Let{position: position, name: name, value: p.function(position, name)}
+    return Let{position, name, value: p.function(position, name)}
   } else if p.accept("if") {
     return p.if_statement()
   } else if p.accept("while") {
     return While{condition: p.expression(1), body: p.block()}
   } else if p.accept("return") {
-    var value Expr = if p.at(";") { Literal{position: position} } else { p.expression(1) }
+    var value Expr = if p.at(";") { Literal{position} } else { p.expression(1) }
     p.expect(";")
-    return Return{value: value}
+    return Return{value}
   }
 
   var expr = p.expression(1)
@@ -94,8 +94,8 @@ fn (p Parser) statement() Statement {
   p.expect(";")
   if !assigns { return expr }
   switch target := expr.(type) {
-    case Variable: return Assign{position: position, name: target.name, value: value}
-    default: throw TinyError{position: position, reason: "only variables can be assigned"}
+    case Variable: return Assign{position, name: target.name, value}
+    default: throw TinyError{position, reason: "only variables can be assigned"}
   }
 }
 
@@ -106,7 +106,7 @@ fn (p Parser) if_statement() If {
   if p.accept("else") {
     no = if p.accept("if") { [p.if_statement()] } else { p.block() }
   }
-  return If{condition: condition, yes: yes, no: no}
+  return If{condition, yes, no}
 }
 
 fn (p Parser) block() []Statement {
@@ -129,7 +129,7 @@ fn list[T any](p Parser, element fn() T) []T {
 }
 
 fn (p Parser) function(position Position, name string) Function {
-  return Function{position: position, name: name, parameters: list(p, p.name), body: p.block()}
+  return Function{position, name, parameters: list(p, p.name), body: p.block()}
 }
 
 // Reads an expression whose operators have at least the given level.
@@ -139,19 +139,19 @@ fn (p Parser) expression(level int) Expr {
     var found = if p.current.kind == Kind.symbol { levels[p.current.text] } else { nil }
     if found == nil || found < level { return left }
     var operator = p.advance()
-    left = Binary{position: operator.position, operator: operator.text, left: left, right: p.expression(found + 1)}
+    left = Binary{position: operator.position, operator: operator.text, left, right: p.expression(found + 1)}
   }
 }
 
 fn (p Parser) unary() Expr {
   var position = p.current.position
   if p.at("-") || p.at("!") {
-    return Unary{position: position, operator: p.advance().text, operand: p.unary()}
+    return Unary{position, operator: p.advance().text, operand: p.unary()}
   }
   var expr = p.operand()
   for p.at("(") {
     position = p.current.position
-    expr = Call{position: position, function: expr, arguments: list(p, fn () Expr { return p.expression(1) })}
+    expr = Call{position, function: expr, arguments: list(p, fn () Expr { return p.expression(1) })}
   }
   return expr
 }
@@ -159,14 +159,14 @@ fn (p Parser) unary() Expr {
 fn (p Parser) operand() Expr {
   var position = p.current.position
   switch p.current.kind {
-    case Kind.number: return Literal{position: position, value: number(p.advance())}
-    case Kind.text: return Literal{position: position, value: p.advance().text}
-    case Kind.name: return Variable{position: position, name: p.advance().text}
+    case Kind.number: return Literal{position, value: number(p.advance())}
+    case Kind.text: return Literal{position, value: p.advance().text}
+    case Kind.name: return Variable{position, name: p.advance().text}
   }
   switch {
-    case p.accept("true"): return Literal{position: position, value: true}
-    case p.accept("false"): return Literal{position: position, value: false}
-    case p.accept("nil"): return Literal{position: position}
+    case p.accept("true"): return Literal{position, value: true}
+    case p.accept("false"): return Literal{position, value: false}
+    case p.accept("nil"): return Literal{position}
     case p.accept("fn"): return p.function(position, "a function")
     case p.accept("("):
       var expr = p.expression(1)

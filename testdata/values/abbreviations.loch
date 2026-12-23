@@ -1,0 +1,25 @@
+// In a literal, a name alone is both the member and the variable with its value.
+type Point struct { x, y int; label ?string }
+
+var x, y = 1, 2
+println(Point{x, y}, Point{y, x: 3})                // expect: Point{x: 1, y: 2, label: nil} Point{x: 3, y: 2, label: nil}
+println({x, y}, {x}, {x, "z": 3, [tostring(y)]: 4}) // expect: {x: 1, y: 2} {x: 1} {x: 1, z: 3, "2": 4}
+println({
+  x,
+  y,
+}.length) // expect: 2
+
+// The types are checked and converted as usual.
+var numbers map[string]float = {x, y}
+println(numbers, typeof(numbers)) // expect: {x: 1, y: 2} map[string]float
+fn point(x int, y int, label string) Point {
+  return Point{
+    x, y,
+    label,
+  }
+}
+println(point(5, 6, "a")) // expect: Point{x: 5, y: 6, label: "a"}
+
+// The variable can come from a function or from an enclosing block.
+var make = fn (x) object { return {x, y} }
+println(make("a"), if x == 1 { {x} } else { {} }) // expect: {x: "a", y: 2} {x: 1}

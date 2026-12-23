@@ -1221,9 +1221,9 @@ Composite literals create new arrays, maps, objects and structs each time they a
 CompositeLit = ArrayLit | MapLit | StructLit .
 ArrayLit     = "[" [ ExpressionList [ "," ] ] "]" .
 MapLit       = "{" [ KeyValue { "," KeyValue } [ "," ] ] "}" .
-KeyValue     = ( MemberName | "[" Expression "]" | Expression ) ":" Expression .
+KeyValue     = ( MemberName | "[" Expression "]" | Expression ) ":" Expression | identifier .
 StructLit    = TypeName [ TypeArgs ] "{" [ FieldValue { "," FieldValue } [ "," ] ] "}" .
-FieldValue   = MemberName ":" Expression .
+FieldValue   = MemberName ":" Expression | identifier .
 ```
 
 ### Array literals
@@ -1239,7 +1239,7 @@ var d = []                // []any
 
 ### Map and object literals
 
-A map literal lists the entries of a new map. A key written as a plain name stands for the string with that name, as in JavaScript: `{name: "ada"}` is the same as `{"name": "ada"}`. To use the value of a variable as a key, enclose it in brackets: `{[key]: value}`. Other keys, such as numbers, are written as expressions.
+A map literal lists the entries of a new map. A key written as a plain name stands for the string with that name, as in JavaScript: `{name: "ada"}` is the same as `{"name": "ada"}`. To use the value of a variable as a key, enclose it in brackets: `{[key]: value}`. Other keys, such as numbers, are written as expressions. A name alone is both the key and the variable that contains the value: `{name, age: 36}` is the same as `{name: name, age: 36}`.
 
 The type of a map literal is taken from the context, if it is assigned to a variable, passed to a parameter or returned as a result of known map type. Otherwise, it is an [`object`](#objects), and its keys must be strings.
 
@@ -1255,9 +1255,11 @@ An expression statement cannot begin with `{`. In the header of an `if`, `for` o
 
 ### Struct literals
 
-A struct literal names the struct type and gives a value to every field, in any order. Fields of type `any` or of an optional type may be omitted, and are then `nil`.
+A struct literal names the struct type and gives a value to every field, in any order. Fields of type `any` or of an optional type may be omitted, and are then `nil`. A name alone, as in map literals, is both the field and the variable that contains its value.
 
 ```
+fn point(x int, y int) Point { return Point{x, y} } // the same as Point{x: x, y: y}
+
 var p = Point{x: 1, y: 2}
 var u = User{name: "ada", age: 36, email: nil}
 var s = Stack[int]{items: []}

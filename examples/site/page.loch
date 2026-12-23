@@ -37,10 +37,10 @@ export fn read_page(source string, path string) Page {
   var start = 0
   if lines.length > 0 && lines[0] == "---" {
     var length = lines[1:].position("---")
-    if length == nil { throw PageError{path: path, line: 1, reason: "the properties are not terminated by ---"} }
+    if length == nil { throw PageError{path, line: 1, reason: "the properties are not terminated by ---"} }
     for i, line in lines[1:length + 1] {
       var name, value = line.cut(":")
-      if value == nil { throw PageError{path: path, line: i + 2, reason: "expected \"name: value\""} }
+      if value == nil { throw PageError{path, line: i + 2, reason: "expected \"name: value\""} }
       properties[name.trim()] = value.trim()
     }
     start = length + 2
