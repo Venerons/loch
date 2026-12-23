@@ -55,19 +55,22 @@ func TestTodo(t *testing.T) {
 		output    string
 	}{
 		{"list", 0, "0 to do\n"},
-		{"add buy the milk --due 2027-01-31", 0, "added 1: buy the milk\n"},
+		{"add buy the milk --due 2020-01-31", 0, "added 1: buy the milk\n"},
 		{"add read", 0, "added 2: read\n"},
-		{"add --due 2027-01-05 call Ada", 0, "added 3: call Ada\n"},
+		{"add --due 2020-01-05 call Ada", 0, "added 3: call Ada\n"},
+		{"add --due 9999-12-31 sleep", 0, "added 4: sleep\n"},
 		{"done 1", 0, "done: buy the milk\n"},
-		{"list", 0, "  3 [ ] call Ada  2027-01-05\n  2 [ ] read\n2 to do\n"},
+		{"list", 0, "  3 [ ] call Ada  2020-01-05 (late)\n  4 [ ] sleep     9999-12-31\n  2 [ ] read\n3 to do\n"},
 		{"remove 2", 0, "removed: read\n"},
-		{"list --all", 0, "  3 [ ] call Ada      2027-01-05\n  1 [x] buy the milk  2027-01-31\n1 to do\n"},
+		{"remove 4", 0, "removed: sleep\n"},
+		{"list --all", 0, "  3 [ ] call Ada      2020-01-05 (late)\n  1 [x] buy the milk  2020-01-31\n1 to do\n"},
 		{"done 2", 1, "todo: there is no item 2\n"},
 		{"done 99999999999999999999", 1, "todo: cannot convert"},
 		{"", 2, usage("no command given")},
 		{"sing", 2, usage("unknown command sing")},
 		{"add", 2, usage("add requires a title")},
-		{"add x --due 2027-1-31", 2, usage("--due requires a date, such as 2027-01-31")},
+		{"add x --due 2027-1-31", 2, usage("cannot convert \"2027-1-31\" to a date: it must be written as 2027-01-31")},
+		{"add x --due 2027-02-30", 2, usage("cannot convert \"2027-02-30\" to a date: this day does not exist")},
 		{"add x --due", 2, usage("--due requires a date, such as 2027-01-31")},
 		{"list --full", 2, usage("unknown option --full")},
 		{"done milk", 2, usage("done requires the number of an item")},
@@ -149,9 +152,10 @@ func TestSite(t *testing.T) {
 	}
 
 	// All the wrong pages are reported, and the others are created.
-	writeFiles(t, source, map[string]string{"bad.md": "---\ntitle\n---\n", "worse.md": "---\ntitle: x\n"})
+	writeFiles(t, source, map[string]string{"bad.md": "---\ntitle\n---\n", "date.md": "---\ntitle: x\ndate: 2027-02-30\n---\n", "worse.md": "---\ntitle: x\n"})
 	text, status := runExample(t, "site/main.loch", source, output)
 	if status != 1 || text != "site: bad.md:2: expected \"name: value\"\n"+
+		"site: date.md:3: cannot convert \"2027-02-30\" to a date: this day does not exist\n"+
 		"site: worse.md:1: the properties are not terminated by ---\n4 pages, 1 other files\n" {
 		t.Errorf("got status %d and output\n%s", status, text)
 	}

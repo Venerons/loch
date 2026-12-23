@@ -7,6 +7,7 @@
 import "std/errors"
 import "std/io"
 import "std/os"
+import "std/time"
 import . "std/arrays"
 import . "std/strings"
 import . "./store"
@@ -26,7 +27,7 @@ fn (e UsageError) message() string { return e.reason }
 type Command struct {
   name string
   words []string
-  due ?string
+  due ?time.Date
   all bool
 }
 
@@ -39,10 +40,8 @@ fn parse(args []string) Command {
         command.all = true
       case "--due":
         i++
-        if i == args.length || !is_date(args[i]) {
-          throw UsageError{reason: "--due requires a date, such as 2027-01-31"}
-        }
-        command.due = args[i]
+        if i == args.length { throw UsageError{reason: "--due requires a date, such as 2027-01-31"} }
+        command.due = parse_date(args[i])
       default:
         if args[i].starts_with("--") { throw UsageError{reason: "unknown option ${args[i]}"} }
         command.words.push(args[i])
@@ -51,10 +50,12 @@ fn parse(args []string) Command {
   return command
 }
 
-fn is_date(text string) bool {
-  var parts = text.split("-")
-  var lengths = parts.map_all(fn (part) int { return part.length })
-  return parts.every(is_digit) && tostring(lengths) == "[4, 2, 2]"
+fn parse_date(text string) time.Date {
+  try {
+    return time.parse_date(text)
+  } catch e errors.ConversionError {
+    throw UsageError{reason: e.message()}
+  }
 }
 
 // Returns the number of the item that a command is about.
@@ -71,7 +72,8 @@ fn show(items []Item, all bool) {
   for item in visible {
     var mark = if item.state == State.done { "x" } else { " " }
     var number = tostring(item.id).pad_start(3, " ")
-    println("${number} [${mark}] ${item.title.pad_end(width, " ")}  ${item.due ?? ""}".trim_end())
+    var late = if item.is_late() { " (late)" } else { "" }
+    println("${number} [${mark}] ${item.title.pad_end(width, " ")}  ${item.due ?? ""}${late}".trim_end())
   }
   println("${items.count(fn (item) bool { return item.state == State.open })} to do")
 }

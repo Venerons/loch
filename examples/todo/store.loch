@@ -2,6 +2,7 @@
 import "std/errors"
 import "std/json"
 import "std/os"
+import "std/time"
 import . "std/arrays"
 
 export type State enum { open, done }
@@ -11,6 +12,12 @@ export type Item struct {
   title string
   state State
   due ?string // a date, such as "2027-01-31"
+}
+
+// Reports whether the item should already have been done.
+fn (i Item) is_late() bool {
+  var due = i.due
+  return due != nil && i.state == State.open && time.parse_date(due) < time.today()
 }
 
 export type Store struct {
@@ -38,9 +45,9 @@ fn (s Store) save() {
   os.rename(temporary, s.path)
 }
 
-fn (s Store) add(title string, due ?string) Item {
+fn (s Store) add(title string, due ?time.Date) Item {
   var last = s.items.reduce(0, fn (id, item) int { return max(id, item.id) })
-  var item = Item{id: last + 1, title, state: State.open, due}
+  var item = Item{id: last + 1, title, state: State.open, due: if due != nil { tostring(due) } else { nil }}
   s.items.push(item)
   return item
 }
