@@ -238,7 +238,9 @@ func (in *Interpreter) call(n *ast.Call, s *scope) []Value {
 // that they are compatible.
 func (in *Interpreter) prepareCall(n *ast.Call, s *scope) (*Function, []Value) {
 	callee, receiver := in.evaluateCallee(n.Function, s)
-	if n.Instance != nil {
+	// In x.f(...), if x is dynamic, the instance is that of the function f, but x
+	// may have a member f.
+	if n.Instance != nil && callee.kind() == types.Function && callee.asFunction().typ == n.Instance.Generic.Type {
 		callee = in.instantiate(callee, n.Instance)
 	}
 	arguments := in.evaluateList(n.Arguments, s)

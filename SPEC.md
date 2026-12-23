@@ -870,7 +870,7 @@ pick(circle, square)                                 // check-time error
 pick[Shape](circle, square)                          // ok
 ```
 
-A call with [uniform function call syntax](#uniform-function-call-syntax) always infers the type arguments: to write them, use the ordinary syntax.
+A call with [uniform function call syntax](#uniform-function-call-syntax) always infers the type arguments: to write them, use the ordinary syntax. This also applies if the type of `x` in `x.f(…)` is `any`: the type parameters that only `x` could determine are `any`, whatever it contains at run time. A function with a parameter `[]T` then requires a `[]any`, and throws a `TypeError` if `x` holds a `[]int`: in this case, convert it first, as in `[]int(x).f(…)`.
 
 ### Recursive generic types
 
@@ -1327,7 +1327,7 @@ The selector `x.f` denotes, in order of precedence:
 
 The choice depends on the static type of `x`. For example, if `x` has an interface type without a method `f`, `x.f()` calls the function `f`, even if the actual type of `x` has a method with that name.
 
-If `x` has static type `any`, rules 1 to 3 are applied at run time to the actual value; rule 4 is decided at check time. A selector that matches nothing is a check-time error, or a `TypeError` at run time. A selector on `nil` throws a `NilError`; on a value of optional type, it is a check-time error unless the value has been [narrowed](#narrowing). On a value of [union](#union-types) type, all the members must have `f`, with the same type.
+If `x` has static type `any`, rules 1 to 3 are applied at run time to the actual value; rule 4 is decided at check time. If a function `f` is in scope, the function literals passed to `x.f` take from its parameters the types that they do not declare. A selector that matches nothing is a check-time error, or a `TypeError` at run time. A selector on `nil` throws a `NilError`; on a value of optional type, it is a check-time error unless the value has been [narrowed](#narrowing). On a value of [union](#union-types) type, all the members must have `f`, with the same type.
 
 ### Uniform function call syntax
 

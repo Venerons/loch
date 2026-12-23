@@ -1,0 +1,49 @@
+// Generic functions called as x.f(...), when x is dynamic.
+fn select_all[T any](xs []T, test fn(T) bool) []T {
+  var result []T = []
+  for x in xs { if test(x) { result.push(x) } }
+  return result
+}
+
+fn fold[T, U any](xs []T, start U, f fn(U, T) U) U {
+  var result = start
+  for x in xs { result = f(result, x) }
+  return result
+}
+
+fn kind[T any](x T) string { return typeof(x) }
+fn both[T, U any](a T, b U) string { return "${a}-${b}" }
+fn apply(x any, f fn(any) bool) bool { return f(x) }
+fn all[T any](first T, others ...T) []T { return others }
+
+var d any = [3, "a", nil]
+println(d.select_all(fn (x) { return x != nil }))                                     // expect: [3, "a"]
+println(typeof(d.select_all(fn (x) bool { return true })))                            // expect: []any
+println(d.fold("", fn (r, x) { return r + tostring(x) }))                             // expect: 3anil
+println(d.select_all(fn (x) { return x != nil }).fold(0, fn (n, x) { return n + 1 })) // expect: 2
+println(d.kind(), d.both(1))                                                          // expect: []any [3, "a", nil]-1
+println(d.all(1, "b"), d.all())                                                       // expect: [1, "b"] []
+println(d.apply(fn (x) { return x.length == 3 }))                                     // expect: true
+var t = spawn d.kind()
+println(t.wait()) // expect: []any
+
+// The entries and the methods of the actual value come first.
+var o any = {kind: fn () { return "own" }, select_all: fn (f) { return f(2) }, xs: []any([1, 2])}
+println(o.kind(), o.xs.kind())                     // expect: own []any
+println(o.select_all(fn (x) int { return x + 1 })) // expect: 3
+println(o.xs.select_all(fn (x) { return x > 1 }))  // expect: [2]
+var p = {xs: []any([1, 2])}
+println(p.xs.select_all(fn (x) { return x > 1 }), p.kind()) // expect: [2] object
+
+type Box struct { items []any }
+fn (b Box) select_all(n) { return "own ${n}" }
+d = Box{items: []}
+println(d.select_all(1)) // expect: own 1
+
+// The parameter is a []any, because the type of the elements is not known when
+// the program is checked.
+var typed any = [1, 2]
+try { println(typed.select_all(fn (x) { return true })) } catch e { println(e) } // expect: TypeError: cannot use []int as []any in argument 1 of select_all
+try { println(o.xs.select_all()) } catch e { println(e) }                        // expect: TypeError: select_all expects 2 arguments, not 1
+try { println(o.xs.select_all(1)) } catch e { println(e) }                       // expect: TypeError: cannot use int as fn(any) bool in argument 2 of select_all
+try { println(o.missing(1)) } catch e { println(e) }                             // expect: NilError: cannot call nil

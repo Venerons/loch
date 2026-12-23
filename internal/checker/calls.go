@@ -115,7 +115,13 @@ func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) resu
 	object := c.expression(selector.Object, s)
 	selector.Uniform = false
 	if t := member(object, selector.Name); t != nil {
-		c.present(selector.Object, object, s)
+		if c.present(selector.Object, object, s); t.Kind == types.Any {
+			// Even if the actual value has no such member, there may be a function.
+			if sym := s.lookup(selector.Name); sym != nil && sym.builtin == "" && sym.typ != nil && base(sym.typ).Kind == types.Function &&
+				(sym.kind == constantSymbol || sym.kind == variableSymbol) {
+				return c.callDynamicMember(n, sym, &argument{selector.Object, types.AnyType}, s)
+			}
+		}
 		if base(object).Kind == types.Task && selector.Name == "wait" && len(n.Arguments) > 1 {
 			c.fail(n.Pos(), "wait expects at most 1 arguments, not %d", len(n.Arguments))
 		}
@@ -131,6 +137,39 @@ func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) resu
 	}
 	c.noMember(selector, object)
 	return c.callType(n, "", types.AnyType, nil, s)
+}
+
+// callDynamicMember checks a call x.f(...), where only at run time it will be
+// known whether x has a member f, and there is a function f that is called if it
+// does not. Nothing can be required of the arguments, but the function is still
+// useful to complete what the program does not say: its type arguments, if it is
+// generic, and the types of the function literals.
+func (c *Checker) callDynamicMember(n *ast.Call, sym *symbol, receiver *argument, s *scope) results {
+	t := base(sym.typ)
+	arguments, known := c.collectArguments(n, receiver, s)
+	count := len(arguments)
+	fits := known && (count == len(t.Parameters) || t.Variadic && !n.Spread && count >= len(t.Parameters)-1)
+	if g := sym.generic; g != nil {
+		inferred := newInference(g)
+		if fits {
+			c.infer(inferred, n, arguments, s)
+		}
+		n.Instance = g.Instantiate(inferred.arguments())
+		t = n.Instance.Type
+	}
+	for i, a := range arguments {
+		_, isFunction := a.expr.(*ast.FunctionLit)
+		switch {
+		case a.typ != nil:
+		case n.Spread && i == count-1:
+			c.spread(a.expr, types.AnyType, s)
+		case isFunction && fits:
+			c.expressionFor(a.expr, t.Parameters[min(i, len(t.Parameters)-1)], s)
+		default:
+			c.expression(a.expr, s)
+		}
+	}
+	return unknownResults
 }
 
 // callType checks a call to a function of type t. The name, if known, is used

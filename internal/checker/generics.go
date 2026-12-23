@@ -192,7 +192,7 @@ func (c *Checker) callGeneric(n *ast.Call, name string, g *types.Generic, receiv
 	if known && !c.checkCount(n, name, g.Type, arguments, s) {
 		return unknownResults
 	}
-	inferred := &inference{generic: g, found: make(map[*types.Type]*types.Type), exact: make(map[*types.Type]bool)}
+	inferred := newInference(g)
 	if known {
 		inferred.conflict = func(parameter, one, other *types.Type) {
 			c.fail(n.Pos(), "the type %s could be %v or %v: write it explicitly, as in %s[...]", parameter.Name, one, other, name)
@@ -224,6 +224,14 @@ type inference struct {
 	dynamic bool
 	// conflict is called if two arguments require different types.
 	conflict func(parameter, one, other *types.Type)
+}
+
+// newInference returns an inference that ignores the conflicts.
+func newInference(g *types.Generic) *inference {
+	return &inference{
+		generic: g, found: make(map[*types.Type]*types.Type), exact: make(map[*types.Type]bool),
+		conflict: func(parameter, one, other *types.Type) {},
+	}
 }
 
 // arguments returns the type arguments found, and any for the missing ones.
