@@ -1,0 +1,112 @@
+// A list of things to do, kept in the file todo.json of the current directory,
+// or in the one given by the environment variable TODO_FILE.
+//
+//   loch run main.loch add buy the milk --due 2027-01-31
+//   loch run main.loch list
+//   loch run main.loch done 1
+import "std/errors"
+import "std/io"
+import "std/os"
+import . "std/arrays"
+import . "std/strings"
+import . "./store"
+
+var usage = `Usage:
+
+  todo add TITLE... [--due YYYY-MM-DD]   add an item
+  todo list [--all]                      show the items to do, or all of them
+  todo done NUMBER                       mark an item as done
+  todo remove NUMBER                     delete an item`
+
+// UsageError is a mistake in the arguments of the program.
+type UsageError struct { reason string }
+fn (e UsageError) message() string { return e.reason }
+
+// Command contains the arguments, divided into words and options.
+type Command struct {
+  name string
+  words []string
+  due ?string
+  all bool
+}
+
+fn parse(args []string) Command {
+  if args.length == 0 { throw UsageError{reason: "no command given"} }
+  var command = Command{name: args[0], words: [], due: nil, all: false}
+  for i := 1; i < args.length; i++ {
+    switch args[i] {
+      case "--all":
+        command.all = true
+      case "--due":
+        i++
+        if i == args.length || !is_date(args[i]) {
+          throw UsageError{reason: "--due requires a date, such as 2027-01-31"}
+        }
+        command.due = args[i]
+      default:
+        if args[i].starts_with("--") { throw UsageError{reason: "unknown option ${args[i]}"} }
+        command.words.push(args[i])
+    }
+  }
+  return command
+}
+
+fn is_date(text string) bool {
+  var parts = text.split("-")
+  var lengths = parts.map_all(fn (part) int { return part.length })
+  return parts.every(is_digit) && tostring(lengths) == "[4, 2, 2]"
+}
+
+// Returns the number of the item that a command is about.
+fn (c Command) number() int {
+  if c.words.length != 1 || !c.words[0].is_digit() {
+    throw UsageError{reason: "${c.name} requires the number of an item"}
+  }
+  return int(c.words[0])
+}
+
+fn show(items []Item, all bool) {
+  var visible = items.filter(fn (item) bool { return all || item.state == State.open })
+  var width = visible.reduce(0, fn (width, item) int { return max(width, item.title.chars().length) })
+  for item in visible {
+    var mark = " "
+    if item.state == State.done { mark = "x" }
+    var number = tostring(item.id).pad_start(3, " ")
+    println("${number} [${mark}] ${item.title.pad_end(width, " ")}  ${item.due ?? ""}".trim_end())
+  }
+  println("${items.count(fn (item) bool { return item.state == State.open })} to do")
+}
+
+fn run(command Command) {
+  var store = load(os.env("TODO_FILE") ?? "todo.json")
+  switch command.name {
+    case "add":
+      if command.words.length == 0 { throw UsageError{reason: "add requires a title"} }
+      var item = store.add(command.words.join(" "), command.due)
+      store.save()
+      println("added ${item.id}: ${item.title}")
+    case "list":
+      show(store.sorted_items(), command.all)
+    case "done":
+      var item = store.item(command.number())
+      item.state = State.done
+      store.save()
+      println("done: ${item.title}")
+    case "remove":
+      var item = store.remove(command.number())
+      store.save()
+      println("removed: ${item.title}")
+    default:
+      throw UsageError{reason: "unknown command ${command.name}"}
+  }
+}
+
+try {
+  run(parse(os.args()))
+} catch e UsageError {
+  io.print_error("todo: ${e.message()}\n\n${usage}")
+  os.exit(2)
+} catch e errors.Error | errors.ConversionError | errors.NotFoundError | errors.IOError {
+  io.print_error("todo: ${e.message()}")
+  os.exit(1)
+}

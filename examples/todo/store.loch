@@ -1,0 +1,66 @@
+// The list of things to do, and the file that contains it.
+import "std/errors"
+import "std/json"
+import "std/os"
+import . "std/arrays"
+
+export type State enum { open, done }
+
+export type Item struct {
+  id int
+  title string
+  state State
+  due ?string // a date, such as "2027-01-31"
+}
+
+export type Store struct {
+  path string
+  items []Item
+}
+
+// Reads the list from a file. If the file does not exist, the list is empty.
+export fn load(path string) Store {
+  var store = Store{path: path, items: []}
+  try {
+    store.items = []Item(json.decode(os.read_file(path)))
+  } catch e errors.NotFoundError {
+    // This is the first time that the program is used.
+  } catch e errors.ParseError | errors.ConversionError | errors.TypeError {
+    throw errors.wrap(e, "${path} is not a valid list")
+  }
+  return store
+}
+
+fn (s Store) save() {
+  // If the program is interrupted while it is writing, the old file remains.
+  var temporary = s.path + ".new"
+  os.write_file(temporary, json.encode_pretty(s.items) + "\n")
+  os.rename(temporary, s.path)
+}
+
+fn (s Store) add(title string, due ?string) Item {
+  var last = s.items.reduce(0, fn (id, item) int { return max(id, item.id) })
+  var item = Item{id: last + 1, title: title, state: State.open, due: due}
+  s.items.push(item)
+  return item
+}
+
+// Returns the item with the given number, or throws an error.
+fn (s Store) item(id int) Item {
+  var item = s.items.find(fn (item) bool { return item.id == id })
+  if item == nil { throw errors.new("there is no item ${id}") }
+  return item
+}
+
+fn (s Store) remove(id int) Item {
+  var item = s.item(id)
+  s.items = s.items.filter(fn (other) bool { return other != item })
+  return item
+}
+
+// Returns the items to do, those with a date first, and then those done.
+fn (s Store) sorted_items() []Item {
+  return s.items.sorted_by(fn (item) string {
+    return "${int(item.state)} ${item.due ?? "z"}"
+  })
+}

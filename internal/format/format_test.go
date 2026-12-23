@@ -551,9 +551,14 @@ func comments(t *testing.T, source string) []string {
 }
 
 // scripts calls test for all the scripts in testdata that are syntactically
-// valid.
+// valid, and for the programs in examples.
 func scripts(t *testing.T, test func(t *testing.T, source string)) {
-	root := filepath.Join("..", "..", "testdata")
+	for _, directory := range []string{"testdata", "examples"} {
+		scriptsIn(t, filepath.Join("..", "..", directory), test)
+	}
+}
+
+func scriptsIn(t *testing.T, root string, test func(t *testing.T, source string)) {
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || filepath.Ext(path) != ".loch" {
 			return err
@@ -574,7 +579,8 @@ func scripts(t *testing.T, test func(t *testing.T, source string)) {
 	}
 }
 
-// TestScripts verifies that the scripts in testdata are in the canonical format.
+// TestScripts verifies that the scripts in testdata and examples are in the
+// canonical format.
 func TestScripts(t *testing.T) {
 	scripts(t, func(t *testing.T, source string) {
 		formatted, err := Source("test.loch", source)

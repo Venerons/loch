@@ -21,6 +21,7 @@ for u in users {
 This is an educational project: a language built from scratch to learn how interpreters work. The interpreter is written in Go.
 
 - The language is described in [SPEC.md](SPEC.md).
+- The directory [examples](examples) contains some programs written in Loch.
 - The implementation is in progress; see [CLAUDE.md](CLAUDE.md) for the architecture and the implementation stages.
 
 ## Building
