@@ -487,7 +487,7 @@ p.x = 10
 p.z = 3 // check-time error: Point has no field z
 ```
 
-Every field must have a type, which may be `any`. A struct literal must give a value to every field, except the fields of type `any`, which are `nil` if omitted. Accessing a field that does not exist is an error at check time, or a `TypeError` at run time if the struct is used through a value of type `any`.
+Every field must have a type, which may be `any`. A struct literal must give a value to every field, except those of type `any` or of an optional type, which are `nil` if omitted. Accessing a field that does not exist is an error at check time, or a `TypeError` at run time if the struct is used through a value of type `any`.
 
 Structs are reference types: assigning or passing a struct does not copy it, so a function that receives a struct can modify it. Use [`clone`](#built-in-functions) to obtain a copy. Two struct values are equal only if they are the same object.
 
@@ -1244,7 +1244,7 @@ An expression statement cannot begin with `{`. In the header of an `if`, `for` o
 
 ### Struct literals
 
-A struct literal names the struct type and gives a value to every field, in any order. Fields of type `any` may be omitted, and are then `nil`.
+A struct literal names the struct type and gives a value to every field, in any order. Fields of type `any` or of an optional type may be omitted, and are then `nil`.
 
 ```
 var p = Point{x: 1, y: 2}

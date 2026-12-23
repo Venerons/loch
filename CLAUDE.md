@@ -59,7 +59,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 ## Key design decisions
 
 - **Gradual typing.** Annotated or inferred code is checked before execution; unannotated code has the dynamic type `any` and is checked at run time. Values of type `any` flowing into typed variables are checked at run time (shallow check). `--strict` reports every implicit `any`.
-- **nil** exists only in `any` and in optional types `?T`, with narrowing and the `??` operator. Typed variables must be initialized (definite assignment for locals). No implicit zero values.
+- **nil** exists only in `any` and in optional types `?T`, with narrowing and the `??` operator. Typed variables must be initialized (definite assignment for locals). No implicit zero values. The fields that can be `nil` may be omitted in struct literals and in the objects converted to structs.
 - **Unions** `A | B` are static types only, like interfaces: values keep their actual type. No `nil` member (`?(A | B)`), no arithmetic, never inferred; only an `alias` can name a union. An incomplete type switch is not an error by itself.
 - **Generics** `fn f[T ordered](x T) T`, `type Stack[T any] ...`: instances are real types at run time (`Stack[int]` is not `Stack[string]`, and there is no conversion between them). A body is checked once, where it is declared, with only what the constraint guarantees: `any`, `comparable`, `hashable`, `ordered`, `number`, an interface or a union. `any` satisfies every constraint. Type arguments are inferred only from the arguments of a call. The interpreter keeps one syntax tree per generic function, and each call carries its type arguments.
 - **Conditions must be `bool`**: there is no truthiness.

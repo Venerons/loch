@@ -379,7 +379,7 @@ func (c *Checker) structLiteral(n *ast.StructLit, s *scope) *types.Type {
 		}
 	}
 	for _, field := range t.Fields {
-		if !given[field.Name] && field.Type.Kind != types.Any {
+		if !given[field.Name] && !types.Assignable(types.NilType, field.Type) {
 			c.fail(n.Pos(), "the field %s of %v has no value", field.Name, t)
 		}
 	}

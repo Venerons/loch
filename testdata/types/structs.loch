@@ -22,7 +22,10 @@ var copy = clone(p)
 copy.x = 5
 println(p.x, copy.x) // expect: 0 5
 
-// Fields of type any may be omitted.
+// The fields that can be nil may be omitted.
+println(User{name: "ada", age: 36}) // expect: User{name: "ada", age: 36, email: nil, extra: nil}
+type Optional[T any] struct { value ?T }
+println(Optional[int]{}, Optional[int]{value: 1}) // expect: Optional[int]{value: nil} Optional[int]{value: 1}
 var u = User{
   age: 36,
   name: "ada",

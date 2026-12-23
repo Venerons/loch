@@ -32,7 +32,7 @@ type Command struct {
 
 fn parse(args []string) Command {
   if args.length == 0 { throw UsageError{reason: "no command given"} }
-  var command = Command{name: args[0], words: [], due: nil, all: false}
+  var command = Command{name: args[0], words: [], all: false}
   for i := 1; i < args.length; i++ {
     switch args[i] {
       case "--all":
