@@ -44,10 +44,21 @@ func TestLibrary(t *testing.T) {
 		implemented := in.libraryFunctions[path]
 		declared := make(map[string]bool)
 		for _, statement := range module.Statements {
-			if n, ok := statement.(*ast.FunctionDecl); ok && n.Function.Body == nil {
-				declared[n.Name] = true
-				if implemented[n.Name] == nil {
-					t.Errorf("%s: %s is not implemented", n.Pos(), n.Name)
+			name := ""
+			switch n := statement.(type) {
+			case *ast.FunctionDecl:
+				if n.Function.Body == nil {
+					name = n.Name
+				}
+			case *ast.MethodDecl:
+				if n.Function.Body == nil {
+					name = n.Static.Name + "." + n.Name
+				}
+			}
+			if name != "" {
+				declared[name] = true
+				if implemented[name] == nil {
+					t.Errorf("%s: %s is not implemented", statement.Pos(), name)
 				}
 			}
 		}

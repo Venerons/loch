@@ -1088,7 +1088,7 @@ fn divmod(a, b int) (int, int) {
 }
 ```
 
-If the function declares results, its body must end with a `return` or `throw` statement on every path. A loop without condition that contains no `break` for it never ends, so nothing is required after it; a `switch` covers every path only if it has a `default` clause, or if it is a [type switch](#type-switches) on a union type whose cases include all the members. A `select` always executes one of its cases, so it covers every path even without `default`. A function declaration without a body declares a function implemented by the runtime; it may only appear in modules of the standard library.
+If the function declares results, its body must end with a `return` or `throw` statement on every path. A loop without condition that contains no `break` for it never ends, so nothing is required after it; a `switch` covers every path only if it has a `default` clause, or if it is a [type switch](#type-switches) on a union type whose cases include all the members. A `select` always executes one of its cases, so it covers every path even without `default`. A declaration of a function or method without a body declares one implemented by the runtime; it may only appear in modules of the standard library.
 
 ## Methods
 
@@ -1955,7 +1955,7 @@ Only one task executes Loch code at any given time. A task runs without interrup
 
 - waiting for a task with `wait`, if it has not ended yet;
 - sending to or receiving from a channel, and `select`, if the operation cannot be performed immediately;
-- blocking operations of the standard library, such as `time.sleep` the functions of [`std/os`](#stdos) that access files, and those of [`std/io`](#stdio) that read the input;
+- blocking operations of the standard library, such as `time.sleep`, the functions of [`std/os`](#stdos) that access files, and those of [`std/io`](#stdio) that read the input;
 - the end of the task.
 
 The tasks that can proceed take turns, in the order in which they became able to do so: a new task when it was created, a task that was waiting when its wait ended. The order of execution is therefore predictable, except for what depends on time, on I/O and on the random choices of `select`.
@@ -1970,6 +1970,8 @@ Durations are numbers of seconds, of type `float`. This applies to `t.wait(timeo
 
 - `time.sleep(duration float)`, which suspends the current task for the given duration. If the duration is zero or negative, it only lets the other tasks run;
 - the units `time.millisecond` (`0.001`), `time.second` (`1.0`), `time.minute` (`60.0`) and `time.hour` (`3600.0`), variables of type `float` that make durations more readable.
+
+The rest of the module, which is about moments and dates, is described in [std/time](#stdtime).
 
 ```
 import "std/time"
@@ -2079,7 +2081,7 @@ Function | Description
 
 # Standard library
 
-The standard library is a set of modules, whose paths begin with `std/`. In this document, `std/errors` is described in [Errors and exceptions](#errors-and-exceptions), `std/sync` in [Synchronization](#synchronization) and `std/time` in [Durations](#durations).
+The standard library is a set of modules, whose paths begin with `std/`. In this document, `std/errors` is described in [Errors and exceptions](#errors-and-exceptions), `std/sync` in [Synchronization](#synchronization) and the durations of `std/time` in [Durations](#durations).
 
 Two modules never export the same name, and none exports a predeclared one: any number of them can be imported with `import .`, which is required to call their functions with [uniform function call syntax](#uniform-function-call-syntax). Functions that search for something return `nil` if there is nothing to return. Those that receive a value they cannot accept throw an `errors.ArgumentError`.
 
@@ -2366,6 +2368,74 @@ var price = 1234.5
 "#" + (10).to_base(16).pad_start(2, "0") // "#0a"
 from_base("ff", 16)                      // 255
 ```
+
+## std/time
+
+Durations, moments and dates. The function `sleep` and the units of time are described in [Durations](#durations).
+
+A *moment* is the number of seconds since the beginning of 1970 in UTC, of type `float`, known as Unix time. It is negative before 1970. The difference between two moments is a duration, and a moment plus a duration is another moment.
+
+Name | Description
+--- | ---
+`now() float` | The current moment.
+`clock() float` | The time elapsed since a moment that never changes during the execution of the program. The difference between two results is an exact duration, even if the clock of the computer is adjusted in the meantime.
+`date(year int, month int, day int) Date` | A date. It must exist.
+`today() Date` | The current date.
+`parse_date(text string) Date` | The date that a text such as `"2027-01-31"` represents.
+`local(moment float) DateTime` | The date and time of a moment, in the time zone of the computer.
+`utc(moment float) DateTime` | The date and time of a moment, in UTC.
+`parse_date_time(text string) DateTime` | The date and time that a text such as `"2027-01-31T15:04:05+01:00"` represents.
+
+`Date` is a struct that represents a day, with the fields `year`, `month` and `day`, of type `int`. Months and days begin from 1.
+
+Method of `Date` | Description
+--- | ---
+`weekday() int` | The day of the week, from 1 (Monday) to 7 (Sunday).
+`add_days(count int) Date` | The date `count` days later, or earlier if `count` is negative.
+`add_months(count int) Date` | The same day of another month, or the last day of that month if it is shorter: one month after January 31 is February 28 or 29.
+`days_until(other Date) int` | The number of days from this date to the other, negative if the other comes first.
+`moment() float` | The moment when the day begins, in the time zone of the computer.
+`utc_moment() float` | The moment when the day begins in UTC.
+
+`DateTime` is a struct that represents a moment as it appears on the calendar and on the clock of a place. Its fields are `year`, `month`, `day`, `hour`, `minute`, `second` and `microsecond`, of type `int`, and `offset`, a duration of type `float`: how far that clock is ahead of UTC, or behind it if it is negative.
+
+Method of `DateTime` | Description
+--- | ---
+`date() Date` | The day, without the time.
+`moment() float` | The moment that it represents.
+
+Both types define [`__compare`](#metamethods), so their values can be compared and sorted, but they cannot be the keys of a map: use the text of a date instead. Two values of type `DateTime` with different offsets are equal if they represent the same moment.
+
+```
+import "std/time"
+
+var due = time.parse_date("2027-01-31")
+due.add_months(1)            // 2027-02-28
+due.weekday()                // 7
+due < time.date(2027, 2, 1)  // true
+time.today().days_until(due) // the days that remain
+
+var departure = time.parse_date_time("2027-01-31T15:04:05+01:00")
+time.utc(departure.moment())           // 2027-01-31T14:04:05Z
+time.local(time.now() + 2 * time.hour) // two hours from now
+```
+
+Texts follow the standard [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html), of which these forms are accepted:
+
+- a date is `YYYY-MM-DD`;
+- a date and time is a date, the letter `T`, the time and the offset, such as `2027-01-31T15:04:05.25+01:00`;
+- the time is `HH:MM` or `HH:MM:SS`. The seconds can have a fraction, after a period or a comma, whose digits after the sixth are ignored;
+- the offset is `Z` for UTC, or a sign followed by `HH:MM` or `HH`. It cannot be omitted, because without it the text does not represent a moment.
+
+The other forms of the standard are not accepted: those without hyphens and colons, weeks, days of the year, incomplete dates, the hour `24` and the leap second `60`. The standard also excludes the offset `-00:00`, a space instead of the `T`, and lowercase letters, which other formats allow. If a text is not valid, a `ConversionError` is thrown.
+
+[`tostring`](#built-in-functions) and `println` write values in the same format: always with the seconds, with the fraction only if it is not zero, and with `Z` if the offset is zero. The text can therefore be read again. To write a moment without the fraction, remove it first: `time.local(int(time.now()))`.
+
+The years go from 0 to 9999. An `ArgumentError` is thrown if a date does not exist, or if the result of an operation would be outside these years. The fields can be modified, and a struct literal can contain any number: the operations that need a valid value, which are all except comparisons between dates, `date` and `tostring`, throw an `ArgumentError` if it is not.
+
+Moments are rounded to microseconds. The only time zones are UTC and that of the computer, whose rules determine the offset of each moment, including daylight saving time. If the clocks change at midnight, the day begins at the first moment that belongs to it. Offsets are rounded to whole minutes, which only matters for the times before the introduction of time zones.
+
+For [`std/json`](#stdjson), both types are structs like the others, and become objects. To write them as texts, use fields of type `string`, with `tostring` and `parse_date`.
 
 # The loch command
 

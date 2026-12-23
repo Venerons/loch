@@ -1,0 +1,102 @@
+import "std/errors"
+import "std/time"
+import . "std/arrays"
+import . "std/strings"
+
+// Days.
+var due = time.parse_date("2027-01-31")
+println(due, due.year, due.month, due.day, typeof(due))                                                        // expect: 2027-01-31 2027 1 31 Date
+println(time.date(2027, 1, 31) == due, time.date(2027, 2, 1) > due, time.date(2026, 12, 31) < due, due != due) // expect: true true true false
+println([due, time.date(999, 1, 2), time.date(2027, 1, 4)].sorted())                                           // expect: [0999-01-02, 2027-01-04, 2027-01-31]
+println(due.weekday(), due.add_days(1).weekday(), time.date(2026, 12, 23).weekday())                           // expect: 7 1 3
+println(due.add_days(1), due.add_days(-31), due.add_days(0), due.add_days(365))                                // expect: 2027-02-01 2026-12-31 2027-01-31 2028-01-31
+println(due.add_months(1), due.add_months(13), due.add_months(-1), due.add_months(-2), due.add_months(3))      // expect: 2027-02-28 2028-02-29 2026-12-31 2026-11-30 2027-04-30
+println(due.days_until(time.date(2027, 3, 1)), due.days_until(time.date(2026, 1, 31)), due.days_until(due))    // expect: 29 -365 0
+println(time.date(0, 1, 1).days_until(time.date(9999, 12, 31)), time.date(2000, 2, 29), time.date(0, 1, 1))    // expect: 3652424 2000-02-29 0000-01-01
+
+// Moments are Unix time, like the results of now.
+println(time.date(1970, 1, 1).utc_moment(), time.date(1970, 1, 2).utc_moment(), time.date(1969, 12, 31).utc_moment()) // expect: 0 86400 -86400
+println(time.utc(due.utc_moment()), time.utc(due.utc_moment()).date() == due)                                         // expect: 2027-01-31T00:00:00Z true
+println(time.local(due.moment()).date() == due, time.local(due.moment() - 1).date() == due.add_days(-1))              // expect: true true
+var before = time.now()
+var today = time.today()
+var after = time.now()
+println(before <= after, after - before < 60)                                  // expect: true true
+println(time.local(before).date() <= today, today <= time.local(after).date()) // expect: true true
+println(today.moment() <= after, today.add_days(1).moment() > before)          // expect: true true
+var start = time.clock()
+time.sleep(5 * time.millisecond)
+println(time.clock() - start >= 0.004, start >= 0) // expect: true true
+
+// Days with a time.
+var t = time.utc(1801407845)
+println(t, t.year, t.month, t.day, t.hour, t.minute, t.second, t.microsecond, t.offset)    // expect: 2027-01-31T15:04:05Z 2027 1 31 15 4 5 0 0
+println(t.moment(), t.date(), typeof(t.date()), t.date() == due)                           // expect: 1.801407845e+09 2027-01-31 Date true
+println(time.utc(-0.5), time.utc(0.000001), time.utc(-0.0000001), time.utc(-0.5).moment()) // expect: 1969-12-31T23:59:59.5Z 1970-01-01T00:00:00.000001Z 1970-01-01T00:00:00Z -0.5
+var now = time.now()
+println(time.local(now).moment() == now, time.utc(now).moment() == now, time.local(now) == time.utc(now)) // expect: true true true
+println(time.parse_date_time(tostring(time.local(now))).moment() == now)                                  // expect: true
+
+var rome = time.parse_date_time("2027-01-31T15:04:05+01:00")
+println(rome, rome.hour, rome.offset == time.hour, t.moment() - rome.moment()) // expect: 2027-01-31T15:04:05+01:00 15 true 3600
+println(rome < t, rome == time.utc(rome.moment()), time.utc(rome.moment()))    // expect: true true 2027-01-31T14:04:05Z
+
+// The forms of ISO 8601 that are accepted.
+for text in [
+  "2027-01-31T15:04:05Z", "2027-01-31T15:04Z", "2027-01-31T15:04+01", "2027-01-31T15:04:05,5-03:30",
+  "2027-01-31T15:04:05.1234569Z", "2027-01-31T00:00:00+00:00", "0000-01-01T00:00:00+23:59",
+] { println(time.parse_date_time(text)) }
+// expect: 2027-01-31T15:04:05Z
+// expect: 2027-01-31T15:04:00Z
+// expect: 2027-01-31T15:04:00+01:00
+// expect: 2027-01-31T15:04:05.5-03:30
+// expect: 2027-01-31T15:04:05.123456Z
+// expect: 2027-01-31T00:00:00Z
+// expect: 0000-01-01T00:00:00+23:59
+
+// Those that are not.
+fn reason(e error) string {
+  var _, text = e.message().cut(": ")
+  return text ?? "?"
+}
+fn wrong_date(text string) string {
+  try { return tostring(time.parse_date(text)) } catch e errors.ConversionError { return reason(e) }
+}
+fn wrong(rest string) string {
+  var text = "2027-01-31" + rest
+  try { return tostring(time.parse_date_time(text)) } catch e errors.ConversionError { return reason(e) }
+}
+try { time.parse_date("tomorrow") } catch e { println(e) }                            // expect: ConversionError: cannot convert "tomorrow" to a date: it must be written as 2027-01-31
+println(wrong_date("2027-02-29"), wrong_date("2027-13-01"), wrong_date("2027-01-00")) // expect: this day does not exist this day does not exist this day does not exist
+for text in ["20270131", "2027-1-31", "2027-01-31\n", "", "2027-01", "2026-W52-3", "+2027-01-31", "2027-01-31T10:00Z"] {
+  assert(wrong_date(text) == "it must be written as 2027-01-31")
+}
+try { time.parse_date_time("now") } catch e { println(e) } // expect: ConversionError: cannot convert "now" to a date and time: it must be written as 2027-01-31T15:04:05+01:00
+for rest in ["", " 15:04:05Z", "t15:04:05Z", "T15:04:05z", "T15Z", "T150405Z", "T15:04:05+0100", "T15:04:05.Z", "T15:04.5Z", "T1:04:05Z"] {
+  assert(wrong(rest) == "it must be written as 2027-01-31T15:04:05+01:00")
+}
+println(wrong("T15:04:05"))                                               // expect: the offset from UTC is missing: write Z, or an offset such as +01:00
+println(wrong("T24:00:00Z"), wrong("T23:60Z"), wrong("T23:59:60Z"))       // expect: this time does not exist this time does not exist this time does not exist
+println(wrong("T15:04:05-00:00"), wrong("T15:04-00"), wrong("T15:04+24")) // expect: the offset -00:00 does not exist the offset -00 does not exist the offset +24 does not exist
+try { time.parse_date_time("2027-02-30T00:00Z") } catch e { println(e) }  // expect: ConversionError: cannot convert "2027-02-30T00:00Z" to a date and time: this day does not exist
+
+// Values that cannot be accepted.
+fn fails(action fn()) { try { action() } catch e errors.ArgumentError { println(e.message()) } }
+fails(fn () { time.date(2027, 2, 30) })               // expect: the day 2027-02-30 does not exist, or is not in a year from 0 to 9999
+fails(fn () { time.date(10000, 1, 1) })               // expect: the day 10000-01-01 does not exist, or is not in a year from 0 to 9999
+fails(fn () { time.date(9999, 12, 31).add_days(1) })  // expect: the resulting date would not be in a year from 0 to 9999
+fails(fn () { due.add_days(9223372036854775807) })    // expect: the resulting date would not be in a year from 0 to 9999
+fails(fn () { due.add_months(-9223372036854775808) }) // expect: the resulting date would not be in a year from 0 to 9999
+fails(fn () { time.utc(1e300) })                      // expect: the moment 1e+300 is not in a year from 0 to 9999
+fails(fn () { time.utc(253402300800) })               // expect: the moment 2.534023008e+11 is not in a year from 0 to 9999
+var zero = 0.0
+fails(fn () { time.local(zero / zero) }) // expect: the moment nan is not in a year from 0 to 9999
+
+// A literal can be wrong: the mistake is found by the operations.
+var impossible = time.Date{year: 2027, month: 2, day: 30}
+println(impossible)                   // expect: 2027-02-30
+fails(fn () { impossible.weekday() }) // expect: the day 2027-02-30 does not exist, or is not in a year from 0 to 9999
+fails(fn () { impossible.moment() })  // expect: the day 2027-02-30 does not exist, or is not in a year from 0 to 9999
+t.minute = 75
+fails(fn () { t.moment() }) // expect: 2027-01-31T15:75:05Z is not a valid date and time
+due.add_days(10000000)      // expect runtime error: ArgumentError: the resulting date would not be

@@ -1,6 +1,8 @@
 package interp
 
 import (
+	"slices"
+
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 )
@@ -20,23 +22,22 @@ func (in *Interpreter) library() map[string]map[string]nativeFunction {
 	}
 }
 
-// libraryFunction returns the function declared without a body by a module of
-// the standard library.
-func (in *Interpreter) libraryFunction(n *ast.FunctionDecl) *Function {
+// libraryFunction returns the body of a function that a module of the standard
+// library declares without one. For a method, the name is "Type.method".
+func (in *Interpreter) libraryFunction(declaration token.Position, name string) nativeFunction {
 	// The name of the file is the path of the module: see the package loader.
-	native := in.libraryFunctions[n.Pos().File][n.Name]
+	native := in.libraryFunctions[declaration.File][name]
 	if native == nil {
-		panic("the function " + n.Name + " of " + n.Pos().File + " has no body")
+		panic("the function " + name + " of " + declaration.File + " has no body")
 	}
-	return &Function{name: n.Name, typ: n.Function.Static, native: native}
+	return native
 }
 
-func (in *Interpreter) timeFunctions() map[string]nativeFunction {
-	return map[string]nativeFunction{
-		"sleep": func(pos token.Position, arguments []Value) []Value {
-			in.wakeAfter(arguments[0].asFloat())
-			in.suspend(pos)
-			return nil
-		},
-	}
+// libraryMethod returns a method declared without a body by a module of the
+// standard library. Its Go function receives the receiver as the first argument.
+func (in *Interpreter) libraryMethod(name string, n *ast.MethodDecl) *Function {
+	native := in.libraryFunction(n.Pos(), name)
+	return &Function{name: name, typ: n.Function.Static, native: func(pos token.Position, arguments []Value) []Value {
+		return native(pos, slices.Concat([]Value{in.current.native.receiver}, arguments))
+	}}
 }

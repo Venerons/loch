@@ -14,6 +14,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/loader"
@@ -29,10 +30,12 @@ const maxCallDepth = 10_000
 // Interpreter executes programs.
 type Interpreter struct {
 	// These can be set before executing a program.
-	Arguments   []string  // of the program; none by default
-	Input       *Input    // the standard input; empty by default
-	ErrorOutput io.Writer // the standard error; the same as output by default
+	Arguments   []string       // of the program; none by default
+	Input       *Input         // the standard input; empty by default
+	ErrorOutput io.Writer      // the standard error; the same as output by default
+	Location    *time.Location // the time zone of std/time; that of the computer by default
 
+	started  time.Time // when the interpreter was created
 	output   io.Writer
 	universe *scope // the predeclared names
 	session  *scope // the module of the interactive session, if there is one
@@ -67,7 +70,9 @@ func New(output io.Writer) *Interpreter {
 	in := &Interpreter{
 		Input:       NewInput(strings.NewReader("")),
 		ErrorOutput: output,
+		Location:    time.Local,
 
+		started:   time.Now(),
 		output:    output,
 		scheduler: newScheduler(),
 		methods:   make(map[*types.Type]map[string]*Function),
@@ -142,8 +147,13 @@ func (in *Interpreter) declareAll(statements []ast.Stmt, module *scope) {
 			if n.Static.Instance != nil {
 				receiver = n.Static.Instance.Generic.Name
 			}
-			method := in.newFunction(receiver+"."+n.Name, n.Function, module)
-			method.receiverName = n.Receiver.Name
+			var method *Function
+			if name := receiver + "." + n.Name; n.Function.Body == nil {
+				method = in.libraryMethod(name, n)
+			} else {
+				method = in.newFunction(name, n.Function, module)
+				method.receiverName = n.Receiver.Name
+			}
 			if in.methods[n.Static] == nil {
 				in.methods[n.Static] = make(map[string]*Function)
 			}
@@ -360,7 +370,7 @@ func (in *Interpreter) declareVariables(n *ast.VarDecl, s *scope) {
 func (in *Interpreter) declareFunction(n *ast.FunctionDecl, s *scope) {
 	var function *Function
 	if n.Function.Body == nil {
-		function = in.libraryFunction(n)
+		function = &Function{name: n.Name, typ: n.Function.Static, native: in.libraryFunction(n.Pos(), n.Name)}
 	} else {
 		function = in.newFunction(n.Name, n.Function, s)
 	}

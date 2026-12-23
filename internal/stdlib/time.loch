@@ -1,4 +1,10 @@
-// The module std/time: durations, which are numbers of seconds.
+// The module std/time: durations, moments and dates.
+//
+// A duration is a number of seconds, and a moment is the number of seconds since
+// the beginning of 1970 in UTC, known as Unix time. Dates and times follow the
+// standard ISO 8601.
+
+// Durations.
 
 export var millisecond float = 0.001
 export var second float = 1
@@ -8,3 +14,80 @@ export var hour float = 3600
 // Suspends the current task for the given duration. If it is zero or negative,
 // it only lets the other tasks run.
 export fn sleep(duration float)
+
+// Returns the current moment.
+export fn now() float
+
+// Returns the time elapsed since a moment that never changes during the execution
+// of the program. The difference between two results is an exact duration, while
+// between those of now the clock of the computer could be adjusted.
+export fn clock() float
+
+// Days.
+
+// Date is a day of the calendar. The months and the days begin from 1.
+export type Date struct { year, month, day int }
+
+// Returns a date, which must exist, in a year from 0 to 9999.
+export fn date(year int, month int, day int) Date
+
+// Returns the current date, in the time zone of the computer.
+export fn today() Date
+
+// Returns the date that a text such as "2027-01-31" represents.
+export fn parse_date(text string) Date
+
+// Returns the day of the week, from 1 (Monday) to 7 (Sunday).
+fn (d Date) weekday() int
+
+// Returns the date that comes the given number of days later, or earlier if it is
+// negative.
+fn (d Date) add_days(count int) Date
+
+// Returns the same day of another month, or the last day of that month if it is
+// shorter.
+fn (d Date) add_months(count int) Date
+
+// Returns the number of days from d to other, which is negative if other comes
+// first.
+fn (d Date) days_until(other Date) int
+
+// Returns the moment when the day begins, in the time zone of the computer.
+fn (d Date) moment() float
+
+// Returns the moment when the day begins in UTC.
+fn (d Date) utc_moment() float
+
+fn (d Date) __compare(other Date) int
+fn (d Date) __tostring() string
+
+// Days with a time.
+
+// DateTime is a moment, as it appears on the calendar and on the clock of a place
+// whose time differs from UTC by offset, a duration.
+export type DateTime struct {
+  year, month, day int
+  hour, minute, second, microsecond int
+  offset float
+}
+
+// Returns the date and time of a moment, in the time zone of the computer.
+export fn local(moment float) DateTime
+
+// Returns the date and time of a moment, in UTC.
+export fn utc(moment float) DateTime
+
+// Returns the date and time that a text such as "2027-01-31T15:04:05+01:00"
+// represents. The seconds and the minutes of the offset can be omitted, but not
+// the offset, which is Z for UTC.
+export fn parse_date_time(text string) DateTime
+
+// Returns the day, without the time.
+fn (t DateTime) date() Date
+
+// Returns the moment that t represents.
+fn (t DateTime) moment() float
+
+// Two values with different offsets are equal if they represent the same moment.
+fn (t DateTime) __compare(other DateTime) int
+fn (t DateTime) __tostring() string
