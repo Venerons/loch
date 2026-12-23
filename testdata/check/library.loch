@@ -1,4 +1,5 @@
 import . "std/arrays"
+import "std/fmt"
 import "std/io"
 import "std/json"
 import "std/math"
@@ -47,3 +48,7 @@ var age int = io.read_line()   // expect check error: cannot use ?string as int
 // Functions of std/json.
 json.decode([1])                  // expect check error: cannot use []int as string
 var bytes []byte = json.encode(1) // expect check error: cannot use string as []byte
+
+// Functions of std/fmt.
+println(fmt.fixed(1.5))           // expect check error: fixed expects 2 arguments, not 1
+println(fmt.grouped(1234.5, ",")) // expect check error: cannot use 1234.5 (float) as int

@@ -10,6 +10,7 @@ import (
 func (in *Interpreter) library() map[string]map[string]nativeFunction {
 	return map[string]map[string]nativeFunction{
 		"std/arrays":  in.arrayFunctions(),
+		"std/fmt":     in.formatFunctions(),
 		"std/io":      in.ioFunctions(),
 		"std/json":    in.jsonFunctions(),
 		"std/math":    in.mathFunctions(),

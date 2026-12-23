@@ -2269,6 +2269,35 @@ json.encode(task)        // {"title":"Study","level":"high","note":null}
 
 Both functions throw an exception if there are more than 10,000 arrays and objects inside each other.
 
+## std/fmt
+
+Numbers written in a given format.
+
+Name | Description
+--- | ---
+`fixed(x float, decimals int) string` | `x` with the given number of decimal places.
+`scientific(x float, decimals int) string` | Like `fixed`, but in scientific notation: `scientific(12345, 2)` is `"1.23e+04"`.
+`grouped(n int, separator string) string` | `n` with a separator between the groups of three digits.
+`to_base(n int, base int) string` | `n` in the given base. The digits after `9` are lowercase letters.
+`from_base(text string, base int) int` | The number that a text represents in the given base. The letters can also be uppercase.
+
+Like the function `round` of [`std/math`](#stdmath), `fixed` and `scientific` round halfway cases away from zero: `fixed(2.5, 0)` is `"3"`. What counts is the actual value of the `float`, so `fixed(2.675, 2)` is `"2.67"`, because the `float` nearest to 2.675 is a little smaller. A result made of zeros has no sign. Infinity and NaN are written as by `tostring`.
+
+An `ArgumentError` is thrown if `decimals` is not from 0 to 1000, or `base` from 2 to 36. If the text given to `from_base` is not a number in that base, or is out of the range of `int`, a `ConversionError` is thrown, as by the [conversion](#conversions) `int(text)`.
+
+There is no function that interprets a format, like `printf` in other languages: [string interpolation](#string-interpolation) combines the parts of a text, and `pad_start` and `pad_end` of [`std/strings`](#stdstrings) align them.
+
+```
+import . "std/fmt"
+import . "std/strings"
+
+var price = 1234.5
+"total: ${price.fixed(2)}"               // "total: 1234.50"
+(1234567).grouped(",")                   // "1,234,567"
+"#" + (10).to_base(16).pad_start(2, "0") // "#0a"
+from_base("ff", 16)                      // 255
+```
+
 # The loch command
 
 Loch programs are run with the `loch` command.

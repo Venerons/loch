@@ -1,0 +1,22 @@
+// The module std/fmt: numbers written in a given format. To align the results in
+// columns, use pad_start of std/strings.
+
+// Returns x with the given number of decimal places, from 0 to 1000. Like the
+// function round of std/math, it rounds halfway cases away from zero.
+export fn fixed(x float, decimals int) string
+
+// Like fixed, but in scientific notation: scientific(12345, 2) is "1.23e+04".
+export fn scientific(x float, decimals int) string
+
+// Returns n with a separator between the groups of three digits:
+// grouped(1234567, ",") is "1,234,567".
+export fn grouped(n int, separator string) string
+
+// Returns n in a base from 2 to 36. The digits after 9 are lowercase letters:
+// to_base(255, 16) is "ff".
+export fn to_base(n int, base int) string
+
+// Returns the number that a text represents in a base from 2 to 36. The letters
+// can also be uppercase. If the text is not a number in that base, or is out of
+// the range of int, it throws a ConversionError, like the conversion int(text).
+export fn from_base(text string, base int) int

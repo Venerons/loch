@@ -1,0 +1,51 @@
+import . "std/fmt"
+import . "std/math"
+import . "std/strings"
+
+// Decimal places. Halfway cases are rounded away from zero, as by round. The
+// number 2.675 is not one of them: the nearest float is a little smaller.
+println(fixed(3.14159, 2), fixed(2, 2), fixed(-1.5, 3), (1234.5).fixed(0), fixed(1e21, 1)) // expect: 3.14 2.00 -1.500 1235 1000000000000000000000.0
+println(fixed(2.5, 0), fixed(-2.5, 0), fixed(0.125, 2), fixed(2.675, 2), fixed(9.999, 2))  // expect: 3 -3 0.13 2.67 10.00
+for x in [0.5, 1.5, 2.5, -0.5, -3.5, 1.4999] { assert(int(fixed(x, 0)) == round(x), x) }
+println(fixed(-0.001, 2), fixed(-0.0, 1), fixed(0.1, 20))                                                                                // expect: 0.00 0.0 0.10000000000000000555
+println(fixed(inf, 2), fixed(-inf, 2), fixed(nan, 2), fixed(1.0 / 3, 1000).length)                                                       // expect: inf -inf nan 1002
+println(scientific(12345, 2), scientific(-0.00012, 1), scientific(0, 2), scientific(2.5, 0), scientific(9.96, 1), scientific(1e-300, 0)) // expect: 1.23e+04 -1.2e-04 0.00e+00 3e+00 1.0e+01 1e-300
+var price = 1234.5
+println("total: ${price.fixed(2)} €") // expect: total: 1234.50 €
+
+// Groups of digits.
+for n in [0, 999, 1000, -999, -1000, 1234567, 9223372036854775807, -9223372036854775807 - 1] { println(n.grouped(",")) }
+// expect: 0
+// expect: 999
+// expect: 1,000
+// expect: -999
+// expect: -1,000
+// expect: 1,234,567
+// expect: 9,223,372,036,854,775,807
+// expect: -9,223,372,036,854,775,808
+println(grouped(1234567, ""), grouped(1234567, " ")) // expect: 1234567 1 234 567
+
+// Bases.
+println(to_base(255, 16), to_base(-10, 2), to_base(35, 36), to_base(0, 2), to_base(-9223372036854775807 - 1, 16)) // expect: ff -1010 z 0 -8000000000000000
+println(from_base("ff", 16), from_base("FF", 16), from_base("-1010", 2), from_base("z", 36), from_base("007", 8)) // expect: 255 255 -10 35 7
+for base in 2..36 { assert(from_base(to_base(-123456789, base), base) == -123456789) }
+println("#" + [255, 8, 0].map_hex()) // expect: #ff0800
+fn map_hex(parts []int) string {
+  var text = ""
+  for part in parts { text += part.to_base(16).pad_start(2, "0") }
+  return text
+}
+
+// Values that cannot be accepted.
+fn refused(action fn()) string {
+  try { action() } catch e { return tostring(e) }
+  return "accepted"
+}
+println(refused(fn () { fixed(1, -1) }))                      // expect: ArgumentError: the decimal places must be from 0 to 1000, not -1
+println(refused(fn () { scientific(1, 1001) }))               // expect: ArgumentError: the decimal places must be from 0 to 1000, not 1001
+println(refused(fn () { to_base(1, 1) }))                     // expect: ArgumentError: the base must be from 2 to 36, not 1
+println(refused(fn () { from_base("1", 37) }))                // expect: ArgumentError: the base must be from 2 to 36, not 37
+println(refused(fn () { from_base("12", 2) }))                // expect: ConversionError: cannot convert "12" to int in base 2
+println(refused(fn () { from_base("", 10) }))                 // expect: ConversionError: cannot convert "" to int in base 10
+println(refused(fn () { from_base("0xff", 16) }))             // expect: ConversionError: cannot convert "0xff" to int in base 16
+println(refused(fn () { from_base("8000000000000000", 16) })) // expect: ConversionError: cannot convert "8000000000000000" to int in base 16
