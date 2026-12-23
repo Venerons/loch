@@ -1,0 +1,38 @@
+// The whole language, in a few lines.
+let greeting = "hello";
+print(greeting + ", " + 6 * 7);
+
+fn factorial(n) {
+  if n < 2 { return 1; }
+  return n * factorial(n - 1);
+}
+print(factorial(20));
+
+// A function remembers the variables that it uses.
+fn counter() {
+  let count = 0;
+  return fn () {
+    count = count + 1;
+    return count;
+  };
+}
+let next = counter();
+next();
+print(next());
+
+// The prime numbers up to 30.
+let n = 2;
+let primes = "";
+while n <= 30 {
+  let divisor = 2;
+  while divisor * divisor <= n && n % divisor != 0 { divisor = divisor + 1; }
+  if divisor * divisor > n {
+    primes = primes + n + " ";
+  }
+  n = n + 1;
+}
+print(primes);
+
+if primes == "" { print("none"); } else if !(length(primes) > 100) { print(length(primes)); } else { print("many"); }
+print(nil);
+print(factorial);

@@ -1,0 +1,99 @@
+// Divides the text of a program into tokens.
+import . "std/arrays"
+import . "std/strings"
+import . "./tree"
+
+export type Kind enum { number, text, name, keyword, symbol, end }
+
+export type Token struct {
+  kind Kind
+  text string
+  position Position
+}
+
+var keywords = ["else", "false", "fn", "if", "let", "nil", "return", "true", "while"]
+var long_symbols = ["==", "!=", "<=", ">=", "&&", "||"]
+var short_symbols = "+-*/%<>=!(){},;".chars()
+var escapes map[string]string = {n: "\n", t: "\t", "\"": "\"", "\\": "\\"}
+
+type Lexer struct {
+  chars []string
+  index int
+  position Position
+}
+
+// Returns the current character, or an empty string at the end of the program.
+fn (l Lexer) current() string {
+  return if l.index < l.chars.length { l.chars[l.index] } else { "" }
+}
+
+fn (l Lexer) advance() string {
+  var char = l.current()
+  l.index++
+  l.position = if char == "\n" {
+    Position{line: l.position.line + 1, column: 1}
+  } else {
+    Position{line: l.position.line, column: l.position.column + 1}
+  }
+  return char
+}
+
+// Reads the characters that satisfy a condition.
+fn (l Lexer) read_while(test fn(string) bool) string {
+  var start = l.index
+  for l.index < l.chars.length && test(l.current()) { l.advance() }
+  return l.chars[start:l.index].join("")
+}
+
+// Reads the rest of a string, after the opening quote.
+fn (l Lexer) read_text(start Position) string {
+  var parts []string = []
+  for {
+    switch char := l.advance(); char {
+      case "\"":
+        return parts.join("")
+      case "", "\n":
+        throw TinyError{position: start, reason: "the string is not closed"}
+      case "\\":
+        var position = l.position
+        var escaped = escapes[l.advance()]
+        if escaped == nil { throw TinyError{position: position, reason: "unknown escape sequence"} }
+        parts.push(escaped)
+      default:
+        parts.push(char)
+    }
+  }
+}
+
+fn is_name_part(char string) bool { return char.is_letter() || char.is_digit() || char == "_" }
+
+// Returns the tokens of a program. The last one has kind end.
+export fn tokens(source string) iter[Token] {
+  var l = Lexer{chars: source.chars(), index: 0, position: Position{line: 1, column: 1}}
+  for {
+    l.read_while(is_space)
+    var position = l.position
+    var char = l.current()
+    var pair = l.chars[l.index:min(l.index + 2, l.chars.length)].join("")
+    if char == "" {
+      yield Token{kind: Kind.end, text: "the end of the program", position: position}
+      return
+    } else if pair == "//" {
+      l.read_while(fn (c) bool { return c != "\n" })
+    } else if char.is_digit() {
+      yield Token{kind: Kind.number, text: l.read_while(is_digit), position: position}
+    } else if is_name_part(char) {
+      var name = l.read_while(is_name_part)
+      yield Token{kind: if keywords.has(name) { Kind.keyword } else { Kind.name }, text: name, position: position}
+    } else if char == "\"" {
+      l.advance()
+      yield Token{kind: Kind.text, text: l.read_text(position), position: position}
+    } else if long_symbols.has(pair) {
+      yield Token{kind: Kind.symbol, text: l.advance() + l.advance(), position: position}
+    } else if short_symbols.has(char) {
+      yield Token{kind: Kind.symbol, text: l.advance(), position: position}
+    } else {
+      throw TinyError{position: position, reason: "unexpected character ${char}"}
+    }
+  }
+}

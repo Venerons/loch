@@ -1,0 +1,30 @@
+// An interpreter for Tiny, a small language with numbers, strings, functions and
+// closures:
+//
+//   loch run main.loch PROGRAM
+//
+// The file tour.tiny shows the whole language.
+import "std/errors"
+import "std/io"
+import "std/os"
+import . "./interpreter"
+import . "./parser"
+import . "./tree"
+
+var args = os.args()
+if args.length != 1 {
+  io.print_error("usage: tiny PROGRAM")
+  os.exit(2)
+}
+try {
+  run(parse(os.read_file(args[0])), fn (text string) { println(text) })
+} catch e TinyError {
+  io.print_error("${args[0]}:${e.message()}")
+  os.exit(1)
+} catch e errors.StackOverflowError {
+  io.print_error("tiny: the program contains too many nested expressions or blocks")
+  os.exit(1)
+} catch e errors.NotFoundError | errors.IOError {
+  io.print_error("tiny: ${e.message()}")
+  os.exit(1)
+}

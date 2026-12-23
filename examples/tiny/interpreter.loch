@@ -1,0 +1,198 @@
+// Executes the syntax tree of a program.
+import . "std/arrays"
+import . "std/strings"
+import . "./tree"
+
+// The values of the programs in Tiny.
+export alias Value = ?(int | string | bool | Closure | Builtin)
+
+// Closure is a function, with the variables that were visible where it was
+// created.
+type Closure struct {
+  function Function
+  scope Scope
+}
+
+fn (c Closure) __tostring() string { return "fn ${c.function.name}" }
+
+// Builtin is a function written in Loch.
+type Builtin struct {
+  name string
+  count int // of the arguments
+  run fn([]Value) Value
+}
+
+fn (b Builtin) __tostring() string { return "fn ${b.name}" }
+
+// Scope contains the variables declared in a block.
+type Scope struct {
+  values map[string]Value
+  parent ?Scope
+}
+
+// Returns the innermost scope that contains a variable.
+fn (s Scope) find(name string, position Position) Scope {
+  var scope ?Scope = s
+  for scope != nil {
+    if scope.values.has(name) { return scope }
+    scope = scope.parent
+  }
+  throw TinyError{position: position, reason: "undefined: ${name}"}
+}
+
+// Returned is the result of a statement that ends the function.
+type Returned struct { value Value }
+
+var max_depth = 500
+
+// Interpreter contains what is common to all the program.
+type Interpreter struct {
+  depth int // the number of calls being executed
+}
+
+fn (i Interpreter) execute_all(statements []Statement, scope Scope) ?Returned {
+  for statement in statements {
+    var returned = i.execute(statement, scope)
+    if returned != nil { return returned }
+  }
+  return nil
+}
+
+fn (i Interpreter) execute_block(statements []Statement, parent Scope) ?Returned {
+  return i.execute_all(statements, Scope{values: {}, parent: parent})
+}
+
+// Executes a statement. The result is nil, unless it is a return.
+fn (i Interpreter) execute(statement Statement, scope Scope) ?Returned {
+  switch s := statement.(type) {
+    case Let:
+      if scope.values.has(s.name) { throw TinyError{position: s.position, reason: "${s.name} is already declared"} }
+      scope.values[s.name] = i.evaluate(s.value, scope)
+    case Assign:
+      var value = i.evaluate(s.value, scope)
+      scope.find(s.name, s.position).values[s.name] = value
+    case If:
+      return i.execute_block(if i.condition(s.condition, scope) { s.yes } else { s.no }, scope)
+    case While:
+      for i.condition(s.condition, scope) {
+        var returned = i.execute_block(s.body, scope)
+        if returned != nil { return returned }
+      }
+    case Return:
+      return Returned{value: i.evaluate(s.value, scope)}
+    case Expr:
+      i.evaluate(s, scope)
+  }
+  return nil
+}
+
+fn (i Interpreter) condition(expr Expr, scope Scope) bool {
+  switch value := i.evaluate(expr, scope).(type) {
+    case bool: return value
+    default: throw TinyError{position: expr.position, reason: "expected true or false, found ${describe(value)}"}
+  }
+}
+
+fn (i Interpreter) evaluate(expr Expr, scope Scope) Value {
+  switch e := expr.(type) {
+    case Literal: return e.value
+    case Variable: return scope.find(e.name, e.position).values[e.name]
+    case Function: return Closure{function: e, scope: scope}
+    case Unary: return i.unary(e, scope)
+    case Binary: return i.binary(e, scope)
+    case Call: return i.call(e, scope)
+  }
+}
+
+fn (i Interpreter) unary(e Unary, scope Scope) Value {
+  if e.operator == "!" { return !i.condition(e.operand, scope) }
+  switch value := i.evaluate(e.operand, scope).(type) {
+    case int: return -value
+    default: throw TinyError{position: e.position, reason: "cannot apply - to ${describe(value)}"}
+  }
+}
+
+fn (i Interpreter) binary(e Binary, scope Scope) Value {
+  switch e.operator {
+    case "&&": return i.condition(e.left, scope) && i.condition(e.right, scope)
+    case "||": return i.condition(e.left, scope) || i.condition(e.right, scope)
+  }
+  var left, right = i.evaluate(e.left, scope), i.evaluate(e.right, scope)
+  switch e.operator {
+    case "==": return left == right
+    case "!=": return left != right
+  }
+  var a, _ = left.(int)
+  var b, _ = right.(int)
+  if a != nil && b != nil {
+    switch e.operator {
+      case "+": return a + b
+      case "-": return a - b
+      case "*": return a * b
+      case "<": return a < b
+      case "<=": return a <= b
+      case ">": return a > b
+      case ">=": return a >= b
+    }
+    if b == 0 { throw TinyError{position: e.position, reason: "division by zero"} }
+    return if e.operator == "/" { a / b } else { a % b }
+  }
+  // A string can be joined to any value.
+  if e.operator == "+" && (typeof(left) == "string" || typeof(right) == "string") {
+    return tostring(left) + tostring(right)
+  }
+  throw TinyError{
+    position: e.position,
+    reason: "cannot apply ${e.operator} to ${describe(left)} and ${describe(right)}",
+  }
+}
+
+fn (i Interpreter) call(e Call, scope Scope) Value {
+  var function = i.evaluate(e.function, scope)
+  var arguments = e.arguments.map_all(fn (argument) Value { return i.evaluate(argument, scope) })
+  switch f := function.(type) {
+    case Closure:
+      check_count(e, f.function.parameters.length)
+      if i.depth == max_depth { throw TinyError{position: e.position, reason: "too many nested calls"} }
+      var values map[string]Value = {}
+      for index, name in f.function.parameters { values[name] = arguments[index] }
+      i.depth++
+      defer i.leave()
+      var returned = i.execute_all(f.function.body, Scope{values: values, parent: f.scope})
+      return if returned != nil { returned.value } else { nil }
+    case Builtin:
+      check_count(e, f.count)
+      return f.run(arguments)
+    default:
+      throw TinyError{position: e.position, reason: "cannot call ${describe(f)}"}
+  }
+}
+
+fn (i Interpreter) leave() { i.depth-- }
+
+fn check_count(e Call, expected int) {
+  if e.arguments.length != expected {
+    throw TinyError{position: e.position, reason: "expected ${expected} arguments, found ${e.arguments.length}"}
+  }
+}
+
+// Describes a value in the messages.
+fn describe(value Value) string {
+  return if typeof(value) == "string" { "\"${value}\"" } else { tostring(value) }
+}
+
+// Executes a program, up to its end or to a return outside the functions. The
+// function output receives the texts to print.
+export fn run(program []Statement, output fn(string)) {
+  var builtins = [
+    Builtin{name: "print", count: 1, run: fn (arguments) Value {
+      output(tostring(arguments[0]))
+      return nil
+    }},
+    Builtin{name: "length", count: 1, run: fn (arguments) Value { return tostring(arguments[0]).chars().length }},
+  ]
+  var values map[string]Value = {}
+  for builtin in builtins { values[builtin.name] = builtin }
+  // The program has its own scope, so it can use the same names.
+  Interpreter{depth: 0}.execute_block(program, Scope{values: values})
+}

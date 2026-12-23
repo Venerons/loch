@@ -1,0 +1,194 @@
+// Builds the syntax tree of a program. This is the grammar of Tiny, where { a }
+// stands for any number of a, and [ a ] for an optional a:
+//
+//   program    = { statement }
+//   statement  = "let" name "=" expression ";"
+//              | "fn" name parameters block
+//              | "if" expression block [ "else" ( if | block ) ]
+//              | "while" expression block
+//              | "return" [ expression ] ";"
+//              | name "=" expression ";"
+//              | expression ";"
+//   block      = "{" { statement } "}"
+//   parameters = "(" [ name { "," name } ] ")"
+//   expression = unary { operator unary }
+//   unary      = ( "-" | "!" ) unary | operand { "(" [ expression { "," expression } ] ")" }
+//   operand    = number | string | "true" | "false" | "nil" | name
+//              | "fn" parameters block | "(" expression ")"
+import "std/errors"
+import . "./lexer"
+import . "./tree"
+
+// The operators with a higher level are executed first.
+var levels map[string]int = {
+  "||": 1,
+  "&&": 2,
+  "==": 3, "!=": 3,
+  "<": 4, "<=": 4, ">": 4, ">=": 4,
+  "+": 5, "-": 5,
+  "*": 6, "/": 6, "%": 6,
+}
+
+type Parser struct {
+  tokens iter[Token]
+  current Token
+}
+
+// Moves to the next token, and returns the one before it.
+fn (p Parser) advance() Token {
+  var token = p.current
+  var following, _ = next(p.tokens)
+  if following != nil { p.current = following }
+  return token
+}
+
+// Reports whether the current token is the given keyword or symbol.
+fn (p Parser) at(text string) bool {
+  return (p.current.kind == Kind.keyword || p.current.kind == Kind.symbol) && p.current.text == text
+}
+
+// Moves to the next token only if the current one is the given one.
+fn (p Parser) accept(text string) bool {
+  if !p.at(text) { return false }
+  p.advance()
+  return true
+}
+
+fn (p Parser) fail(expected string) error {
+  return TinyError{position: p.current.position, reason: "expected ${expected}, found ${p.current.text}"}
+}
+
+fn (p Parser) expect(text string) {
+  if !p.accept(text) { throw p.fail(text) }
+}
+
+fn (p Parser) name() string {
+  if p.current.kind != Kind.name { throw p.fail("a name") }
+  return p.advance().text
+}
+
+fn (p Parser) statement() Statement {
+  var position = p.current.position
+  if p.accept("let") {
+    var name = p.name()
+    p.expect("=")
+    var value = p.expression(1)
+    p.expect(";")
+    return Let{position: position, name: name, value: value}
+  } else if p.accept("fn") {
+    var name = p.name()
+    return Let{position: position, name: name, value: p.function(position, name)}
+  } else if p.accept("if") {
+    return p.if_statement()
+  } else if p.accept("while") {
+    return While{condition: p.expression(1), body: p.block()}
+  } else if p.accept("return") {
+    var value Expr = if p.at(";") { Literal{position: position} } else { p.expression(1) }
+    p.expect(";")
+    return Return{value: value}
+  }
+
+  var expr = p.expression(1)
+  var assigns = p.accept("=")
+  var value = if assigns { p.expression(1) } else { expr }
+  p.expect(";")
+  if !assigns { return expr }
+  switch target := expr.(type) {
+    case Variable: return Assign{position: position, name: target.name, value: value}
+    default: throw TinyError{position: position, reason: "only variables can be assigned"}
+  }
+}
+
+// Reads an if statement, after the first keyword.
+fn (p Parser) if_statement() If {
+  var condition, yes = p.expression(1), p.block()
+  var no []Statement = []
+  if p.accept("else") {
+    no = if p.accept("if") { [p.if_statement()] } else { p.block() }
+  }
+  return If{condition: condition, yes: yes, no: no}
+}
+
+fn (p Parser) block() []Statement {
+  p.expect("{")
+  var statements []Statement = []
+  for !p.accept("}") { statements.push(p.statement()) }
+  return statements
+}
+
+// Reads elements separated by commas, up to a closing parenthesis.
+fn list[T any](p Parser, element fn() T) []T {
+  p.expect("(")
+  var elements []T = []
+  if p.accept(")") { return elements }
+  for {
+    elements.push(element())
+    if p.accept(")") { return elements }
+    p.expect(",")
+  }
+}
+
+fn (p Parser) function(position Position, name string) Function {
+  return Function{position: position, name: name, parameters: list(p, p.name), body: p.block()}
+}
+
+// Reads an expression whose operators have at least the given level.
+fn (p Parser) expression(level int) Expr {
+  var left = p.unary()
+  for {
+    var found = if p.current.kind == Kind.symbol { levels[p.current.text] } else { nil }
+    if found == nil || found < level { return left }
+    var operator = p.advance()
+    left = Binary{position: operator.position, operator: operator.text, left: left, right: p.expression(found + 1)}
+  }
+}
+
+fn (p Parser) unary() Expr {
+  var position = p.current.position
+  if p.at("-") || p.at("!") {
+    return Unary{position: position, operator: p.advance().text, operand: p.unary()}
+  }
+  var expr = p.operand()
+  for p.at("(") {
+    position = p.current.position
+    expr = Call{position: position, function: expr, arguments: list(p, fn () Expr { return p.expression(1) })}
+  }
+  return expr
+}
+
+fn (p Parser) operand() Expr {
+  var position = p.current.position
+  switch p.current.kind {
+    case Kind.number: return Literal{position: position, value: number(p.advance())}
+    case Kind.text: return Literal{position: position, value: p.advance().text}
+    case Kind.name: return Variable{position: position, name: p.advance().text}
+  }
+  switch {
+    case p.accept("true"): return Literal{position: position, value: true}
+    case p.accept("false"): return Literal{position: position, value: false}
+    case p.accept("nil"): return Literal{position: position}
+    case p.accept("fn"): return p.function(position, "a function")
+    case p.accept("("):
+      var expr = p.expression(1)
+      p.expect(")")
+      return expr
+  }
+  throw p.fail("an expression")
+}
+
+fn number(token Token) int {
+  try {
+    return int(token.text)
+  } catch e errors.ConversionError {
+    throw TinyError{position: token.position, reason: "the number ${token.text} is too large"}
+  }
+}
+
+// Returns the statements of a program.
+export fn parse(source string) []Statement {
+  var p = Parser{tokens: tokens(source), current: Token{kind: Kind.end, text: "", position: Position{line: 1, column: 1}}}
+  p.advance()
+  var statements []Statement = []
+  for p.current.kind != Kind.end { statements.push(p.statement()) }
+  return statements
+}

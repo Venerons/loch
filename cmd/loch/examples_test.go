@@ -194,3 +194,74 @@ func TestMarkdown(t *testing.T) {
 		})
 	}
 }
+
+func TestTiny(t *testing.T) {
+	examples := []struct{ file, output string }{
+		{"tour.tiny", "hello, 42\n2432902008176640000\n2\n2 3 5 7 11 13 17 19 23 29 \n26\nnil\nfn factorial\n"},
+		{"fibonacci.tiny", "6765\n"},
+	}
+	for _, example := range examples {
+		output, status := runExample(t, "tiny/main.loch", filepath.Join("..", "..", "examples", "tiny", example.file))
+		if output != example.output || status != 0 {
+			t.Errorf("%s: got status %d and output\n%s", example.file, status, output)
+		}
+	}
+
+	file := filepath.Join(t.TempDir(), "test.tiny")
+	run := func(source string) (output string, status int) {
+		writeFiles(t, filepath.Dir(file), map[string]string{"test.tiny": source})
+		return runExample(t, "tiny/main.loch", file)
+	}
+	programs := []struct{ source, output string }{
+		{"", ""},
+		{"print(1 + 2 * 3 - -4 % 3 - 2 - 1); print((1 + 2) * 3);", "5\n9\n"},
+		{"print(1 < 2 == true && !false || 1 / 0);", "true\n"},
+		{"print(false && 1 / 0); print(1 == \"1\"); print(nil == nil); print(print == print);", "false\nfalse\ntrue\ntrue\n"},
+		{`print("a\n\"\\" + nil + true + 1); print(length("è😀"));`, "a\n\"\\niltrue1\n2\n"},
+		{"let x = 1; if true { let x = 2; print(x); } print(x); if false { } else if true { x = 3; } print(x);", "2\n1\n3\n"},
+		{"fn add(a) { return fn (b) { return a + b; }; } print(add(1)(2)); print(add(1)); print(fn () { }());", "3\nfn a function\nnil\n"},
+		{"fn even(n) { if n == 0 { return true; } return odd(n - 1); } fn odd(n) { if n == 0 { return false; } return even(n - 1); } print(even(10));", "true\n"},
+		{"fn first() { let n = 0; while true { n = n + 1; if n * n > 50 { return n; } } } print(first()); return; print(1);", "8\n"},
+		{"let print = 1; // a comment\nlet length = print; ", ""},
+	}
+	for _, program := range programs {
+		if output, status := run(program.source); output != program.output || status != 0 {
+			t.Errorf("%s: got status %d and output\n%s", program.source, status, output)
+		}
+	}
+
+	mistakes := []struct{ source, message string }{
+		{"let x = 1;\n  x = y;", ":2:7: undefined: y"},
+		{"y = 1;", ":1:1: undefined: y"},
+		{"let x = 1; let x = 2;", ":1:12: x is already declared"},
+		{"print(\"a\" - 1);", ":1:11: cannot apply - to \"a\" and 1"},
+		{"print(-nil);", ":1:7: cannot apply - to nil"},
+		{"print(1 / 0);", ":1:9: division by zero"},
+		{"while 1 { }", ":1:7: expected true or false, found 1"},
+		{"print(1, 2);", ":1:6: expected 1 arguments, found 2"},
+		{"fn f(a) { } f();", ":1:14: expected 1 arguments, found 0"},
+		{"3();", ":1:2: cannot call 3"},
+		{"fn f() { return 1 + f(); } f();", ":1:22: too many nested calls"},
+		{"1 = 2;", ":1:1: only variables can be assigned"},
+		{"let if = 1;", ":1:5: expected a name, found if"},
+		{"print(1)", ":1:9: expected ;, found the end of the program"},
+		{"print(;", ":1:7: expected an expression, found ;"},
+		{"if true { print(1);", ":1:20: expected an expression, found the end of the program"},
+		{"let s = \"abc\n\";", ":1:9: the string is not closed"},
+		{`let s = "\q";`, ":1:11: unknown escape sequence"},
+		{"let n = 9223372036854775808;", ":1:9: the number 9223372036854775808 is too large"},
+		{"let a = 1 # 2;", ":1:11: unexpected character #"},
+	}
+	for _, mistake := range mistakes {
+		want := file + mistake.message + "\n"
+		if output, status := run(mistake.source); output != want || status != 1 {
+			t.Errorf("%s: got status %d and output %q, want %q", mistake.source, status, output, want)
+		}
+	}
+	if output, status := run(strings.Repeat("(", 5000)); status != 1 || output != "tiny: the program contains too many nested expressions or blocks\n" {
+		t.Errorf("nested expressions: got status %d and output\n%s", status, output)
+	}
+	if _, status := runExample(t, "tiny/main.loch"); status != 2 {
+		t.Errorf("without arguments: got status %d", status)
+	}
+}

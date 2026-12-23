@@ -1,0 +1,78 @@
+// The syntax tree of a program in Tiny.
+
+export type Position struct { line, column int }
+
+// TinyError is a mistake in a program, found before or during its execution.
+export type TinyError struct {
+  position Position
+  reason string
+}
+
+fn (e TinyError) message() string { return "${e.position.line}:${e.position.column}: ${e.reason}" }
+
+// The expressions.
+export alias Expr = Literal | Variable | Unary | Binary | Call | Function
+
+export type Literal struct {
+  position Position
+  value ?(int | string | bool)
+}
+
+export type Variable struct {
+  position Position
+  name string
+}
+
+export type Unary struct {
+  position Position
+  operator string
+  operand Expr
+}
+
+export type Binary struct {
+  position Position // of the operator
+  operator string
+  left, right Expr
+}
+
+export type Call struct {
+  position Position // of the parenthesis
+  function Expr
+  arguments []Expr
+}
+
+export type Function struct {
+  position Position
+  name string
+  parameters []string
+  body []Statement
+}
+
+// The statements. An expression can also be used as a statement.
+export alias Statement = Let | Assign | If | While | Return | Expr
+
+export type Let struct {
+  position Position
+  name string
+  value Expr
+}
+
+export type Assign struct {
+  position Position
+  name string
+  value Expr
+}
+
+export type If struct {
+  condition Expr
+  yes, no []Statement
+}
+
+export type While struct {
+  condition Expr
+  body []Statement
+}
+
+export type Return struct {
+  value Expr
+}
