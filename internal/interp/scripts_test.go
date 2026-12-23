@@ -16,6 +16,7 @@ import (
 // expectations is what a script declares about its own execution, with the
 // comments described in CLAUDE.md, "Testing".
 type expectations struct {
+	input  string
 	output []string
 	// errors contains any number of check errors, or one run-time error.
 	errors []scriptError
@@ -32,6 +33,10 @@ var expectComment = regexp.MustCompile(`// expect( runtime error| check error)?:
 func readExpectations(source string) expectations {
 	var e expectations
 	for i, line := range strings.Split(source, "\n") {
+		if _, text, ok := strings.Cut(line, "// input:"); ok {
+			e.input += strings.TrimPrefix(text, " ") + "\n"
+			continue
+		}
 		match := expectComment.FindStringSubmatch(line)
 		switch {
 		case match == nil:
@@ -86,6 +91,7 @@ func testScript(t *testing.T, path string) {
 	} else {
 		in := New(&output)
 		in.Arguments = []string{t.TempDir()} // for the scripts that create files
+		in.Input = NewInput(strings.NewReader(want.input))
 		if err := in.Run(program); err != nil {
 			report("runtime", err)
 		}

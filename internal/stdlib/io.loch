@@ -1,0 +1,20 @@
+// The module std/io: standard input and standard error. To write to standard
+// output, use the predeclared functions print and println.
+//
+// Lines are returned without the characters that end them, like those of the
+// function lines of std/strings. While a function is waiting for input, the
+// other tasks can run. If the input cannot be read, it throws an IOError.
+
+// Returns the next line of the input, or nil at its end.
+export fn read_line() ?string
+
+// Returns an iterator on the remaining lines of the input. They are read one at
+// a time: those that follow the end of the iterator can still be read.
+export fn input_lines() iter[string]
+
+// Returns the rest of the input, up to its end.
+export fn read_all() string
+
+// Like println, but writes to standard error, which is meant for messages that
+// are not part of the result of the program.
+export fn print_error(values ...any)

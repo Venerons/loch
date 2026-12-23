@@ -46,6 +46,18 @@ func (in *Interpreter) newIterator(name string, function *Function, s *scope) Va
 	}}}
 }
 
+// iteratorFunction returns an iterator function written in Go. The body receives
+// the position of the call and its arguments, and a function that suspends it
+// after producing a value; when this returns false, the body must end.
+func (in *Interpreter) iteratorFunction(name string, body func(pos token.Position, arguments []Value, yield func(Value) bool)) nativeFunction {
+	return func(pos token.Position, arguments []Value) []Value {
+		t := in.resultType()
+		return []Value{{typ: t, ref: &Iterator{name: name, typ: t, body: func(it *Iterator) {
+			body(pos, arguments, func(value Value) bool { return it.yield([]Value{value}) })
+		}}}}
+	}
+}
+
 // advance executes the body of an iterator until it produces the next values. If
 // ok is false, the iterator is over.
 func (in *Interpreter) advance(pos token.Position, it *Iterator) (values []Value, ok bool) {

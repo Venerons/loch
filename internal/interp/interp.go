@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/loader"
@@ -27,7 +28,10 @@ const maxCallDepth = 10_000
 
 // Interpreter executes programs.
 type Interpreter struct {
-	Arguments []string // of the program, for os.args
+	// These can be set before executing a program.
+	Arguments   []string  // of the program; none by default
+	Input       *Input    // the standard input; empty by default
+	ErrorOutput io.Writer // the standard error; the same as output by default
 
 	output   io.Writer
 	universe *scope // the predeclared names
@@ -61,6 +65,9 @@ type call struct {
 // New creates an interpreter that writes the output of programs to output.
 func New(output io.Writer) *Interpreter {
 	in := &Interpreter{
+		Input:       NewInput(strings.NewReader("")),
+		ErrorOutput: output,
+
 		output:    output,
 		scheduler: newScheduler(),
 		methods:   make(map[*types.Type]map[string]*Function),

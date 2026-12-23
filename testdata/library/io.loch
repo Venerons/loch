@@ -1,0 +1,39 @@
+import . "std/io"
+import . "std/strings"
+
+// The comments that follow are the input of this script.
+// input: Ada
+// input:
+// input: 3
+// input: 4
+// input: end
+// input: first
+// input: second
+// input: the rest
+// input: of the input
+
+print("name? ")
+var name = read_line()
+println(name)              // expect: name? Ada
+println(read_line() == "") // expect: true
+
+var total = 0
+for line in input_lines() {
+  if line == "end" { break }
+  total += int(line)
+}
+println(total) // expect: 7
+
+// The iterator has only taken the lines that it has returned. Several tasks can
+// read the input: each line goes to only one of them.
+var tasks = [spawn read_line(), spawn read_line()]
+var lines_read = [tasks[0].wait(), tasks[1].wait()]
+println(lines_read) // expect: ["first", "second"]
+
+println(read_all() == "the rest\nof the input\n") // expect: true
+println(read_line(), read_all() == "")            // expect: nil true
+for line in input_lines() { println("never") }
+
+// The test writes standard error together with standard output.
+print_error("total:", total, [nil]) // expect: total: 7 [nil]
+print_error()                       // expect:

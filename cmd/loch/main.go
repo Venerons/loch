@@ -62,6 +62,8 @@ func run(arguments []string) int {
 	}
 	interpreter := interp.New(os.Stdout)
 	interpreter.Arguments = arguments[1:]
+	interpreter.Input = interp.NewInput(os.Stdin)
+	interpreter.ErrorOutput = os.Stderr
 	err := interpreter.Run(program)
 	var exit *interp.Exit
 	if errors.As(err, &exit) {

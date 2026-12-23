@@ -53,7 +53,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
 7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
 
-**Current status:** stages 1 to 6 completed. The standard library is in progress: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays` and `std/os` are done; next come `std/io`, `std/json` and `std/fmt`. Update this line as stages are completed.
+**Current status:** stages 1 to 6 completed. The standard library is in progress: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays`, `std/os` and `std/io` are done; next come `std/json` and `std/fmt`. Update this line as stages are completed.
 
 ## Key design decisions
 
@@ -89,7 +89,7 @@ println(1 / 0)   // expect runtime error: DivisionError
 var x int = "a"  // expect check error: cannot use
 ```
 
-  `// expect: TEXT` matches one line of standard output, in order. `// expect runtime error: TEXT` and `// expect check error: TEXT` match a substring of the error message, and the error must occur on that line. A script can expect several check errors, one for each line, and must then expect all of them. Modules that are only imported by other scripts go in directories named `lib`, which the test does not execute. Scripts in directories named `strict` are checked in strict mode. Each script receives as its argument, `os.args()[0]`, the path of an empty temporary directory, for those that create files.
+  `// expect: TEXT` matches one line of standard output, in order. `// expect runtime error: TEXT` and `// expect check error: TEXT` match a substring of the error message, and the error must occur on that line. A script can expect several check errors, one for each line, and must then expect all of them. Modules that are only imported by other scripts go in directories named `lib`, which the test does not execute. Scripts in directories named `strict` are checked in strict mode. Each script receives as its argument, `os.args()[0]`, the path of an empty temporary directory, for those that create files. The comments `// input: TEXT` are the lines of its standard input, and what it writes to standard error is part of the output to compare.
 - Every new language feature comes with test scripts, including the error cases. A Go test verifies that all the scripts are in the canonical format: run `loch fmt` on them. The standard library is tested by the scripts in `testdata/library`.
 - New syntax must also be formatted correctly: add it to the tests of `internal/format`.
 

@@ -1,4 +1,5 @@
 import . "std/arrays"
+import "std/io"
 import "std/math"
 import "std/os"
 import . "std/strings"
@@ -37,3 +38,7 @@ os.write_file("x.txt", 1)            // expect check error: cannot use 1 (int) a
 println(os.env("HOME").length)       // expect check error: may be nil
 var content = os.write_file("", "")  // expect check error: the function does not return a value
 for i, line in os.file_lines("") { } // expect check error: the iterator
+
+// Functions of std/io.
+println(io.read_line().length) // expect check error: may be nil
+var age int = io.read_line()   // expect check error: cannot use ?string as int

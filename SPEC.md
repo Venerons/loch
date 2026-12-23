@@ -1886,7 +1886,7 @@ Only one task executes Loch code at any given time. A task runs without interrup
 
 - waiting for a task with `wait`, if it has not ended yet;
 - sending to or receiving from a channel, and `select`, if the operation cannot be performed immediately;
-- blocking operations of the standard library, such as `time.sleep` and the functions of [`std/os`](#stdos) that access files;
+- blocking operations of the standard library, such as `time.sleep` the functions of [`std/os`](#stdos) that access files, and those of [`std/io`](#stdio) that read the input;
 - the end of the task.
 
 The tasks that can proceed take turns, in the order in which they became able to do so: a new task when it was created, a task that was waiting when its wait ended. The order of execution is therefore predictable, except for what depends on time, on I/O and on the random choices of `select`.
@@ -2142,6 +2142,37 @@ max(xs[0], xs...)                            // 3
 ```
 
 If an array has static type `any`, the other arguments determine the type that its elements must have, as for every [generic function](#type-arguments). If `data` holds a `[]any`, `data.has("a")` requires a `[]string` and throws a `TypeError`: write `[]any(data).has("a")`.
+
+## std/io
+
+Standard input and standard error. To write to standard output, use the [predeclared functions](#built-in-functions) `print` and `println`.
+
+Name | Description
+--- | ---
+`read_line() ?string` | The next line of the input, or `nil` at its end.
+`input_lines() iter[string]` | An iterator on the remaining lines of the input. They are read one at a time: those that follow the end of the iterator can still be read.
+`read_all() string` | The rest of the input, up to its end.
+`print_error(values ...any)` | Like `println`, but writes to standard error, which is meant for messages that are not part of the result of the program.
+
+Lines are returned without the characters that end them, like those of the function `lines` of [`std/strings`](#stdstrings). If the input cannot be read, the functions throw an `errors.IOError`.
+
+Waiting for the input is a [scheduling point](#cooperative-scheduling): the other tasks run in the meantime. If several tasks read the input, each line goes to only one of them. In the [interactive session](#interactive-session), the functions read the lines that follow the entry that calls them.
+
+```
+import "std/io"
+
+print("What is your name? ")
+var name = io.read_line()
+if name == nil {
+  io.print_error("no name")
+} else {
+  println("hello, ${name}")
+}
+
+var total = 0.0
+for line in io.input_lines() { total += float(line) }
+println(total)
+```
 
 ## std/os
 

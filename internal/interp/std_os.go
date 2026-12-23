@@ -58,13 +58,9 @@ func (in *Interpreter) osFunctions() map[string]nativeFunction {
 		},
 		"write_file":  in.writeFunction(os.O_TRUNC),
 		"append_file": in.writeFunction(os.O_APPEND),
-		"file_lines": func(pos token.Position, arguments []Value) []Value {
-			path := arguments[0].asString()
-			t := in.resultType()
-			return []Value{{typ: t, ref: &Iterator{name: "file_lines", typ: t, body: func(it *Iterator) {
-				in.readLines(pos, path, func(line string) bool { return it.yield([]Value{stringValue(line)}) })
-			}}}}
-		},
+		"file_lines": in.iteratorFunction("file_lines", func(pos token.Position, arguments []Value, yield func(Value) bool) {
+			in.readLines(pos, arguments[0].asString(), yield)
+		}),
 		"remove_file": func(pos token.Position, arguments []Value) []Value {
 			path := arguments[0].asString()
 			in.access(pos, quoted("remove", path), func() error {
@@ -145,18 +141,21 @@ func (in *Interpreter) access(pos token.Position, description string, operation 
 	if errors.Is(err, fs.ErrNotExist) {
 		t = types.NotFoundError
 	}
-	// The errors of the package os contain the name of the operation and the
-	// path, which the message already has, and the actual reason.
-	reason := err
+	throw(pos, t, "cannot %s: %v", description, reasonOf(err))
+}
+
+// reasonOf returns the actual reason of an error of the package os, without the
+// name of the operation and the path.
+func reasonOf(err error) error {
 	var pathError *fs.PathError
 	var linkError *os.LinkError // of Rename
 	switch {
 	case errors.As(err, &pathError):
-		reason = pathError.Err
+		return pathError.Err
 	case errors.As(err, &linkError):
-		reason = linkError.Err
+		return linkError.Err
 	}
-	throw(pos, t, "cannot %s: %v", description, reason)
+	return err
 }
 
 func quoted(verb, path string) string { return verb + " " + strconv.Quote(path) }
@@ -191,7 +190,7 @@ func (in *Interpreter) fileInfo(pos token.Position, path string) (info fs.FileIn
 }
 
 // readLines reads the lines of a file, until yield returns false.
-func (in *Interpreter) readLines(pos token.Position, path string, yield func(line string) bool) {
+func (in *Interpreter) readLines(pos token.Position, path string, yield func(line Value) bool) {
 	var file *os.File
 	in.access(pos, quoted("read", path), func() (err error) {
 		file, err = os.Open(path)
@@ -213,7 +212,7 @@ func (in *Interpreter) readLines(pos token.Position, path string, yield func(lin
 	}), 1<<16)
 	for {
 		line, err := reader.ReadString('\n')
-		if err != nil && line == "" || !yield(withoutLineEnd(line)) {
+		if err != nil && line == "" || !yield(stringValue(withoutLineEnd(line))) {
 			return
 		}
 	}

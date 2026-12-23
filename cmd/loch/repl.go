@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -27,7 +26,10 @@ const (
 // This is often called a REPL: read, evaluate, print, loop.
 func interact(input io.Reader, output io.Writer) int {
 	s := session{loader.New(), checker.New(), interp.New(output)}
-	reader := bufio.NewReader(input)
+	// The entries can read the input too, with std/io: for example, the line that
+	// follows io.read_line() is its result, and not an entry.
+	lines := interp.NewInput(input)
+	s.interpreter.Input = lines
 	entry := ""
 	for {
 		if entry == "" {
@@ -35,7 +37,7 @@ func interact(input io.Reader, output io.Writer) int {
 		} else {
 			fmt.Fprint(output, continuationPrompt)
 		}
-		line, readError := reader.ReadString('\n')
+		line, readError := lines.ReadLine()
 		atEnd := readError != nil
 		entry += line
 
