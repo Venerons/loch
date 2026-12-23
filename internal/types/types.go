@@ -3,6 +3,7 @@
 package types
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -237,7 +238,15 @@ func (t *Type) write(b *strings.Builder) {
 		t.Element.write(b)
 		b.WriteString("]")
 	default:
-		b.WriteString("interface")
+		b.WriteString("interface {")
+		for i, name := range slices.Sorted(maps.Keys(t.Methods)) {
+			if i > 0 {
+				b.WriteString(";")
+			}
+			b.WriteString(" " + name)
+			t.Methods[name].writeSignature(b)
+		}
+		b.WriteString(" }")
 	}
 }
 

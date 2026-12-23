@@ -1,0 +1,106 @@
+import . "std/arrays"
+import . "std/strings"
+
+type Shape interface { area() float }
+type Named interface { name() string }
+type Square struct { side float }
+fn (s Square) area() float { return s.side * s.side }
+fn (s Square) name() string { return "square" }
+type Circle struct { radius float }
+fn (c Circle) area() float { return c.radius * c.radius * 3 }
+
+// The type is the actual one: numbers are not converted.
+var x any = 1
+println(x is int, x is float, x is any, x is ?int, x is int | string, x is Shape) // expect: true false true true true false
+x = nil
+println(x is int, x is ?int, x is any) // expect: false true true
+x = [1]
+println(x is []int, x is []any, !(x is string)) // expect: true false true
+x = Square{side: 2}
+println(x is Shape, x is Named, x is Circle, x is Shape == true)                                    // expect: true true false true
+println([Square{side: 1}, 2, "a"].count(fn (item) bool { return item is Shape || item is string })) // expect: 2
+
+// Where the test is true, a variable has the type.
+fn describe(value any) string {
+  if value is string && value.length > 3 { return value.upper() }
+  if value is int || value is float { return "a number" }
+  if value is Named { return value.name() }
+  return if value is []int { "${value.length} numbers" } else { "?" }
+}
+println(describe("text"), describe("abc"), describe(1), describe(2.5)) // expect: TEXT ? a number a number
+println(describe(Square{side: 1}), describe([1, 2]), describe(nil))    // expect: square 2 numbers ?
+
+// Where it is false, a union has only the other members.
+fn double(value int | string) int | string {
+  return if value is int { value * 2 } else { value + value }
+}
+println(double(2), double("a")) // expect: 4 aa
+fn size(value ?(int | string | []int)) int {
+  if value is int {
+    return value
+  } else if value is string | []int {
+    return value.length
+  }
+  assert(value == nil)
+  return 0
+}
+println(size(5), size("abc"), size([1]), size(nil)) // expect: 5 3 1 0
+
+// When all the members have been considered, nothing else can happen.
+fn kind(value int | string) string {
+  if value is int { return "int" }
+  if value is string { return "string" }
+}
+println(kind(1), kind("")) // expect: int string
+fn early(value int | string) int {
+  if !(value is int) { return value.length }
+  return value + 1
+}
+println(early(1), early("abc")) // expect: 2 3
+
+// A value can implement two interfaces.
+fn show(shape Shape) {
+  if shape is Named { println(shape.name(), shape.area()) }
+  if shape is Circle { println(shape.radius) }
+}
+show(Square{side: 3})   // expect: square 9
+show(Circle{radius: 4}) // expect: 4
+
+// In the other statements and in generic functions.
+fn count_down(n any) {
+  for n is int && n > 0 {
+    print(n, "")
+    n -= 1
+  }
+  println(n)
+}
+count_down(3)   // expect: 3 2 1 0
+count_down("a") // expect: a
+fn classify(value any) string {
+  switch {
+    case value is int: return "int ${value + 1}"
+    case value is string, value == nil: return "string or nil"
+  }
+  return "other"
+}
+println(classify(1), classify("a"), classify(nil), classify(true)) // expect: int 2 string or nil string or nil other
+fn all_of[T any](items []any) []T {
+  var found []T = []
+  for item in items {
+    if item is T { found.push(item) }
+  }
+  return found
+}
+println(all_of[int]([1, "a", 2]), all_of[string]([1, "a", 2])) // expect: [1, 2] ["a"]
+fn text[T any](value T) string { return if value is string { value.upper() } else { tostring(value) } }
+println(text("a"), text(1)) // expect: A 1
+
+// An update can change the type.
+fn grow(value int | float) string {
+  if value is int {
+    value += 1
+    value += 0.5
+  }
+  return "${typeof(value)} ${value}"
+}
+println(grow(1), grow(1.5)) // expect: float 2.5 float 1.5

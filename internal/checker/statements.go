@@ -144,7 +144,7 @@ func (c *Checker) declareVariables(n *ast.VarDecl, s *scope) {
 		} else if t.Kind != types.Any && s.isModule {
 			c.fail(name.Pos(), "%s must have an initial value, because it is a module variable of type %v", name.Name, t)
 		} else if sym := findVariable(name, s); sym != nil && t.Kind != types.Any {
-			c.flow.unassigned = with(c.flow.unassigned, sym)
+			c.flow.unassigned = with(c.flow.unassigned, sym, true)
 		}
 	}
 }
@@ -318,6 +318,7 @@ func (c *Checker) update(n *ast.Update, s *scope) {
 	if target != nil && !types.Assignable(result, target) {
 		c.fail(n.Pos(), "cannot use %v as %v", result, target)
 	}
+	c.updated(n.Target, result, s)
 }
 
 // condition checks an expression that must be a bool, and returns what is known

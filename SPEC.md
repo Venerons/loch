@@ -119,12 +119,12 @@ Identifiers that begin with two underscores (`__`) are reserved for [metamethods
 The following keywords are reserved and may not be used as identifiers. They can only be used as the names of struct fields and of map entries, where they cannot have their usual meaning: `{type: "a"}`, `event.type`.
 
 ```
-alias        defer        if           select       type
-break        else         import       spawn        var
-case         enum         in           struct       yield
-catch        export       interface    switch
-continue     fn           map          throw
-default      for          return       try
+alias        defer        if           return       try
+break        else         import       select       type
+case         enum         in           spawn        var
+catch        export       interface    struct       yield
+continue     fn           is           switch
+default      for          map          throw
 ```
 
 ```
@@ -678,7 +678,22 @@ When the checker can prove that a variable or parameter of type `?T` is not `nil
 - in the cases of a `switch` that follow `case x == nil` or, in a `switch x`, `case nil`;
 - after an assignment, or a declaration, that gives it a value that is not `nil`.
 
-Where several paths of execution meet, as after an `if` statement, the variable is narrowed only if it is on all of them. Narrowing ends when the variable is assigned a value that may be `nil`, and does not extend into function literals.
+A [type test](#type-tests) narrows a variable of any type that it accepts, with the same rules. Where `x is T` is true, `x` has type `T`; more precisely:
+
+- if the type of `x` is a union, `x` has the type of the members that are included in `T`;
+- if both types are interfaces, `x` has the methods of both.
+
+Where it is false, a union loses the members included in `T`, while the other types do not change. When no member remains, the execution cannot get there: a function with results can end after having tested all of them, as with a [type switch](#type-switches).
+
+```
+fn size(x ?(int | string | []int)) int {
+  if x == nil { return 0 }
+  if !(x is int) { return x.length } // x is a string | []int
+  return x                           // x is an int
+}
+```
+
+Where several paths of execution meet, as after an `if` statement, the variable is narrowed only if it is on all of them; a variable of union type can then have any of the types that it has on each path. Narrowing ends when the variable is assigned: only the fact that it is not `nil` remains, if the new value cannot be. It does not extend into function literals.
 
 Narrowing does not apply if some other function could change the variable between the check and the use. In the function that declares the variable (or, for a module variable, at the top level of the module), this is the case if the variable is assigned in another function; in the other functions, if the variable is assigned anywhere after its declaration.
 
@@ -1413,6 +1428,21 @@ var s = x.(string)  // "hello"
 var n, ok = x.(int) // nil, false
 ```
 
+## Type tests
+
+`x is T` reports whether `x` holds a value of type `T` or, if `T` is an interface, of a type implementing it. It never throws. As in a [type switch](#type-switches), numbers are not converted: if `x` holds an `int`, `x is float` is `false`. `T` can be a union, as in `x is int | string`, or an optional type, which includes `nil`; to know whether a value is `nil`, use `x == nil`.
+
+The rules on the type of `x`, and on the tests that can never succeed, are the same as for [type assertions](#type-assertions). To negate a test, enclose it in parentheses: `!(x is T)`.
+
+If `x` is a variable, the test also determines its type in the code that follows: see [Narrowing](#narrowing).
+
+```
+fn describe(x int | string) string {
+  if x is int { return "the number ${x + 1}" } // x is an int
+  return "the text " + x.upper()               // x is a string
+}
+```
+
 ## Calls
 
 `f(a1, a2, … an)` calls the function `f` with the given arguments, evaluated from left to right. Each argument must be assignable to the corresponding parameter. Arguments are passed by value, but since arrays, maps and structs are references, the function sees the same objects as the caller.
@@ -1437,7 +1467,7 @@ UnaryExpr  = PrimaryExpr | unary_op UnaryExpr | SpawnExpr .
 RangeExpr  = Expression ( ".." | "..<" ) Expression .
 
 binary_op  = "??" | "||" | "&&" | rel_op | add_op | mul_op .
-rel_op     = "==" | "!=" | "<" | "<=" | ">" | ">=" .
+rel_op     = "==" | "!=" | "<" | "<=" | ">" | ">=" | "is" .
 add_op     = "+" | "-" | "|" | "^" .
 mul_op     = "*" | "/" | "%" | "<<" | ">>" | "&" .
 unary_op   = "+" | "-" | "!" | "^" .
@@ -1449,13 +1479,13 @@ Unary operators have the highest precedence. Binary operators have the following
 Precedence    Operator
     6         *  /  %  <<  >>  &
     5         +  -  |  ^
-    4         ==  !=  <  <=  >  >=
+    4         ==  !=  <  <=  >  >=  is
     3         &&
     2         ||
     1         ??
 ```
 
-`x++` and `x--` are statements, not expressions.
+The right operand of [`is`](#type-tests) is a type. `x++` and `x--` are statements, not expressions.
 
 ### Arithmetic operators
 

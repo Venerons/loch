@@ -122,23 +122,21 @@ fn (i Interpreter) binary(e Binary, scope Scope) Value {
     case "==": return left == right
     case "!=": return left != right
   }
-  var a, _ = left.(int)
-  var b, _ = right.(int)
-  if a != nil && b != nil {
+  if left is int && right is int {
     switch e.operator {
-      case "+": return a + b
-      case "-": return a - b
-      case "*": return a * b
-      case "<": return a < b
-      case "<=": return a <= b
-      case ">": return a > b
-      case ">=": return a >= b
+      case "+": return left + right
+      case "-": return left - right
+      case "*": return left * right
+      case "<": return left < right
+      case "<=": return left <= right
+      case ">": return left > right
+      case ">=": return left >= right
     }
-    if b == 0 { throw TinyError{position: e.position, reason: "division by zero"} }
-    return if e.operator == "/" { a / b } else { a % b }
+    if right == 0 { throw TinyError{position: e.position, reason: "division by zero"} }
+    return if e.operator == "/" { left / right } else { left % right }
   }
   // A string can be joined to any value.
-  if e.operator == "+" && (typeof(left) == "string" || typeof(right) == "string") {
+  if e.operator == "+" && (left is string || right is string) {
     return tostring(left) + tostring(right)
   }
   throw TinyError{
@@ -178,7 +176,7 @@ fn check_count(e Call, expected int) {
 
 // Describes a value in the messages.
 fn describe(value Value) string {
-  return if typeof(value) == "string" { "\"${value}\"" } else { tostring(value) }
+  return if value is string { "\"${value}\"" } else { tostring(value) }
 }
 
 // Executes a program, up to its end or to a return outside the functions. The

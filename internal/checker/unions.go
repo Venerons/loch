@@ -78,8 +78,8 @@ func membersThat(union *types.Type, condition func(*types.Type) bool) []*types.T
 	return list
 }
 
-// remaining tells which values of the type of a type switch are not included in
-// any of its cases: the members of a union, and nil.
+// remaining tells which values of a type switch, or of a sequence of type tests,
+// are not included in any of its cases: the members of a union, and nil.
 type remaining struct {
 	members []*types.Type
 	null    bool

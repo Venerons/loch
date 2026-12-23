@@ -22,9 +22,10 @@ type flow struct {
 	// unreachable is true after a statement such as return: the execution
 	// never gets here.
 	unreachable bool
-	// present contains the variables of optional type that are not nil. In
-	// SPEC.md this is called narrowing.
-	present map[*symbol]bool
+	// narrowed contains the variables whose values have a type more precise than
+	// the declared one, as a variable of type ?T that is not nil. In SPEC.md this
+	// is called narrowing.
+	narrowed map[*symbol]*types.Type
 	// unassigned contains the variables that may not have a value yet.
 	unassigned map[*symbol]bool
 }
@@ -39,32 +40,56 @@ func join(a, b flow) flow {
 	if b.unreachable {
 		return a
 	}
-	both := flow{present: make(map[*symbol]bool), unassigned: maps.Clone(a.unassigned)}
-	for sym := range a.present {
-		if b.present[sym] {
-			both.present[sym] = true
+	both := flow{narrowed: make(map[*symbol]*types.Type), unassigned: maps.Clone(a.unassigned)}
+	for sym, t := range a.narrowed {
+		if other := b.narrowed[sym]; other != nil {
+			if t = joinTypes(sym.typ, t, other); t != nil {
+				both.narrowed[sym] = t
+			}
 		}
 	}
 	for sym := range b.unassigned {
-		both.unassigned = with(both.unassigned, sym)
+		both.unassigned = with(both.unassigned, sym, true)
 	}
 	return both
 }
 
-// with and without return a copy of a set with or without an element.
-func with(set map[*symbol]bool, sym *symbol) map[*symbol]bool {
-	set = maps.Clone(set)
-	if set == nil {
-		set = make(map[*symbol]bool)
+// with and without return a copy of a map with or without an element.
+func with[V any](m map[*symbol]V, sym *symbol, value V) map[*symbol]V {
+	m = maps.Clone(m)
+	if m == nil {
+		m = make(map[*symbol]V)
 	}
-	set[sym] = true
-	return set
+	m[sym] = value
+	return m
 }
 
-func without(set map[*symbol]bool, sym *symbol) map[*symbol]bool {
-	set = maps.Clone(set)
-	delete(set, sym)
-	return set
+func without[V any](m map[*symbol]V, sym *symbol) map[*symbol]V {
+	m = maps.Clone(m)
+	delete(m, sym)
+	return m
+}
+
+// typeOf returns the type that a variable has at this point.
+func (f *flow) typeOf(sym *symbol) *types.Type {
+	if t := f.narrowed[sym]; t != nil {
+		return t
+	}
+	return sym.typ
+}
+
+// narrow records that a variable has a more precise type.
+func (f *flow) narrow(sym *symbol, t *types.Type) {
+	f.narrowed = with(f.narrowed, sym, t)
+}
+
+// widen forgets what is known about the type of a variable, because its value
+// changes. If the new value cannot be nil, neither can the variable.
+func (f *flow) widen(sym *symbol, mayBeNil bool) {
+	f.narrowed = without(f.narrowed, sym)
+	if sym.typ.Kind == types.Optional && !mayBeNil {
+		f.narrow(sym, sym.typ.Element)
+	}
 }
 
 // assignments tells where a variable is assigned, not counting the initial value
@@ -75,8 +100,9 @@ type assignments struct {
 }
 
 // canBeNarrowed reports whether comparing a variable with nil says something
-// about the code that follows, in the given scope. It does not if some other
-// function could assign the variable between the comparison and its use.
+// about the code that follows, in the given scope, and so does testing its type.
+// It does not if some other function could assign the variable between the
+// comparison and its use.
 func (sym *symbol) canBeNarrowed(s *scope) bool {
 	if !sym.imported && sym.owner == s.currentFunction() {
 		return !sym.assignments.elsewhere
@@ -104,10 +130,16 @@ func (c *Checker) assigned(target ast.Expr, value *types.Type, s *scope) {
 		return
 	}
 	c.flow.unassigned = without(c.flow.unassigned, sym)
-	c.flow.present = without(c.flow.present, sym)
 	mayBeNil := value.Kind == types.Optional || value.Kind == types.Any || value.Kind == types.Nil
-	if sym.typ.Kind == types.Optional && !mayBeNil && sym.canBeNarrowed(s) {
-		c.flow.present = with(c.flow.present, sym)
+	c.flow.widen(sym, mayBeNil || !sym.canBeNarrowed(s))
+}
+
+// updated records that an operation such as x += 1 has given to a variable a
+// value of the given type.
+func (c *Checker) updated(target ast.Expr, value *types.Type, s *scope) {
+	sym := findVariable(target, s)
+	if sym != nil && c.flow.narrowed[sym] != nil && !types.Identical(c.flow.narrowed[sym], value) {
+		c.flow.widen(sym, false) // the result of an operation is never nil
 	}
 }
 
@@ -117,10 +149,7 @@ func (c *Checker) useVariable(pos token.Position, sym *symbol, name string) *typ
 		c.fail(pos, "%s may not have a value: it must be assigned on every path that leads here", name)
 		c.flow.unassigned = without(c.flow.unassigned, sym) // one error is enough
 	}
-	if c.flow.present[sym] {
-		return base(sym.typ)
-	}
-	return sym.typ
+	return c.flow.typeOf(sym)
 }
 
 // present returns the type of a value used where it cannot be nil: if it has
@@ -147,6 +176,8 @@ func (c *Checker) present(expr ast.Expr, t *types.Type, s *scope) *types.Type {
 // isLogical reports whether branches can say something about an expression.
 func isLogical(expr ast.Expr) bool {
 	switch n := expr.(type) {
+	case *ast.TypeTest:
+		return true
 	case *ast.Unary:
 		return n.Operator == token.Not
 	case *ast.Binary:
@@ -169,9 +200,13 @@ func (c *Checker) branches(expr ast.Expr, s *scope) (t *types.Type, yes, no flow
 	before := c.flow
 	defer func() { c.flow = before }()
 
-	if n, ok := expr.(*ast.Unary); ok {
+	switch n := expr.(type) {
+	case *ast.Unary:
 		t, yes, no = c.branches(n.Operand, s)
 		return c.unaryResult(n, t, s), no, yes
+	case *ast.TypeTest:
+		yes, no = c.typeTest(n, s)
+		return types.BoolType, yes, no
 	}
 	n := expr.(*ast.Binary)
 	switch n.Operator {
@@ -207,7 +242,7 @@ func (c *Checker) equality(pos token.Position, left, right ast.Expr, s *scope) (
 			variable = findVariable(right, s)
 		}
 	}
-	if variable == nil || variable.typ.Kind != types.Optional {
+	if variable == nil || variable.typ.Kind != types.Optional && c.flow.typeOf(variable).Kind != types.Optional {
 		c.comparison(pos, c.adapt(left, x, y), c.adapt(right, y, x))
 		return c.flow, c.flow
 	}
@@ -215,9 +250,12 @@ func (c *Checker) equality(pos token.Position, left, right ast.Expr, s *scope) (
 	// Comparing with nil a variable that is already known not to be nil is
 	// useless, but it is not a mistake.
 	yes, no = c.flow, c.flow
-	yes.present = without(yes.present, variable)
+	t := c.flow.typeOf(variable)
+	if t.Kind != types.Optional {
+		yes.widen(variable, true)
+	}
 	if variable.canBeNarrowed(s) {
-		no.present = with(no.present, variable)
+		no.narrow(variable, base(t))
 	}
 	return yes, no
 }
@@ -261,25 +299,36 @@ func (c *Checker) jumpTarget(label string, isContinue bool) *jumpTarget {
 // with the same name, we may forget more than necessary. The assignments made
 // by function literals need not be considered: see canBeNarrowed.
 func (c *Checker) forgetAssigned(s *scope, statements ...ast.Stmt) {
-	forEachAssigned(statements, func(name *ast.Ident) {
-		if sym := findVariable(name, s); sym != nil {
-			c.flow.present = without(c.flow.present, sym)
+	forEachAssigned(statements, func(name *ast.Ident, update *ast.Update) {
+		sym := findVariable(name, s)
+		if sym == nil || c.flow.narrowed[sym] == nil {
+			return
+		}
+		t := c.flow.narrowed[sym]
+		if update == nil {
+			c.flow.widen(sym, true)
+		} else if !keepsType(t, update.Value) {
+			c.flow.widen(sym, t.Kind == types.Optional) // the result of an operation is never nil
 		}
 	})
 }
 
 // forEachAssigned calls a function for each name assigned by some statements,
-// or by the statements that they contain. Declarations are ignored, and so are
-// the updates such as x += 1, whose result is never nil.
-func forEachAssigned(statements []ast.Stmt, action func(*ast.Ident)) {
+// or by the statements that they contain. If it is assigned by an update, such as
+// x += 1, the function also receives it. Declarations are ignored.
+func forEachAssigned(statements []ast.Stmt, action func(name *ast.Ident, update *ast.Update)) {
 	for _, statement := range statements {
 		visit := func(inner ...ast.Stmt) { forEachAssigned(inner, action) }
 		switch n := statement.(type) {
 		case *ast.Assignment:
 			for _, target := range n.Targets {
 				if name, ok := target.(*ast.Ident); ok {
-					action(name)
+					action(name, nil)
 				}
+			}
+		case *ast.Update:
+			if name, ok := n.Target.(*ast.Ident); ok {
+				action(name, n)
 			}
 		case *ast.Block:
 			visit(n.Statements...)

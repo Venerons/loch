@@ -56,6 +56,8 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 			throw(n.Pos(), types.TypeError, "the value is %s, not %v", value.typeName(), t)
 		}
 		return value
+	case *ast.TypeTest:
+		return boolValue(hasType(in.evaluate(n.Value, s), in.actual(n.Static)))
 	case *ast.Unary:
 		return in.unaryOperation(n.Pos(), n.Operator, in.evaluate(n.Operand, s))
 	case *ast.Binary:

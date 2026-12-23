@@ -151,6 +151,7 @@ const (
 	Import
 	In
 	Interface
+	Is
 	Map
 	Return
 	Select
@@ -240,6 +241,7 @@ var kindNames = [...]string{
 	Import:    "import",
 	In:        "in",
 	Interface: "interface",
+	Is:        "is",
 	Map:       "map",
 	Return:    "return",
 	Select:    "select",

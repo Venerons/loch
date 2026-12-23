@@ -23,6 +23,7 @@ var precedence = map[token.Kind]int{
 	token.LessEqual:    4,
 	token.Greater:      4,
 	token.GreaterEqual: 4,
+	token.Is:           4,
 
 	token.Plus:  5,
 	token.Minus: 5,
@@ -141,6 +142,13 @@ func (p *parser) binary(minimum int) ast.Expr {
 		}
 		at := p.here()
 		p.advance()
+		if operator == token.Is {
+			if p.at(token.Ident) && p.current().Text == "nil" {
+				p.fail(p.current().Pos, "nil is not a type: use == nil")
+			}
+			left = &ast.TypeTest{At: at, Value: left, Type: p.typ()}
+			continue
+		}
 		left = &ast.Binary{At: at, Operator: operator, Left: left, Right: p.binary(level + 1)}
 	}
 }

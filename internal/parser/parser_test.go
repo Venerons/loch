@@ -56,6 +56,8 @@ func describe(expr ast.Expr) string {
 		return fmt.Sprintf("(%v%s)", e.Operator, describe(e.Operand))
 	case *ast.Binary:
 		return fmt.Sprintf("(%s %v %s)", describe(e.Left), e.Operator, describe(e.Right))
+	case *ast.TypeTest:
+		return fmt.Sprintf("(%s is %s)", describe(e.Value), describeType(e.Type))
 	case *ast.IfExpr:
 		return fmt.Sprintf("if(%s, %s, %s)", describe(e.Condition), describe(e.Then), describe(e.Else))
 	case *ast.Selector:
@@ -82,6 +84,8 @@ func TestExpressions(t *testing.T) {
 		{"(1 - (2 - 3)) * 4", "((1 - (2 - 3)) * 4)"},
 		{"a ?? b || c && d == e + f * -g", "(a ?? (b || (c && (d == (e + (f * (-g)))))))"},
 		{"!a.b[0](c)", "(!a.b[0](c))"},
+		{"a + 1 is int && !(b is []T | string) || c.is", "((((a + 1) is int) && (!(b is ([]T | string)))) || c.is)"},
+		{"a is ?m.T == {is: 1}", "((a is ?m.T) == {\"is\": 1})"},
 		{"a[1:2][:2][1:][:]", "a[1:2][:2][1:][:]"},
 		{"f(a, b...)", "f(a, b...)"},
 		{"-9223372036854775808", "-9223372036854775808"},
@@ -331,6 +335,9 @@ func TestErrors(t *testing.T) {
 		{"var x = [1 2]", "expected a comma or ], found 2"},
 		{"if { }", "expected a condition"},
 		{"if x := f(); { }", "expected a condition"},
+		{"var x = a is nil", "1:14: nil is not a type: use == nil"},
+		{"var x = a is 1", "1:14: expected a type, found 1"},
+		{"var is = 1", "found is"},
 		{"if x {\n}\nelse { }", "3:1: expected an expression, found else"},
 		{"var x = if a { 1 }", "1:19: expected else, found end of line: an if expression must always have a value"},
 		{"var x = if a { } else { 2 }", "1:16: expected an expression, found }: each branch"},

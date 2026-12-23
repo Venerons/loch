@@ -206,6 +206,14 @@ type (
 		Static      *types.Type // of the result, only for ??
 	}
 
+	// TypeTest is "value is type".
+	TypeTest struct {
+		At
+		Value  Expr
+		Type   Type
+		Static *types.Type // the type
+	}
+
 	// IfExpr is an if used as an expression: its value is the one of the branch
 	// chosen by the condition. Init may be nil. In a chain, Else is another
 	// IfExpr.
@@ -316,6 +324,7 @@ func (*FunctionLit) expr()   {}
 func (*Unary) expr()         {}
 func (*Binary) expr()        {}
 func (*IfExpr) expr()        {}
+func (*TypeTest) expr()      {}
 func (*Selector) expr()      {}
 func (*Index) expr()         {}
 func (*Slice) expr()         {}

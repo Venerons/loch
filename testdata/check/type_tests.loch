@@ -1,0 +1,67 @@
+type Shape interface { area() float }
+type Named interface { name() string }
+type Square struct { side float }
+fn (s Square) area() float { return s.side * s.side }
+
+var number = 1
+println(number is int) // expect check error: is requires a value of type any, or of an interface or union type, not int
+fn f(value int | string, shape Shape, dynamic any, maybe ?(int | string)) {
+  println(value is bool)    // expect check error: a value of type int | string cannot be bool
+  println(shape is int)     // expect check error: a value of type Shape cannot be int
+  println(value is missing) // expect check error: missing
+  println(value + 1)        // expect check error: cannot add int | string and int
+  if value is int {
+    println(value + 1)
+    var other string = value // expect check error: cannot use value (int) as string
+    value = "a"
+    println(value + 1)     // expect check error: cannot add int | string and int
+  } else if value is int { // expect check error: a value of type string cannot be int
+  } else {
+    println(value.length, value - 1) // expect check error: cannot apply - to string and int
+  }
+  if !(maybe is int) {
+    println(maybe.length) // expect check error: maybe may be nil
+    if maybe != nil { println(maybe.length) }
+  }
+  if maybe is ?int { println(maybe + 1) }                                       // expect check error: maybe may be nil
+  if dynamic is ?int && dynamic != nil { println(dynamic + 1, dynamic.length) } // expect check error: int has no member length
+  if shape is Named {
+    println(shape.name(), shape.area(), shape.side) // expect check error: interface { area() float; name() string } has no member side
+  }
+  if shape is Square || dynamic is int { println(shape.side) } // expect check error: Shape has no member side
+}
+
+// Joining the paths.
+fn g(value int | string | bool) int {
+  if value is int { println(1) } else if value is bool { println(2) } else { return 1 }
+  return value.length // expect check error: int | bool has no member length
+}
+fn h(value int | string | bool) int {
+  if value is int { return 1 } else if value is bool { return 2 }
+} // expect check error: missing return
+
+// An update can change the type, and so can a loop.
+fn k(value int | float | string, times int) {
+  if value is int {
+    for i in 0..<times {
+      var n int = value // expect check error: cannot use value (int | float | string) as int
+      value = 2.5
+    }
+  }
+  if value is int {
+    value += 1
+    var n int = value
+    value += 0.5
+    n = value // expect check error: cannot use value (int | float | string) as int
+  }
+}
+
+// Fields are not narrowed, nor the variables that other functions can change.
+type Box struct { content int | string }
+fn m(box Box) {
+  if box.content is int { println(box.content + 1) } // expect check error: cannot add int | string and int
+  var value int | string = 1
+  var change = fn () { value = "a" }
+  if value is int { println(value + 1) } // expect check error: cannot add int | string and int
+  change()
+}

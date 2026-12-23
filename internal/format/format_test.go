@@ -443,6 +443,11 @@ var a = P{x, y: 1, z}; var b = {x}
 f({x,
   y}, if c { {x} } else { P{x} })
 `},
+	{"type tests", `
+if a  is[]int&&! (b is ? (c|d)) {f(a is fn (int)string,{is:1}.is)}
+`, `
+if a is []int && !(b is ?(c | d)) { f(a is fn(int) string, {is: 1}.is) }
+`},
 	{"if expressions", `
 var a=if b{1}else if c>0{-1}else{{d:1}}
 var e = "x${ if b { 1 }else{ 2 } }"+(if b{1}else{2})
