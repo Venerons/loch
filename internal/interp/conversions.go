@@ -76,6 +76,14 @@ func convert(pos token.Position, v Value, t *types.Type) Value {
 		}
 		throw(pos, types.ConversionError, "%v has no enumerator with value %d", t, v.asInt())
 
+	case from == types.String && t.Kind == types.Enum:
+		for _, enumerator := range t.Enumerators {
+			if enumerator.Name == v.asString() {
+				return numberValue(t, enumerator.Value)
+			}
+		}
+		throw(pos, types.ConversionError, "%v has no enumerator %q", t, v.asString())
+
 	case from == types.Enum && t.Kind == types.Int:
 		return numberValue(t, v.asInt())
 
@@ -136,13 +144,14 @@ func parseNumber(pos token.Position, s string, t *types.Type) Value {
 }
 
 // objectToStruct creates a struct from the entries of an object, converting
-// each of them to the type of the field with the same name.
+// each of them to the type of the field with the same name. The entries of the
+// fields that can be nil may be missing.
 func objectToStruct(pos token.Position, object *Map, t *types.Type) Value {
 	fields := make([]Value, len(t.Fields))
 	for i, f := range t.Fields {
 		entry, found := object.get(stringValue(f.Name))
 		if !found {
-			if f.Type.Kind != types.Any {
+			if !hasType(nilValue, f.Type) {
 				throw(pos, types.ConversionError, "cannot convert the object to %v: there is no entry %s", t, f.Name)
 			}
 			continue

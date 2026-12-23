@@ -182,6 +182,8 @@ func TestConvertible(t *testing.T) {
 		{ArrayOf(IntType), StringType, false},
 		{IntType, color, true},
 		{color, IntType, true},
+		{StringType, color, true},
+		{color, StringType, false},
 		{color, FloatType, false},
 		{ObjectType, point, true},
 		{point, ObjectType, true},

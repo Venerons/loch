@@ -20,7 +20,7 @@ func Convertible(from, to *Type) bool {
 	case from.IsNumeric() && to.IsNumeric():
 		return true
 	case from.Kind == String:
-		return to.Kind == String || to.Kind == Int || to.Kind == Float ||
+		return to.Kind == String || to.Kind == Int || to.Kind == Float || to.Kind == Enum ||
 			to.Kind == Array && to.Element.Kind == Byte
 	case from.Kind == Array && to.Kind == String:
 		return from.Element.Kind == Byte

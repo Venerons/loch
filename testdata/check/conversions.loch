@@ -6,4 +6,5 @@ println(int(1, 2))  // expect check error: a conversion to int requires one valu
 type Ages map[string]int
 println(Ages({ada: "a"})) // expect check error: cannot use "a" (string) as int
 type Color enum { Red }
-println(Color("Red")) // expect check error: cannot convert "Red" (string) to Color
+println(Color(true))       // expect check error: cannot convert true (bool) to Color
+println(string(Color.Red)) // expect check error: use tostring

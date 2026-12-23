@@ -38,3 +38,26 @@ println(ok) // expect: true
 var x any = 5
 println(any(x), bool(true))            // expect: 5 true
 try { bool(x) } catch e { println(e) } // expect: TypeError: cannot convert int to bool
+
+// The entries of the fields that can be nil may be missing.
+type Level enum { low, high }
+type Contact struct {
+  name string
+  email ?string
+  level ?Level
+  score ?(int | string)
+  note any
+}
+println(Contact({name: "ada"}))                                      // expect: Contact{name: "ada", email: nil, level: nil, score: nil, note: nil}
+println(Contact({name: "ada", email: nil, level: "high", score: 1})) // expect: Contact{name: "ada", email: nil, level: high, score: 1, note: nil}
+try { Contact({email: "a"}) } catch e { println(e) }                 // expect: ConversionError: cannot convert the object to Contact: there is no entry name
+try { Contact({name: nil}) } catch e { println(e) }                  // expect: ConversionError: field name of Contact: cannot convert nil to string
+try { Contact({name: "a", level: "x"}) } catch e { println(e) }      // expect: ConversionError: field level of Contact: Level has no enumerator "x"
+try { Contact({name: "a", level: 2}) } catch e { println(e) }        // expect: ConversionError: field level of Contact: Level has no enumerator with value 2
+
+// From strings to enums, also inside arrays and maps.
+println(Level("high") == Level.high, Level(tostring(Level.low)), typeof(Level("low"))) // expect: true low Level
+println([]Level(["low", 1, "high"]))                                                   // expect: [low, high, high]
+println(map[Level]int(object({low: "1"})))                                             // expect: {low: 1}
+try { Level("LOW") } catch e { println(e) }                                            // expect: ConversionError: Level has no enumerator "LOW"
+try { Level("") } catch e { println(e) }                                               // expect: ConversionError: Level has no enumerator ""

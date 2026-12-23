@@ -592,13 +592,14 @@ type Status enum {
 }
 ```
 
-Enumerators are referred to through their type, as in `Color.Red`. Each enumerator has an integer value: the first is `0` unless given explicitly, and each following enumerator without an explicit value is one greater than the previous one. Values must be strictly increasing. Enum values are comparable and ordered; they can be converted to and from `int`, and [`tostring`](#built-in-functions) yields the enumerator's name.
+Enumerators are referred to through their type, as in `Color.Red`. Each enumerator has an integer value: the first is `0` unless given explicitly, and each following enumerator without an explicit value is one greater than the previous one. Values must be strictly increasing. Enum values are comparable and ordered; they can be converted to and from `int`, and from a string that contains the enumerator's name, which is also what [`tostring`](#built-in-functions) yields.
 
 ```
 var c = Color.Green
-int(c)      // 1
-Color(2)    // Color.Blue
-tostring(c) // "Green"
+int(c)       // 1
+Color(2)     // Color.Blue
+tostring(c)  // "Green"
+Color("Red") // Color.Red
 ```
 
 ## Task types
@@ -1490,7 +1491,8 @@ The following conversions are possible:
 - from `string` to `int` or `float`, which parses the text: `int("42")` is `42`; if the text is not a valid number, a `ConversionError` is thrown;
 - between `string` and `[]byte`;
 - between `int` and an enum type; an integer that matches no enumerator throws a `ConversionError`;
-- from an object (or a value of type `any` holding an object) to a struct type: each field is taken from the entry with the same name and converted to the field's type; a missing entry for a field not of type `any`, or an entry that cannot be converted, throws a `ConversionError`. Extra entries are ignored;
+- from `string` to an enum type, with the name of an enumerator; any other text throws a `ConversionError`. For the opposite conversion, use `tostring`;
+- from an object (or a value of type `any` holding an object) to a struct type: each field is taken from the entry with the same name and converted to the field's type; if an entry is missing, the field is `nil`. An entry that cannot be converted, or a missing one for a field whose type does not include `nil`, throws a `ConversionError`. Extra entries are ignored;
 - from a struct to `object`, which creates a new object with one entry per field;
 - from an array to another array type, which creates a new array converting each element: `[]int(x)`;
 - from a map to another map type, which creates a new map converting each key and each value: `map[string]int(x)`;
