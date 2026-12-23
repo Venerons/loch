@@ -1,0 +1,270 @@
+package interp
+
+import (
+	"cmp"
+	"iter"
+	"slices"
+	"strings"
+
+	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
+)
+
+// maxFilledLength limits the arrays created by filled, for the same reason as
+// maxStringLength.
+const maxFilledLength = 1 << 26
+
+// arrayFunctions returns the functions of std/arrays. They are declared, and
+// described, in the file arrays.loch of the package stdlib.
+func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
+	return map[string]nativeFunction{
+		"sort": func(pos token.Position, arguments []Value) []Value {
+			array := arguments[0].asArray()
+			array.elements = in.sorted(pos, array.elements)
+			return nil
+		},
+		"sort_by": func(pos token.Position, arguments []Value) []Value {
+			array := arguments[0].asArray()
+			array.elements = in.sortedBy(pos, arguments[0], arguments[1])
+			return nil
+		},
+		"sort_with": func(pos token.Position, arguments []Value) []Value {
+			array := arguments[0].asArray()
+			elements := slices.Clone(array.elements)
+			slices.SortStableFunc(elements, func(x, y Value) int {
+				return cmp.Compare(in.callback(pos, arguments[1], x, y).asInt(), 0)
+			})
+			array.elements = elements
+			return nil
+		},
+		"sorted": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
+			return in.sorted(pos, arguments[0].asArray().elements)
+		}),
+		"sorted_by": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
+			return in.sortedBy(pos, arguments[0], arguments[1])
+		}),
+		"reverse": func(_ token.Position, arguments []Value) []Value {
+			slices.Reverse(arguments[0].asArray().elements)
+			return nil
+		},
+		"reversed": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
+			elements := slices.Clone(arguments[0].asArray().elements)
+			slices.Reverse(elements)
+			return elements
+		}),
+
+		"has": func(pos token.Position, arguments []Value) []Value {
+			return []Value{boolValue(in.position(pos, arguments) >= 0)}
+		},
+		"position": func(pos token.Position, arguments []Value) []Value {
+			if index := in.position(pos, arguments); index >= 0 {
+				return []Value{intValue(int64(index))}
+			}
+			return []Value{nilValue}
+		},
+		"find": func(pos token.Position, arguments []Value) []Value {
+			for x := range elementsOf(arguments[0]) {
+				if in.callback(pos, arguments[1], x).asBool() {
+					return []Value{x}
+				}
+			}
+			return []Value{nilValue}
+		},
+		"count": func(pos token.Position, arguments []Value) []Value {
+			count := 0
+			for x := range elementsOf(arguments[0]) {
+				if in.callback(pos, arguments[1], x).asBool() {
+					count++
+				}
+			}
+			return []Value{intValue(int64(count))}
+		},
+		"some": func(pos token.Position, arguments []Value) []Value {
+			for x := range elementsOf(arguments[0]) {
+				if in.callback(pos, arguments[1], x).asBool() {
+					return []Value{boolValue(true)}
+				}
+			}
+			return []Value{boolValue(false)}
+		},
+		"every": func(pos token.Position, arguments []Value) []Value {
+			for x := range elementsOf(arguments[0]) {
+				if !in.callback(pos, arguments[1], x).asBool() {
+					return []Value{boolValue(false)}
+				}
+			}
+			return []Value{boolValue(true)}
+		},
+
+		"filter": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
+			var kept []Value
+			for x := range elementsOf(arguments[0]) {
+				if in.callback(pos, arguments[1], x).asBool() {
+					kept = append(kept, x)
+				}
+			}
+			return kept
+		}),
+		"map_all": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
+			var changed []Value
+			for x := range elementsOf(arguments[0]) {
+				changed = append(changed, in.callback(pos, arguments[1], x))
+			}
+			return changed
+		}),
+		"reduce": func(pos token.Position, arguments []Value) []Value {
+			result := arguments[1]
+			for x := range elementsOf(arguments[0]) {
+				result = in.callback(pos, arguments[2], result, x)
+			}
+			return []Value{result}
+		},
+		"unique": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
+			var kept []Value
+			seen := newMap()
+			for x := range elementsOf(arguments[0]) {
+				if _, found := seen.get(checkKey(pos, x)); !found {
+					seen.set(x, nilValue)
+					kept = append(kept, x)
+				}
+			}
+			return kept
+		}),
+		"group_by": func(pos token.Position, arguments []Value) []Value {
+			t := in.resultType() // map[K][]T
+			groups := newMap()
+			for x := range elementsOf(arguments[0]) {
+				key := checkKey(pos, in.callback(pos, arguments[1], x))
+				group, found := groups.get(key)
+				if !found {
+					group = arrayValue(t.Element, nil)
+					groups.set(key, group)
+				}
+				array := group.asArray()
+				array.elements = append(array.elements, x)
+			}
+			return []Value{mapValue(t, groups)}
+		},
+		"concat": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
+			return concatenate(arguments)
+		}),
+		"flatten": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
+			return concatenate(arguments[0].asArray().elements)
+		}),
+		"filled": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
+			length := arguments[0].asInt()
+			if length < 0 || length > maxFilledLength {
+				throw(pos, types.ArgumentError, "cannot create an array of %d elements", length)
+			}
+			return slices.Repeat(arguments[1:], int(length))
+		}),
+	}
+}
+
+// arrayResult completes a function that returns the elements of a new array.
+func (in *Interpreter) arrayResult(f nativeFunction) nativeFunction {
+	return func(pos token.Position, arguments []Value) []Value {
+		t := in.resultType()
+		return []Value{arrayValue(t, f(pos, arguments))}
+	}
+}
+
+// resultType returns the type of the result of the function of the library that
+// has just been called: for example []string, if it is a call of map_all with a
+// function that returns strings. It must be used before calling other functions.
+//
+// The type cannot always be found by looking at the arguments: the result of
+// filled(3, x) is a []any if x is a variable of type any, whatever its value.
+func (in *Interpreter) resultType() *types.Type {
+	return in.current.native.typ.Results[0]
+}
+
+// callback calls a function received as an argument, and returns its result.
+// The checker, or checkArguments, has verified that its type is exactly the
+// required one, so neither the arguments nor the result need to be checked.
+func (in *Interpreter) callback(pos token.Position, function Value, arguments ...Value) Value {
+	return in.invoke(pos, function.asFunction(), arguments)[0]
+}
+
+// elementsOf returns the elements of an array one by one. Like the for statement
+// of Loch, it reads the length at each step, because the functions called in the
+// meantime may modify the array.
+func elementsOf(array Value) iter.Seq[Value] {
+	return func(yield func(Value) bool) {
+		a := array.asArray()
+		for i := 0; i < len(a.elements); i++ {
+			if !yield(a.elements[i]) {
+				return
+			}
+		}
+	}
+}
+
+// position returns the index of the first element equal to a value, or -1. The
+// arguments are the array and the value.
+func (in *Interpreter) position(pos token.Position, arguments []Value) int {
+	index := 0
+	for x := range elementsOf(arguments[0]) {
+		if in.equal(pos, x, arguments[1]) {
+			return index
+		}
+		index++
+	}
+	return -1
+}
+
+// concatenate returns the elements of all the given arrays.
+func concatenate(arrays []Value) []Value {
+	var elements []Value
+	for _, array := range arrays {
+		elements = append(elements, array.asArray().elements...)
+	}
+	return elements
+}
+
+// sorted returns a sorted copy of some elements.
+func (in *Interpreter) sorted(pos token.Position, elements []Value) []Value {
+	elements = slices.Clone(elements)
+	slices.SortStableFunc(elements, func(x, y Value) int { return in.compare(pos, x, y) })
+	return elements
+}
+
+// sortedBy returns a copy of the elements of an array, sorted by the key that a
+// function gives to each one.
+func (in *Interpreter) sortedBy(pos token.Position, array, key Value) []Value {
+	type item struct{ key, element Value }
+	var items []item
+	for x := range elementsOf(array) {
+		items = append(items, item{in.callback(pos, key, x), x})
+	}
+	slices.SortStableFunc(items, func(x, y item) int { return in.compare(pos, x.key, y.key) })
+	elements := make([]Value, len(items))
+	for i, item := range items {
+		elements[i] = item.element
+	}
+	return elements
+}
+
+// compare returns a negative number if x < y, a positive one if x > y, and 0 if
+// neither is true. Unlike the operators, it puts NaN before the other numbers:
+// a sorting algorithm requires that every pair of elements has an order.
+func (in *Interpreter) compare(pos token.Position, x, y Value) int {
+	if t := commonType(x, y); t != nil {
+		switch t.Kind {
+		case types.String:
+			return strings.Compare(x.asString(), y.asString())
+		case types.Float:
+			return cmp.Compare(x.asFloat(), y.asFloat())
+		}
+		return cmp.Compare(x.asInt(), y.asInt())
+	}
+	// Enums, types with the metamethod __compare, and values that cannot be
+	// compared, for which ordered throws an exception.
+	switch {
+	case in.ordered(pos, token.Less, x, y):
+		return -1
+	case in.ordered(pos, token.Greater, x, y):
+		return 1
+	}
+	return 0
+}

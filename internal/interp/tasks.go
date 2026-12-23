@@ -18,6 +18,9 @@ type Task struct {
 	// base is the number of calls that precede the iterator being advanced, or 0:
 	// see Interpreter.enter.
 	base int
+	// native is the last function implemented in Go that the task has called:
+	// see Interpreter.resultType.
+	native *Function
 
 	ended   bool
 	results []Value

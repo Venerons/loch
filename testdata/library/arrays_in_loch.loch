@@ -1,0 +1,94 @@
+// Some functions of std/arrays, written in Loch: they must give the same results
+// as those of the library, which are written in Go.
+import . "std/arrays"
+import . "std/strings"
+
+// Sorts the elements of an array with the merge sort algorithm: the two halves
+// are sorted separately, and then merged.
+fn merge_sorted[T ordered](items []T) []T {
+  if items.length < 2 { return items[:] }
+  var middle = items.length / 2
+  var left = merge_sorted(items[:middle])
+  var right = merge_sorted(items[middle:])
+  var result []T = []
+  var i = 0
+  var j = 0
+  for i < left.length && j < right.length {
+    // An element of the right half comes first only if it is less than the other
+    // one: this keeps the order of equal elements.
+    if right[j] < left[i] {
+      result.push(right[j])
+      j++
+    } else {
+      result.push(left[i])
+      i++
+    }
+  }
+  return result.concat(left[i:], right[j:])
+}
+
+fn select_all[T any](items []T, test fn(T) bool) []T {
+  var result []T = []
+  for x in items {
+    if test(x) { result.push(x) }
+  }
+  return result
+}
+
+fn divide_by[T any, K hashable](items []T, key fn(T) K) map[K][]T {
+  var result map[K][]T = {}
+  for x in items {
+    var k = key(x)
+    var group = result[k]
+    if group == nil {
+      result[k] = [x]
+    } else {
+      group.push(x)
+    }
+  }
+  return result
+}
+
+// A record is ordered only by its number, so that the test can verify the order
+// of the equal ones.
+type Record struct {
+  number, index int
+}
+
+fn (r Record) __compare(other Record) int { return r.number - other.number }
+fn (r Record) __tostring() string { return "${r.number}:${r.index}" }
+
+// Pseudo-random numbers: always the same ones, so that the test is repeatable.
+var seed = 1
+fn random(limit int) int {
+  seed = (seed * 1103515245 + 12345) % 2147483648
+  return seed / 65536 % limit
+}
+
+fn check(what string, x any, y any) {
+  if "${x}" != "${y}" { println("${what} is different: ${x}, ${y}") }
+}
+
+for length in 0..<60 {
+  var numbers []int = []
+  var texts []string = []
+  var records []Record = []
+  for i in 0..<length {
+    numbers.push(random(20) - 10)
+    texts.push("abc"[random(3):].repeat(random(3)))
+    records.push(Record{number: random(5), index: i})
+  }
+  check("sorted, with numbers", numbers.sorted(), merge_sorted(numbers))
+  check("sorted, with strings", texts.sorted(), merge_sorted(texts))
+  check("sorted, with records", records.sorted(), merge_sorted(records))
+  check("sorted_by", records.sorted_by(fn (r) int { return r.number }), merge_sorted(records))
+  var ordered = records[:]
+  ordered.sort_with(fn (a, b) int { return a.number - b.number })
+  check("sort_with", ordered, merge_sorted(records))
+
+  var positive = fn (x int) bool { return x > 0 }
+  check("filter", numbers.filter(positive), select_all(numbers, positive))
+  var last_digit = fn (x int) int { return x % 3 }
+  check("group_by", numbers.group_by(last_digit), divide_by(numbers, last_digit))
+}
+println("done") // expect: done

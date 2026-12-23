@@ -1,3 +1,4 @@
+import . "std/arrays"
 import "std/math"
 import . "std/strings"
 import "std/nothing" // expect check error: there is no module "std/nothing"
@@ -16,3 +17,16 @@ println(line[:i])           // expect check error: may be nil
 println(line.repeat("2"))   // expect check error: cannot use "2" (string) as int
 println((12).upper())       // expect check error: cannot use 12
 fn contains(x) { return x } // expect check error: contains is already declared in this block
+
+// The type arguments must satisfy the constraints.
+var xs = [3, 1, 2]
+[true].sort()                                      // expect check error: bool does not satisfy ordered
+[[1]].unique()                                     // expect check error: []int does not satisfy hashable
+[fn () { }].has(fn () { })                         // expect check error: fn() does not satisfy comparable
+xs.sorted_by(fn (x) []int { return [x] })          // expect check error: []int does not satisfy ordered
+xs.has("a")                                        // expect check error: cannot use "a" (string) as int
+xs.filter(fn (x) int { return x })                 // expect check error: cannot use fn(int) int as fn(int) bool
+xs.sort_with(fn (a, b) bool { return a < b })      // expect check error: cannot use fn(int, int) bool as fn(int, int) int
+var ys = xs.sort()                                 // expect check error: the function does not return a value
+var first int = xs.position(3)                     // expect check error: it may be nil
+println(xs.find(fn (x) bool { return x > 1 }) + 1) // expect check error: the value may be nil

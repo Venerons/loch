@@ -1,0 +1,137 @@
+import . "std/arrays"
+import . "std/strings"
+import "std/errors"
+import "std/math"
+
+// Ordering.
+var xs = [3, 1, 2]
+println(xs.sorted(), xs, xs.reversed(), xs) // expect: [1, 2, 3] [3, 1, 2] [2, 1, 3] [3, 1, 2]
+xs.sort()
+println(xs) // expect: [1, 2, 3]
+xs.reverse()
+println(xs)                                                                                 // expect: [3, 2, 1]
+println(["b", "a", "B", "à", ""].sorted(), [2.5, -1, 0].sorted(), [true, false].reversed()) // expect: ["", "B", "a", "b", "à"] [-1, 0, 2.5] [false, true]
+println([1, math.nan, -1, math.inf, math.nan, -math.inf].sorted())                          // expect: [nan, nan, -inf, -1, 1, inf]
+var none []int = []
+none.sort()
+none.reverse()
+println(none.sorted(), none.reversed()) // expect: [] []
+var fruits = ["pear", "fig", "apple", "kiwi", "date"]
+println(fruits.sorted_by(fn (w) int { return w.length })) // expect: ["fig", "pear", "kiwi", "date", "apple"]
+fruits.sort_by(fn (w) string { return w[1:] })
+println(fruits) // expect: ["date", "pear", "fig", "kiwi", "apple"]
+fruits.sort_with(fn (a, b) int { return b.length - a.length })
+println(fruits) // expect: ["apple", "date", "pear", "kiwi", "fig"]
+var calls = 0
+fruits.sort_by(fn (w) int { calls++; return -w.length })
+println(calls) // expect: 5
+type Level enum { low, medium, high }
+println([Level.high, Level.low, Level.medium].sorted()) // expect: [low, medium, high]
+type Version struct { major, minor int }
+fn (v Version) __compare(other Version) int {
+  if v.major != other.major { return v.major - other.major }
+  return v.minor - other.minor
+}
+var versions = [Version{major: 1, minor: 2}, Version{major: 0, minor: 9}, Version{major: 1, minor: 0}]
+println(versions.sorted().map_all(fn (v) string { return "${v.major}.${v.minor}" }))               // expect: ["0.9", "1.0", "1.2"]
+println(versions.has(Version{major: 0, minor: 9}), versions.position(Version{major: 1, minor: 0})) // expect: true 2
+
+// Searching.
+println(xs.has(2), xs.has(5), fruits.has("fig"), [1.5, 2].has(2), none.has(0))                // expect: true false true true false
+println(xs.position(1), xs.position(5), [1, 2, 1].position(1), [math.nan].position(math.nan)) // expect: 2 nil 0 nil
+println(xs.find(fn (x) bool { return x < 3 }), xs.find(fn (x) bool { return x > 3 }))         // expect: 2 nil
+var short = fruits.find(fn (w) bool { return w.length == 3 })
+if short != nil { println(short.upper()) } // expect: FIG
+fn odd(x int) bool { return x % 2 == 1 }
+println(xs.count(odd), xs.some(odd), xs.every(odd), none.count(odd), none.some(odd), none.every(odd)) // expect: 2 true false 0 false true
+
+// Transforming.
+println(xs.filter(odd), none.filter(odd), typeof(none.filter(odd)))                                                                                          // expect: [3, 1] [] []int
+println(xs.map_all(fn (x) float { return x / 2.0 }), xs.map_all(fn (x) { return x }), fruits.map_all(upper))                                                 // expect: [1.5, 1, 0.5] [3, 2, 1] ["APPLE", "DATE", "PEAR", "KIWI", "FIG"]
+println(typeof(xs.map_all(fn (x) string { return "" })), typeof(xs.map_all(fn (x) ?int { return nil })), typeof(xs.map_all(fn (x) { return x })))            // expect: []string []?int []any
+println(xs.reduce(0, fn (a, b) int { return a + b }), xs.reduce("", fn (s, x) string { return s + "${x}" }), none.reduce(7, fn (a, b) int { return a + b })) // expect: 6 321 7
+println(max(xs[0], xs...), min(xs[0], xs...))                                                                                                                // expect: 3 1
+println([3, 1, 3, 2, 1].unique(), ["a", "a"].unique(), none.unique())                                                                                        // expect: [3, 1, 2] ["a"] []
+var groups = fruits.group_by(fn (w) int { return w.length })
+println(groups, typeof(groups))                                                                                // expect: {5: ["apple"], 4: ["date", "pear", "kiwi"], 3: ["fig"]} map[int][]string
+println(xs.concat([4], [], [5, 6]), xs.concat(), xs, typeof(concat(none, none)))                               // expect: [3, 2, 1, 4, 5, 6] [3, 2, 1] [3, 2, 1] []int
+println([[1, 2], [], [3]].flatten(), typeof(flatten([["a"]])))                                                 // expect: [1, 2, 3] []string
+println(filled(3, 0), filled(0, "a"), typeof(filled(1, 2.5)), filled[float](2, 1), typeof(filled[?int](1, 5))) // expect: [0, 0, 0] [] []float [1, 1] []?int
+var value any = 5
+println(typeof(filled(1, value))) // expect: []any
+var rows = filled(2, [0])
+rows[0].push(1)
+println(rows) // expect: [[0, 1], [0, 1]]
+
+// The results are new arrays.
+var copy = xs.concat()
+copy.push(9)
+xs.filter(odd).push(9)
+println(xs.length, copy.length) // expect: 3 4
+
+// Inside generic functions.
+fn repetitions[T hashable](items []T) map[T]int {
+  var result map[T]int = {}
+  for item, group in items.group_by(fn (x T) T { return x }) { result[item] = group.length }
+  return result
+}
+println(repetitions(["a", "b", "a"]), typeof(repetitions([1.5]))) // expect: {a: 2, b: 1} map[float]int
+fn table[T any](rows int, columns int, value T) [][]T {
+  return filled(rows, 0).map_all(fn (row) []T { return filled(columns, value) })
+}
+var grid = table(2, 3, ".")
+grid[0][1] = "x"
+println(grid, typeof(grid)) // expect: [[".", "x", "."], [".", ".", "."]] [][]string
+
+// Dynamic values: T is any, unless another argument determines it.
+var data any = [3, "a", 2.5, nil, "a", 3.0]
+println(data.filter(fn (x) bool { return x != nil && x != "a" }), data.count(fn (x) bool { return x == "a" })) // expect: [3, 2.5, 3] 2
+var mixed = []any(data)
+println(mixed.has("a"), mixed.has(nil), mixed.position(2.5), mixed.position([])) // expect: true true 2 nil
+mixed.remove(3)
+println(mixed.unique(), mixed.group_by(fn (x) string { return typeof(x) }))                         // expect: [3, "a", 2.5] {int: [3], string: ["a", "a"], float: [2.5, 3]}
+println([2, 1.5, true, "b"][:2].sorted(), typeof(mixed.sorted_by(fn (x) string { return "${x}" }))) // expect: [1.5, 2] []any
+var maybe []?int = [1, nil, 1]
+println(maybe.has(nil), maybe.position(nil), maybe.count(fn (x) bool { return x == nil })) // expect: true 1 1
+try { data.has("a") } catch e { println(e) }                                               // expect: TypeError: cannot use []any as []string in argument 1 of has
+try { mixed.sort() } catch e { println(e) }                                                // expect: TypeError: cannot compare string and int with <
+println(mixed)                                                                             // expect: [3, "a", 2.5, "a", 3]
+try { mixed.concat([[]]).unique() } catch e { println(e) }                                 // expect: TypeError: []any cannot be the key of a map
+try { mixed.group_by(fn (x) { return nil }) } catch e { println(e) }                       // expect: TypeError: nil cannot be the key of a map
+
+// The functions given as arguments can modify the array.
+var queue = [3, 0, 1]
+var visited = queue.map_all(fn (n) int {
+  if n > 0 { queue.push(n - 1) }
+  return n
+})
+println(visited, queue)            // expect: [3, 0, 1, 2, 0, 1, 0] [3, 0, 1, 2, 0, 1, 0]
+println(queue.filter(fn (n) bool { // expect: [3, 0, 1, 2]
+  queue.pop()
+  return true
+}))
+queue.sort_by(fn (n) int {
+  queue.clear()
+  return n
+})
+println(queue) // expect: [3]
+
+// They can also throw exceptions: an array being sorted does not change.
+var order = [3, 1, 2]
+try {
+  order.sort_with(fn (a, b) int {
+    if a == 2 || b == 2 { throw errors.new("two") }
+    return a - b
+  })
+} catch e { println(e) } // expect: Error: two
+println(order)           // expect: [3, 1, 2]
+
+// Or wait for other tasks.
+var ready = channel[int](0)
+spawn fn () { for i in 0..<3 { ready.send(i * 10) } }()
+println([1, 2, 3].map_all(fn (n) int { return n + (ready.receive() ?? 0) })) // expect: [1, 12, 23]
+println((spawn filled(2, "x")).wait())                                       // expect: ["x", "x"]
+
+// Values that cannot be accepted.
+try { filled(-1, 0) } catch e errors.ArgumentError { println(e) } // expect: ArgumentError: cannot create an array of -1 elements
+try { filled(9223372036854775807, 0) } catch e { println(e) }     // expect: ArgumentError: cannot create an array of 9223372036854775807 elements

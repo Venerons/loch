@@ -290,6 +290,7 @@ func (in *Interpreter) evaluateCallee(expr ast.Expr, s *scope) (callee Value, re
 
 func (in *Interpreter) invoke(pos token.Position, function *Function, arguments []Value) []Value {
 	if function.native != nil {
+		in.current.native = function
 		return function.native(pos, arguments)
 	}
 	return in.callLoch(pos, function, arguments)

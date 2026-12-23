@@ -2088,6 +2088,61 @@ if i != nil { println(line[i + 1:]) } // ada
 
 A string built by adding many parts with `+` is copied each time. It is faster to put the parts in an array and use `join`.
 
+## std/arrays
+
+Name | Description
+--- | ---
+`sort[T ordered](items []T)` | Sorts the array.
+`sort_by[T any, K ordered](items []T, key fn(T) K)` | Sorts the array by the key of each element. `key` is called once for each one.
+`sort_with[T any](items []T, compare fn(T, T) int)` | Sorts the array with a function that compares two elements. Its result is negative if the first one comes before the second, positive if it comes after, and zero if their order is not important.
+`sorted[T ordered](items []T) []T`, `sorted_by[T any, K ordered](items []T, key fn(T) K) []T` | Like `sort` and `sort_by`, but return a sorted copy.
+`reverse[T any](items []T)` | Reverses the order of the elements.
+`reversed[T any](items []T) []T` | Like `reverse`, but returns a reversed copy.
+`has[T comparable](items []T, item T) bool` | Reports whether `item` is in the array.
+`position[T comparable](items []T, item T) ?int` | The index of the first element equal to `item`, or `nil` if there is none.
+`find[T any](items []T, test fn(T) bool) ?T` | The first element for which `test` returns `true`, or `nil` if there is none.
+`count[T any](items []T, test fn(T) bool) int` | The number of elements for which `test` returns `true`.
+`some[T any](items []T, test fn(T) bool) bool`, `every[T any](items []T, test fn(T) bool) bool` | Report whether `test` returns `true` for at least one element, or for all of them. If the array is empty, `some` returns `false` and `every` returns `true`.
+`filter[T any](items []T, test fn(T) bool) []T` | The elements for which `test` returns `true`.
+`map_all[T, U any](items []T, change fn(T) U) []U` | The results of `change` for each element.
+`reduce[T, U any](items []T, start U, combine fn(U, T) U) U` | The elements combined in one value: `combine` is called with `start` and the first element, then with its result and the second element, and so on. The result is the last one, or `start` if the array is empty.
+`unique[T hashable](items []T) []T` | The elements without repetitions, in the order in which they first appear.
+`group_by[T any, K hashable](items []T, key fn(T) K) map[K][]T` | The elements divided by key. The keys are in the order in which they first appear.
+`concat[T any](items []T, others ...[]T) []T` | The elements of the first array followed by those of the others.
+`flatten[T any](arrays [][]T) []T` | The elements of all the given arrays, one array after the other.
+`filled[T any](length int, value T) []T` | An array whose elements are all `value`. If it is a reference, they all refer to the same object. Throws an `ArgumentError` if `length` is negative or greater than 2^26.
+
+The functions that modify an array return nothing. The others return new arrays, which contain the same elements: the objects that they refer to are not copied.
+
+Sorting is stable: elements that are equal, or have equal keys, keep their order. Elements and keys are compared as by the operator `<`, except that NaN comes before all the other numbers. The functions `unique` and `group_by` compare values as the keys of a [map](#map-types-and-objects) do, and throw the same exceptions for those that cannot be keys.
+
+If a function given as an argument modifies the array, the effect is the same as in the body of a `for` statement on it. The functions that sort an array are an exception: they replace its elements only at the end, so the changes made in the meantime are lost. If the function throws an exception, the array being sorted does not change.
+
+```
+import . "std/arrays"
+
+var words = ["pear", "fig", "apple", "kiwi"]
+words.sorted()                                     // ["apple", "fig", "kiwi", "pear"]
+words.sorted_by(fn (w) int { return w.length })    // ["fig", "pear", "kiwi", "apple"]
+words.filter(fn (w) bool { return w.length == 4 }) // ["pear", "kiwi"]
+words.map_all(fn (w) int { return w.length })      // [4, 3, 5, 4]
+words.group_by(fn (w) int { return w.length })     // {4: ["pear", "kiwi"], 3: ["fig"], 5: ["apple"]}
+
+var i = words.position("fig")
+if i != nil { words.remove(i) }
+```
+
+There are no functions for the sum, the smallest and the largest element, because the language already offers what is needed. The last two calls throw an `IndexError` if the array is empty:
+
+```
+var xs = [3, 1, 2]
+xs.reduce(0, fn (a, b) int { return a + b }) // 6
+min(xs[0], xs...)                            // 1
+max(xs[0], xs...)                            // 3
+```
+
+If an array has static type `any`, the other arguments determine the type that its elements must have, as for every [generic function](#type-arguments). If `data` holds a `[]any`, `data.has("a")` requires a `[]string` and throws a `TypeError`: write `[]any(data).has("a")`.
+
 # The loch command
 
 Loch programs are run with the `loch` command.

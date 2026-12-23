@@ -1,0 +1,89 @@
+// The module std/arrays: operations on arrays.
+//
+// The functions that modify an array return nothing. The others return new
+// arrays, which contain the same elements: they do not copy the objects that the
+// elements refer to.
+//
+// The functions given as arguments can modify the array: the effect is the same
+// as in the body of "for x in items". The functions that sort the array are an
+// exception: they replace its elements only at the end, so the changes made in
+// the meantime are lost.
+
+// Ordering. Elements that are equal, or have equal keys, keep their order. NaN
+// comes before all the other numbers.
+
+// Sorts the array.
+export fn sort[T ordered](items []T)
+
+// Sorts the array by the key of each element, computed only once.
+export fn sort_by[T any, K ordered](items []T, key fn(T) K)
+
+// Sorts the array with a function that compares two elements. Its result is
+// negative if the first one comes before the second, positive if it comes after,
+// and zero if their order is not important.
+export fn sort_with[T any](items []T, compare fn(T, T) int)
+
+// Like sort, but returns a sorted copy.
+export fn sorted[T ordered](items []T) []T
+
+// Like sort_by, but returns a sorted copy.
+export fn sorted_by[T any, K ordered](items []T, key fn(T) K) []T
+
+// Reverses the order of the elements.
+export fn reverse[T any](items []T)
+
+// Like reverse, but returns a reversed copy.
+export fn reversed[T any](items []T) []T
+
+// Searching.
+
+// Reports whether item is in the array.
+export fn has[T comparable](items []T, item T) bool
+
+// Returns the index of the first element equal to item, or nil if there is none.
+export fn position[T comparable](items []T, item T) ?int
+
+// Returns the first element for which test returns true, or nil if there is none.
+export fn find[T any](items []T, test fn(T) bool) ?T
+
+// Returns the number of elements for which test returns true.
+export fn count[T any](items []T, test fn(T) bool) int
+
+// Reports whether test returns true for at least one element.
+export fn some[T any](items []T, test fn(T) bool) bool
+
+// Reports whether test returns true for all the elements. If there are none, the
+// result is true.
+export fn every[T any](items []T, test fn(T) bool) bool
+
+// Transforming.
+
+// Returns the elements for which test returns true.
+export fn filter[T any](items []T, test fn(T) bool) []T
+
+// Returns the results of change for each element.
+export fn map_all[T, U any](items []T, change fn(T) U) []U
+
+// Combines all the elements in one value: calls combine with start and the first
+// element, then with the result and the second element, and so on. Returns the
+// last result, or start if there are no elements.
+export fn reduce[T, U any](items []T, start U, combine fn(U, T) U) U
+
+// Returns the elements without repetitions, in the order in which they first
+// appear.
+export fn unique[T hashable](items []T) []T
+
+// Returns the elements divided by key. The keys are in the order in which they
+// first appear.
+export fn group_by[T any, K hashable](items []T, key fn(T) K) map[K][]T
+
+// Returns the elements of the first array followed by those of the others.
+export fn concat[T any](items []T, others ...[]T) []T
+
+// Returns the elements of all the given arrays, one array after the other.
+export fn flatten[T any](arrays [][]T) []T
+
+// Returns an array with the given length, which cannot be negative or greater
+// than 2^26, whose elements are all the same value. If it is a reference, they all refer to the
+// same object.
+export fn filled[T any](length int, value T) []T
