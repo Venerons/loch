@@ -290,7 +290,7 @@ func source(expr ast.Expr) string {
 	case *ast.IntLit:
 		return strconv.FormatInt(n.Value, 10)
 	case *ast.FloatLit:
-		return strconv.FormatFloat(n.Value, 'g', -1, 64)
+		return types.FormatFloat(n.Value)
 	case *ast.StringLit:
 		if len(n.Value) <= 20 {
 			return strconv.Quote(n.Value)

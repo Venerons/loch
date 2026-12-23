@@ -112,7 +112,7 @@ func (in *Interpreter) wait(pos token.Position, t *Task, timeout *float64) []Val
 		}
 		in.suspend(pos)
 		if !t.ended {
-			throw(pos, types.TimeoutError, "the task has not ended within %s seconds", formatFloat(*timeout))
+			throw(pos, types.TimeoutError, "the task has not ended within %s seconds", types.FormatFloat(*timeout))
 		}
 	}
 	if t.thrown != nil {

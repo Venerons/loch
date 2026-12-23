@@ -2,7 +2,6 @@ package interp
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"unicode"
@@ -52,7 +51,7 @@ func (f *formatter) value(v Value) {
 	case types.Int, types.Byte:
 		f.WriteString(strconv.FormatInt(v.asInt(), 10))
 	case types.Float:
-		f.WriteString(formatFloat(v.asFloat()))
+		f.WriteString(types.FormatFloat(v.asFloat()))
 	case types.String:
 		f.quoted(v.asString())
 	case types.Array:
@@ -145,20 +144,6 @@ func isName(s string) bool {
 		}
 	}
 	return s != ""
-}
-
-// formatFloat uses the smallest number of digits that identify the value, and
-// the exponent only for very large and very small numbers.
-func formatFloat(x float64) string {
-	switch {
-	case math.IsNaN(x):
-		return "nan"
-	case math.IsInf(x, 1):
-		return "inf"
-	case math.IsInf(x, -1):
-		return "-inf"
-	}
-	return strconv.FormatFloat(x, 'g', -1, 64)
 }
 
 // quoted writes a string as a literal.

@@ -70,7 +70,7 @@ func decimalFunction(f func(x *big.Rat, decimals int) string) nativeFunction {
 		}
 		exact := new(big.Rat).SetFloat64(x)
 		if exact == nil { // infinity or NaN
-			return []Value{stringValue(formatFloat(x))}
+			return []Value{stringValue(types.FormatFloat(x))}
 		}
 		return []Value{stringValue(f(exact, int(decimals)))}
 	}

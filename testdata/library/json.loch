@@ -30,6 +30,7 @@ type User struct {
 fn (u User) __tostring() string { return u.name }
 var user = User{name: "Ada", level: Level.high, address: Address{city: "London", zip: nil}}
 println(json.encode(user))                                                          // expect: {"name":"Ada","level":"high","address":{"city":"London","zip":null}}
+println(json.encode([1000000, 1e6, 1234567.5]))                                     // expect: [1000000,1000000.0,1234567.5]
 println(json.encode([1, 2.0, 2.5, 1e30, true, nil, "a\"\\\n\t\x01è/"]))             // expect: [1,2.0,2.5,1e+30,true,null,"a\"\\\n\t\u0001è/"]
 println(json.encode([byte(1)]), json.encode({}), json.encode([]), json.encode(nil)) // expect: [1] {} [] null
 var totals map[Level]int = {[Level.low]: 1}

@@ -31,7 +31,7 @@ println(time.clock() - start >= 0.004, start >= 0) // expect: true true
 // Days with a time.
 var t = time.utc(1801407845)
 println(t, t.year, t.month, t.day, t.hour, t.minute, t.second, t.microsecond, t.offset)    // expect: 2027-01-31T15:04:05Z 2027 1 31 15 4 5 0 0
-println(t.moment(), t.date(), typeof(t.date()), t.date() == due)                           // expect: 1.801407845e+09 2027-01-31 Date true
+println(t.moment(), t.date(), typeof(t.date()), t.date() == due)                           // expect: 1801407845 2027-01-31 Date true
 println(time.utc(-0.5), time.utc(0.000001), time.utc(-0.0000001), time.utc(-0.5).moment()) // expect: 1969-12-31T23:59:59.5Z 1970-01-01T00:00:00.000001Z 1970-01-01T00:00:00Z -0.5
 var now = time.now()
 println(time.local(now).moment() == now, time.utc(now).moment() == now, time.local(now) == time.utc(now)) // expect: true true true
@@ -88,7 +88,7 @@ fails(fn () { time.date(9999, 12, 31).add_days(1) })  // expect: the resulting d
 fails(fn () { due.add_days(9223372036854775807) })    // expect: the resulting date would not be in a year from 0 to 9999
 fails(fn () { due.add_months(-9223372036854775808) }) // expect: the resulting date would not be in a year from 0 to 9999
 fails(fn () { time.utc(1e300) })                      // expect: the moment 1e+300 is not in a year from 0 to 9999
-fails(fn () { time.utc(253402300800) })               // expect: the moment 2.534023008e+11 is not in a year from 0 to 9999
+fails(fn () { time.utc(253402300800) })               // expect: the moment 253402300800 is not in a year from 0 to 9999
 var zero = 0.0
 fails(fn () { time.local(zero / zero) }) // expect: the moment nan is not in a year from 0 to 9999
 

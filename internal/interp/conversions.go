@@ -27,7 +27,7 @@ func convert(pos token.Position, v Value, t *types.Type) Value {
 
 	case v.isNumber() && t.IsNumeric():
 		if f := v.asFloat(); from == types.Float && t.Kind != types.Float && !isInt64(math.Trunc(f)) {
-			throw(pos, types.ConversionError, "%s is too large for %v", formatFloat(f), t)
+			throw(pos, types.ConversionError, "%s is too large for %v", types.FormatFloat(f), t)
 		}
 		return convertNumber(v, t)
 

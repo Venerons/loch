@@ -217,7 +217,7 @@ func startOfDay(day time.Time, location *time.Location) time.Time {
 func dateTimeFields(pos token.Position, moment float64, location *time.Location) []Value {
 	// The first condition also excludes NaN. The limit prevents overflows.
 	if !(math.Abs(moment) <= maxDays*secondsPerDay) {
-		throw(pos, types.ArgumentError, "the moment %s is not in a year from 0 to %d", formatFloat(moment), maxYear)
+		throw(pos, types.ArgumentError, "the moment %s is not in a year from 0 to %d", types.FormatFloat(moment), maxYear)
 	}
 	t := time.UnixMicro(int64(math.Round(moment * 1e6))).In(location)
 	// Before the time zones, each place had its own time, and the offset was not a
@@ -226,7 +226,7 @@ func dateTimeFields(pos token.Position, moment float64, location *time.Location)
 	offset := int(math.Round(float64(seconds)/60)) * 60
 	t = t.In(time.FixedZone("", offset))
 	if t.Year() < 0 || t.Year() > maxYear {
-		throw(pos, types.ArgumentError, "the moment %s is not in a year from 0 to %d", formatFloat(moment), maxYear)
+		throw(pos, types.ArgumentError, "the moment %s is not in a year from 0 to %d", types.FormatFloat(moment), maxYear)
 	}
 	return newDateTime(t, int64(t.Hour()), int64(t.Minute()), int64(t.Second()), int64(t.Nanosecond()/1000), offset)
 }

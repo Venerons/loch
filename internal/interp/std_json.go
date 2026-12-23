@@ -316,9 +316,9 @@ func (e *jsonEncoder) value(v Value) {
 	case types.Float:
 		f := v.asFloat()
 		if math.IsNaN(f) || math.IsInf(f, 0) {
-			e.fail("%s: JSON only has finite numbers", formatFloat(f))
+			e.fail("%s: JSON only has finite numbers", types.FormatFloat(f))
 		}
-		text := formatFloat(f)
+		text := types.FormatFloat(f)
 		if !strings.ContainsAny(text, ".e") {
 			text += ".0" // otherwise it would be decoded as an int
 		}
