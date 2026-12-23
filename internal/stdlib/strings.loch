@@ -1,0 +1,93 @@
+// The module std/strings: operations on text.
+//
+// Strings are sequences of bytes, usually the UTF-8 encoding of a text. As in
+// the rest of the language, indexes count bytes. A character is a Unicode code
+// point, as in "for c in s".
+
+// Searching.
+
+// Reports whether part is in s.
+export fn contains(s string, part string) bool
+
+export fn starts_with(s string, prefix string) bool
+export fn ends_with(s string, suffix string) bool
+
+// Returns the index of the first occurrence of part in s, or nil if there is
+// none.
+export fn index_of(s string, part string) ?int
+
+// Returns the index of the last occurrence of part in s, or nil if there is
+// none.
+export fn last_index_of(s string, part string) ?int
+
+// Transforming.
+
+export fn upper(s string) string
+export fn lower(s string) string
+
+// Returns s without the white space at both ends.
+export fn trim(s string) string
+
+// Returns s without the white space at the beginning.
+export fn trim_start(s string) string
+
+// Returns s without the white space at the end.
+export fn trim_end(s string) string
+
+// Returns s without the given prefix. If s does not begin with it, the result is
+// s.
+export fn remove_prefix(s string, prefix string) string
+
+// Returns s without the given suffix. If s does not end with it, the result is s.
+export fn remove_suffix(s string, suffix string) string
+
+// Replaces all the occurrences of old, which cannot be empty, with new.
+export fn replace(s string, old string, new string) string
+
+// Returns s repeated the given number of times, which cannot be negative.
+export fn repeat(s string, times int) string
+
+// Adds fill at the beginning of s, as many times as necessary, until s has the
+// given width in characters. The last repetition may be incomplete. If s is
+// already long enough, the result is s. The string fill cannot be empty.
+export fn pad_start(s string, width int, fill string) string
+
+// Like pad_start, but adds fill at the end.
+export fn pad_end(s string, width int, fill string) string
+
+// Dividing and joining.
+
+// Returns the parts of s between the occurrences of separator, which cannot be
+// empty: to divide a string into characters, use chars.
+export fn split(s string, separator string) []string
+
+// Returns the lines of s, without the characters that end them, which are "\n" or
+// "\r\n". The last line may end without them.
+export fn lines(s string) []string
+
+// Returns the parts of s that are separated by white space.
+export fn words(s string) []string
+
+// Returns the characters of s.
+export fn chars(s string) []string
+
+// Returns the text of all the items, converted as tostring does, with separator
+// between each one and the next. It is the fastest way to build a long string.
+export fn join[T any](items []T, separator string) string
+
+// Characters.
+
+// Reports whether s contains only letters, of any alphabet, and is not empty.
+export fn is_letter(s string) bool
+
+// Reports whether s contains only the digits from 0 to 9, and is not empty.
+export fn is_digit(s string) bool
+
+// Reports whether s contains only white space, and is not empty.
+export fn is_space(s string) bool
+
+// Returns the Unicode code point of a string that contains one character.
+export fn code_of(char string) int
+
+// Returns the character with the given Unicode code point.
+export fn from_code(code int) string

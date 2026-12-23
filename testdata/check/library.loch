@@ -1,4 +1,5 @@
 import "std/math"
+import . "std/strings"
 import "std/nothing" // expect check error: there is no module "std/nothing"
 
 math.sqrt("a")           // expect check error: cannot use "a" (string) as float
@@ -7,3 +8,11 @@ math.sqrt()              // expect check error: sqrt expects 1 arguments, not 0
 var n int = math.sqrt(4) // expect check error: cannot use float as int
 math.cosine(1)           // expect check error: cosine
 math.pi = 3              // expect check error: cannot assign
+
+// index_of returns nil if it finds nothing.
+var line = "a=b"
+var i = line.index_of("=")
+println(line[:i])           // expect check error: may be nil
+println(line.repeat("2"))   // expect check error: cannot use "2" (string) as int
+println((12).upper())       // expect check error: cannot use 12
+fn contains(x) { return x } // expect check error: contains is already declared in this block

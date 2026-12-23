@@ -2048,6 +2048,46 @@ math.abs(-3)                     // 3, an int
 ["a", "b", "c"][math.floor(1.9)] // "b"
 ```
 
+## std/strings
+
+As in the rest of the language, indexes count bytes, while a character is a Unicode code point. The width of a string, in `pad_start` and `pad_end`, is its number of characters.
+
+Name | Description
+--- | ---
+`contains(s string, part string) bool` | Reports whether `part` is in `s`.
+`starts_with(s string, prefix string) bool`, `ends_with(s string, suffix string) bool` | Report whether `s` begins with `prefix`, or ends with `suffix`.
+`index_of(s string, part string) ?int`, `last_index_of(s string, part string) ?int` | The index of the first or last occurrence of `part` in `s`, or `nil` if there is none.
+`upper(s string) string`, `lower(s string) string` | `s` in upper or lower case.
+`trim(s string) string`, `trim_start(s string) string`, `trim_end(s string) string` | `s` without the white space at both ends, at the beginning or at the end.
+`remove_prefix(s string, prefix string) string`, `remove_suffix(s string, suffix string) string` | `s` without the given prefix or suffix, or `s` itself if it does not have it.
+`replace(s string, old string, new string) string` | `s` with all the occurrences of `old`, which cannot be empty, replaced by `new`.
+`repeat(s string, times int) string` | `s` repeated the given number of times, which cannot be negative.
+`pad_start(s string, width int, fill string) string`, `pad_end(s string, width int, fill string) string` | `s` with `fill` added at the beginning, or at the end, as many times as necessary to reach the given width. The last repetition may be incomplete. If `s` is already long enough, the result is `s`. `fill` cannot be empty.
+`split(s string, separator string) []string` | The parts of `s` between the occurrences of `separator`, which cannot be empty. They are always one more than the occurrences: `split("", ",")` is `[""]`.
+`lines(s string) []string` | The lines of `s`, without the characters that end them: `"\n"` or `"\r\n"`. If the last line ends with them, no empty line follows it.
+`words(s string) []string` | The parts of `s` separated by white space, none of which is empty.
+`chars(s string) []string` | The characters of `s`.
+`join[T any](items []T, separator string) string` | The text of all the items, converted as by `tostring`, with `separator` between each one and the next.
+`is_letter(s string) bool`, `is_digit(s string) bool`, `is_space(s string) bool` | Report whether `s` is not empty and contains only letters of any alphabet, only digits from `0` to `9`, or only white space.
+`code_of(char string) int` | The Unicode code point of a string that contains exactly one character.
+`from_code(code int) string` | The character with the given Unicode code point.
+
+These functions throw an `ArgumentError` if an argument does not respect the conditions above, or if the result would be longer than 2^30 bytes.
+
+```
+import . "std/strings"
+
+"  Ada Lovelace ".trim().lower().words() // ["ada", "lovelace"]
+"7".pad_start(3, "0")                    // "007"
+"a,b,c".split(",").join(" - ")           // "a - b - c"
+
+var line = "name=ada"
+var i = line.index_of("=")
+if i != nil { println(line[i + 1:]) } // ada
+```
+
+A string built by adding many parts with `+` is copied each time. It is faster to put the parts in an array and use `join`.
+
 # The loch command
 
 Loch programs are run with the `loch` command.

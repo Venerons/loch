@@ -9,8 +9,9 @@ import (
 // without one, by module and name. See the package stdlib.
 func (in *Interpreter) library() map[string]map[string]nativeFunction {
 	return map[string]map[string]nativeFunction{
-		"std/math": in.mathFunctions(),
-		"std/time": in.timeFunctions(),
+		"std/math":    in.mathFunctions(),
+		"std/strings": in.stringFunctions(),
+		"std/time":    in.timeFunctions(),
 	}
 }
 

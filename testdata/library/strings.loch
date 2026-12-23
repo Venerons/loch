@@ -1,0 +1,56 @@
+import . "std/strings"
+import "std/errors"
+
+// Searching. Indexes are in bytes.
+println("hello".contains("ell"), "hello".contains(""), "hello".contains("x"))                                 // expect: true true false
+println("hello".starts_with("he"), "hello".starts_with("lo"), "hello".ends_with("lo"), "".ends_with("a"))     // expect: true false true false
+println("hello".index_of("l"), "hello".last_index_of("l"), "hello".index_of("x"), "hello".last_index_of("x")) // expect: 2 3 nil nil
+println("è bello".index_of("bello"), "aaa".index_of(""), "aaa".last_index_of(""))                             // expect: 3 0 3
+var i = "key=value".index_of("=")
+if i != nil { println("key=value"[:i], "key=value"[i + 1:]) } // expect: key value
+
+// Transforming.
+println("Città".upper(), "ÀB".lower())                                                                                             // expect: CITTÀ àb
+println("[" + " \t a b \n".trim() + "]", "[" + "  a ".trim_start() + "]", "[" + " a  ".trim_end() + "]")                           // expect: [a b] [a ] [ a]
+println("main.loch".remove_suffix(".loch"), "main.loch".remove_suffix(".go"), "v1.2".remove_prefix("v"), "aab".remove_prefix("a")) // expect: main main.loch 1.2 ab
+println("a-b-c".replace("-", ", "), "aaa".replace("aa", "b"), "abc".replace("x", "y"), "abc".replace("b", ""))                     // expect: a, b, c ba abc ac
+println("ab".repeat(3), "[" + "ab".repeat(0) + "]", "".repeat(9223372036854775807) == "")                                          // expect: ababab [] true
+println("7".pad_start(3, "0"), "7".pad_end(3, "."), "1234".pad_start(3, "0"), "è".pad_start(3, "-"))                               // expect: 007 7.. 1234 --è
+println("x".pad_start(6, "àb"), "x".pad_end(4, "àb"), "x".pad_end(-9223372036854775808, "a"))                                      // expect: àbàbàx xàbà x
+
+// Dividing and joining.
+println("a,b,,c".split(","), "".split(","), "a".split(","), ",".split(","), "a--b".split("--"))     // expect: ["a", "b", "", "c"] [""] ["a"] ["", ""] ["a", "b"]
+println("one\ntwo\r\n\nfour".lines(), "one\n".lines(), "".lines(), "\n".lines(), "a\rb\r".lines())  // expect: ["one", "two", "", "four"] ["one"] [] [""] ["a\rb\r"]
+println("  the quick\tfox\n".words(), "  ".words(), typeof("".words()))                             // expect: ["the", "quick", "fox"] [] []string
+println("héllo".chars(), "".chars(), "a\xffb".chars().length)                                       // expect: ["h", "é", "l", "l", "o"] [] 3
+println(["a", "b"].join(", "), [1, 2.5].join("+"), [true].join("-"), join([1, "a", nil, [2]], " ")) // expect: a, b 1+2.5 true 1 a nil [2]
+var none []string = []
+println(none.join(",") == "", "a b  c".split(" ").join("_"), "a,b".split(",").join(",") == "a,b") // expect: true a_b__c true
+
+type Point struct { x, y int }
+fn (p Point) __tostring() string { return "(${p.x}, ${p.y})" }
+println([Point{x: 1, y: 2}, Point{x: 3, y: 4}].join("; ")) // expect: (1, 2); (3, 4)
+
+// Characters.
+println("aé".is_letter(), "a1".is_letter(), "".is_letter(), "42".is_digit(), "4.2".is_digit(), "٣".is_digit(), "".is_digit()) // expect: true false false true false false false
+println(" \n".is_space(), "a ".is_space(), "".is_space())                                                                     // expect: true false false
+println("a".code_of(), "é".code_of(), "😀".code_of(), from_code(97), from_code(233), from_code(128512))                        // expect: 97 233 128512 a é 😀
+for c in "aé😀" { assert(from_code(code_of(c)) == c) }
+
+// Values that cannot be accepted.
+try { "abc".split("") } catch e errors.ArgumentError { println(e) }     // expect: ArgumentError: the separator is empty
+try { "abc".replace("", "x") } catch e { println(e) }                   // expect: ArgumentError: the string to replace is empty
+try { "abc".repeat(-1) } catch e { println(e) }                         // expect: ArgumentError: cannot repeat a string -1 times
+try { "abc".repeat(9223372036854775807) } catch e { println(e) }        // expect: ArgumentError: the resulting string would be too long
+try { "abc".pad_end(9223372036854775807, "ab") } catch e { println(e) } // expect: ArgumentError: the resulting string would be too long
+try { "abc".pad_start(5, "") } catch e { println(e) }                   // expect: ArgumentError: the string to add is empty
+try { "ab".code_of() } catch e { println(e) }                           // expect: ArgumentError: expected one character, not "ab"
+try { "".code_of() } catch e { println(e) }                             // expect: ArgumentError: expected one character, not ""
+try { "\xff".code_of() } catch e { println(e) }                         // expect: ArgumentError: expected one character, not "\xff"
+try { from_code(-1) } catch e { println(e) }                            // expect: ArgumentError: -1 is not a Unicode code point
+try { from_code(55296) } catch e { println(e) }                         // expect: ArgumentError: 55296 is not a Unicode code point
+
+// Dynamic values.
+var d any = {name: " Ada ", tags: []any(["b", 1])}
+println(d.name.trim().lower(), d.tags.join("/")) // expect: ada b/1
+try { d.tags.upper() } catch e { println(e) }    // expect: TypeError: cannot use []any as string in argument 1 of upper
