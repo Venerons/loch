@@ -21,12 +21,12 @@ const (
 
 // interact runs an interactive session: it reads entries from input, executes
 // each of them as soon as it is complete, and writes the results to output. It
-// ends when the input does.
+// ends when the input does, or when an entry calls os.exit. It returns the exit
+// status.
 //
 // This is often called a REPL: read, evaluate, print, loop.
-func interact(input io.Reader, output io.Writer) {
+func interact(input io.Reader, output io.Writer) int {
 	s := session{loader.New(), checker.New(), interp.New(output)}
-	defer func() { reportEntryErrors(output, s.interpreter.Close()) }()
 	reader := bufio.NewReader(input)
 	entry := ""
 	for {
@@ -48,12 +48,17 @@ func interact(input io.Reader, output io.Writer) {
 		if err == nil {
 			err = s.execute(tree)
 		}
+		var exit *interp.Exit
+		if errors.As(err, &exit) {
+			return exit.Status
+		}
 		if atEnd {
 			fmt.Fprintln(output) // leave the line of the prompt
 		}
 		reportEntryErrors(output, err)
 		if atEnd {
-			return
+			reportEntryErrors(output, s.interpreter.Close())
+			return 0
 		}
 	}
 }

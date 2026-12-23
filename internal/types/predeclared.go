@@ -14,10 +14,13 @@ var (
 	TimeoutError       = newErrorType("TimeoutError")
 	AssertionError     = newErrorType("AssertionError")
 	ArgumentError      = newErrorType("ArgumentError")
+	NotFoundError      = newErrorType("NotFoundError")
+	IOError            = newErrorType("IOError")
 
 	ErrorTypes = []*Type{
 		GenericError, TypeError, NilError, IndexError, DivisionError, ConversionError,
 		ChannelError, IteratorError, StackOverflowError, TimeoutError, AssertionError, ArgumentError,
+		NotFoundError, IOError,
 	}
 )
 

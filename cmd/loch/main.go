@@ -31,8 +31,7 @@ Usage:
 
 func main() {
 	if len(os.Args) < 2 {
-		interact(os.Stdin, os.Stdout)
-		return
+		os.Exit(interact(os.Stdin, os.Stdout))
 	}
 
 	switch command := os.Args[1]; command {
@@ -53,16 +52,21 @@ func main() {
 }
 
 // run executes "loch run" with the given arguments and returns the exit status:
-// 1 if the program ends with an exception or a deadlock, 2 if the program is not valid.
+// the one given to os.exit, otherwise 1 if the program ends with an exception or
+// a deadlock, 2 if the program is not valid.
 func run(arguments []string) int {
-	// The arguments after the file are for the program, which will be able to
-	// read them when the module std/os is available.
 	arguments, strict := parseFlags("run", arguments)
 	program := loadAndCheck(arguments[0], strict)
 	if program == nil {
 		return 2
 	}
-	err := interp.New(os.Stdout).Run(program)
+	interpreter := interp.New(os.Stdout)
+	interpreter.Arguments = arguments[1:]
+	err := interpreter.Run(program)
+	var exit *interp.Exit
+	if errors.As(err, &exit) {
+		return exit.Status
+	}
 	status := 0
 	for _, err := range separate(err) {
 		fmt.Fprintln(os.Stderr, err)

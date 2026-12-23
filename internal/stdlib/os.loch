@@ -1,0 +1,81 @@
+// The module std/os: the program and its environment, files and directories.
+//
+// Relative paths start from the current directory of the program, not from that
+// of the module. While a function is accessing a file or a directory, the other
+// tasks can run.
+//
+// If a file or directory does not exist, the functions throw a NotFoundError;
+// if there is any other problem, such as a missing permission, an IOError.
+
+// The program.
+
+// Returns the arguments of the program: those that follow its file in the
+// command line.
+export fn args() []string
+
+// Ends the program immediately, with the given exit status, from 0 to 255. It
+// does not execute the deferred calls. By convention, 0 means success.
+export fn exit(status int)
+
+// Returns the value of an environment variable, or nil if it is not set.
+export fn env(name string) ?string
+
+// Files. Strings are sequences of bytes, so these functions are not only for
+// text.
+
+// Returns the content of a file.
+export fn read_file(path string) string
+
+// Writes a file, replacing its content if it exists.
+export fn write_file(path string, content string)
+
+// Adds the content at the end of a file, creating it if it does not exist.
+export fn append_file(path string, content string)
+
+// Returns an iterator on the lines of a file, without the characters that end
+// them, like the function lines of std/strings. The file is read a little at a
+// time, so it can be larger than the memory. It is open from the first step of
+// the iterator to its end.
+export fn file_lines(path string) iter[string]
+
+// Deletes a file.
+export fn remove_file(path string)
+
+// Files and directories.
+
+// Reports whether there is a file or a directory that the program can access.
+export fn exists(path string) bool
+
+// Reports whether there is a directory that the program can access.
+export fn is_dir(path string) bool
+
+// Renames or moves a file or a directory. If there is already a file with the
+// new path, it is replaced.
+export fn rename(from string, to string)
+
+// Returns the names of the files and directories in a directory, sorted.
+export fn list_dir(path string) []string
+
+// Creates a directory, and those that should contain it if they do not exist. If
+// the directory already exists, it does nothing.
+export fn make_dir(path string)
+
+// Deletes an empty directory.
+export fn remove_dir(path string)
+
+// Paths. These functions only work on text: they do not access any file.
+
+// Joins the parts of a path with the separator of the operating system, and
+// simplifies the result: join_path("a", "..", "b", "c.txt") is "b/c.txt".
+export fn join_path(parts ...string) string
+
+// Returns the path without its last part, or "." if there is only one.
+export fn parent_dir(path string) string
+
+// Returns the last part of a path.
+export fn file_name(path string) string
+
+// Returns the extension of a path, including the dot, such as ".txt", or an
+// empty string if there is none. The dot at the beginning of the name of a
+// hidden file does not count.
+export fn extension(path string) string

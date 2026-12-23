@@ -29,11 +29,24 @@ type scheduler struct {
 	sleeping   []*Task // those waiting for a point in time, the earliest first
 	unfinished map[*Task]bool
 	spawned    int // the number of tasks created so far
+
+	// See await.
+	pending   int                     // the number of tasks waiting for an external operation
+	completed chan *externalOperation // the operations that have been completed
+}
+
+// externalOperation is something that happens outside the program, such as reading a
+// file.
+type externalOperation struct {
+	task *Task // the one waiting for it
 }
 
 func newScheduler() scheduler {
 	main := newTask()
-	return scheduler{current: main, main: main, unfinished: map[*Task]bool{main: true}}
+	return scheduler{
+		current: main, main: main, unfinished: map[*Task]bool{main: true},
+		completed: make(chan *externalOperation),
+	}
 }
 
 // suspend stops the current task until its next turn, and lets the others run in
@@ -59,10 +72,12 @@ func (s *scheduler) resume(t *Task) {
 	t.resume <- struct{}{}
 }
 
-// next chooses the task to be executed, and removes it from the queue. If all
-// the tasks are waiting for a point in time, it waits for the first one.
+// next chooses the task to be executed, and removes it from the queue. If no task
+// can proceed, it waits for the completion of an external operation or for the
+// point in time that the first of the sleeping tasks is waiting for.
 func (s *scheduler) next() *Task {
 	for {
+		s.collect()
 		now := time.Now()
 		for len(s.sleeping) > 0 && !s.sleeping[0].deadline.After(now) {
 			s.wake(s.sleeping[0])
@@ -73,12 +88,61 @@ func (s *scheduler) next() *Task {
 			s.ready = s.ready[1:]
 			return t
 		}
+		var expired <-chan time.Time // nil if no task is sleeping: it never receives
 		if len(s.sleeping) > 0 {
-			time.Sleep(time.Until(s.sleeping[0].deadline))
-		} else {
+			expired = time.After(time.Until(s.sleeping[0].deadline))
+		} else if s.pending == 0 {
 			// No task can proceed, and nothing will ever change.
 			s.terminate(s.deadlock())
+			continue
 		}
+		select {
+		case operation := <-s.completed:
+			s.complete(operation)
+		case <-expired:
+		}
+	}
+}
+
+// await executes a Go function that may take a long time, because it waits for
+// something external to the program such as a disk or a terminal, and lets the
+// other tasks run in the meantime.
+//
+// The function is executed in a goroutine of its own, at the same time as Loch
+// code: it must not use the interpreter or any Loch object. When it returns, the
+// goroutine waits until the scheduler receives the operation from the channel,
+// which only happens when a task is looking for the next one to execute. So,
+// also in this case, the data of the scheduler needs no locks.
+func (s *scheduler) await(pos token.Position, function func()) {
+	o := &externalOperation{task: s.current}
+	o.task.awaiting = o
+	s.pending++
+	go func() {
+		function()
+		s.completed <- o
+	}()
+	s.suspend(pos)
+}
+
+// collect receives the operations that have been completed, without waiting for
+// the others.
+func (s *scheduler) collect() {
+	for s.pending > 0 {
+		select {
+		case operation := <-s.completed:
+			s.complete(operation)
+		default:
+			return
+		}
+	}
+}
+
+// complete wakes up the task that was waiting for an operation. It may have
+// stopped waiting, if it is the main program of an interactive session, and the
+// entry that started the operation has been terminated.
+func (s *scheduler) complete(o *externalOperation) {
+	if o.task.awaiting == o {
+		s.wake(o.task)
 	}
 }
 
@@ -89,9 +153,13 @@ func (s *scheduler) wake(t *Task) {
 	s.ready = append(s.ready, t)
 }
 
-// stopWaiting cancels what a suspended task is waiting for. It may be waiting for
-// two things: the end of another task, and the expiration of a timeout.
+// stopWaiting cancels what a suspended task is waiting for: an external
+// operation, or the end of another task, the expiration of a timeout, or both.
 func (s *scheduler) stopWaiting(t *Task) {
+	if t.awaiting != nil {
+		t.awaiting = nil
+		s.pending--
+	}
 	t.waitingFor = nil
 	if i := slices.Index(s.sleeping, t); i >= 0 {
 		s.sleeping = slices.Delete(s.sleeping, i, i+1)
@@ -120,7 +188,7 @@ func (s *scheduler) wakeAfter(seconds float64) {
 }
 
 // termination is the Go panic that ends the program because of an error that
-// cannot be caught. Unlike an exception, it executes no deferred calls.
+// cannot be caught, or of a call to os.exit. Unlike an exception, it executes no deferred calls.
 type termination struct {
 	err error
 }

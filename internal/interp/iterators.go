@@ -10,7 +10,8 @@ import (
 )
 
 // Iterator is the object that iterator values refer to: a call to an iterator
-// function, which is executed a little at a time.
+// function, which is executed a little at a time. The function is usually written
+// in Loch, but the library also has some written in Go.
 //
 // Between one value and the next, the function must remember the point it has
 // reached. For this interpreter, that is the state of a Go stack, so the body
@@ -18,10 +19,10 @@ import (
 // executes the body until it calls yield, and stop makes that call return false.
 // The two stacks take turns, as with tasks, but the switch is much faster.
 type Iterator struct {
-	name     string // of the function
-	function *Function
-	scope    *scope // it contains the arguments
+	name     string          // of the function
+	instance *types.Instance // of the function: see Function.instance
 	typ      *types.Type
+	body     func(it *Iterator)
 
 	// These are nil until the iterator is advanced for the first time, so that
 	// an iterator that is never used costs nothing.
@@ -36,11 +37,13 @@ type Iterator struct {
 	thrown  *Exception // by the body, during the current step
 }
 
-// newIterator creates the result of a call to an iterator function. The scope
-// contains the arguments.
+// newIterator creates the result of a call to an iterator function written in
+// Loch. The scope contains the arguments.
 func (in *Interpreter) newIterator(name string, function *Function, s *scope) Value {
-	it := &Iterator{name: name, function: function, scope: s, typ: in.actual(function.literal.Iterator)}
-	return Value{typ: it.typ, ref: it}
+	t := in.actual(function.literal.Iterator)
+	return Value{typ: t, ref: &Iterator{name: name, instance: function.instance, typ: t, body: func(*Iterator) {
+		in.executeBlock(function.literal.Body, s)
+	}}}
 }
 
 // advance executes the body of an iterator until it produces the next values. If
@@ -53,7 +56,7 @@ func (in *Interpreter) advance(pos token.Position, it *Iterator) (values []Value
 		if it.next == nil {
 			it.next, it.stop = iter.Pull(func(yield func([]Value) bool) {
 				it.yield = yield
-				it.thrown = in.attempt(func() { in.executeBlock(it.function.literal.Body, it.scope) })
+				it.thrown = in.attempt(func() { it.body(it) })
 			})
 		}
 		values, ok = it.next()
@@ -98,7 +101,7 @@ func (in *Interpreter) enter(pos token.Position, it *Iterator, step func()) {
 		throw(pos, types.StackOverflowError, "too many nested function calls")
 	}
 	depth, base := len(t.calls), t.base
-	t.calls = append(t.calls, call{name: it.name, pos: pos, instance: it.function.instance, iterator: it})
+	t.calls = append(t.calls, call{name: it.name, pos: pos, instance: it.instance, iterator: it})
 	t.base = depth
 	it.running = true
 	completed := false

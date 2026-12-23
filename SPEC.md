@@ -1734,7 +1734,7 @@ CatchClause = "catch" [ identifier [ Type ] ] Block .
 
 If an exception is thrown in the `try` block, or in a function called from it, the `catch` clauses are examined in order, and the first matching one is executed:
 
-- `catch e T { … }` matches exceptions whose type is `T` or, if `T` is an interface, implements it; in the block, `e` has type `T`. With a [union](#union-types), as in `catch e errors.NotFound | errors.TimeoutError { … }`, it matches the exceptions of all its members;
+- `catch e T { … }` matches exceptions whose type is `T` or, if `T` is an interface, implements it; in the block, `e` has type `T`. With a [union](#union-types), as in `catch e errors.NotFoundError | errors.TimeoutError { … }`, it matches the exceptions of all its members;
 - `catch e { … }` matches any exception; in the block, `e` has type `error`;
 - `catch { … }` matches any exception, without naming it.
 
@@ -1744,7 +1744,7 @@ If no clause matches, the exception continues to propagate. An exception thrown 
 try {
   var config = load_config("app.json")
   start(config)
-} catch e errors.NotFound {
+} catch e errors.NotFoundError {
   println("missing configuration file, using defaults")
   start(default_config)
 } catch e {
@@ -1833,7 +1833,7 @@ Error | Thrown when
 `AssertionError` | A call to `assert` fails.
 `ArgumentError` | A function of the [standard library](#standard-library) receives a value that it cannot accept, although its type is right.
 
-The standard library throws further error types, such as `errors.NotFound` when a file does not exist, documented with each module.
+The standard library throws further error types, such as `errors.NotFoundError` when a file does not exist, documented with each module.
 
 # Concurrency
 
@@ -1886,7 +1886,7 @@ Only one task executes Loch code at any given time. A task runs without interrup
 
 - waiting for a task with `wait`, if it has not ended yet;
 - sending to or receiving from a channel, and `select`, if the operation cannot be performed immediately;
-- blocking operations of the standard library, such as reading from a file or a network connection, or `time.sleep`;
+- blocking operations of the standard library, such as `time.sleep` and the functions of [`std/os`](#stdos) that access files;
 - the end of the task.
 
 The tasks that can proceed take turns, in the order in which they became able to do so: a new task when it was created, a task that was waiting when its wait ended. The order of execution is therefore predictable, except for what depends on time, on I/O and on the random choices of `select`.
@@ -2143,6 +2143,58 @@ max(xs[0], xs...)                            // 3
 
 If an array has static type `any`, the other arguments determine the type that its elements must have, as for every [generic function](#type-arguments). If `data` holds a `[]any`, `data.has("a")` requires a `[]string` and throws a `TypeError`: write `[]any(data).has("a")`.
 
+## std/os
+
+The program and its environment, files and directories.
+
+Name | Description
+--- | ---
+`args() []string` | The arguments of the program: those that follow its file in the [command line](#the-loch-command).
+`exit(status int)` | [Ends the program](#program-execution) immediately, with the given exit status. Throws an `ArgumentError` if it is not from 0 to 255.
+`env(name string) ?string` | The value of an environment variable, or `nil` if it is not set.
+`read_file(path string) string` | The content of a file.
+`write_file(path string, content string)` | Writes a file, replacing its content if it exists.
+`append_file(path string, content string)` | Adds the content at the end of a file, creating it if it does not exist.
+`file_lines(path string) iter[string]` | An iterator on the lines of a file, without the characters that end them, like the function `lines` of [`std/strings`](#stdstrings).
+`remove_file(path string)` | Deletes a file.
+`exists(path string) bool` | Reports whether there is a file or a directory that the program can access.
+`is_dir(path string) bool` | Reports whether there is a directory that the program can access.
+`rename(from string, to string)` | Renames or moves a file or a directory. If there is already a file with the new path, it is replaced.
+`list_dir(path string) []string` | The names of the files and directories in a directory, sorted.
+`make_dir(path string)` | Creates a directory, and those that should contain it if they do not exist. If the directory already exists, it does nothing.
+`remove_dir(path string)` | Deletes an empty directory.
+`join_path(parts ...string) string` | The parts of a path joined with the separator of the operating system. The result is simplified: `join_path("a", "..", "b", "c.txt")` is `"b/c.txt"`.
+`parent_dir(path string) string` | The path without its last part, or `"."` if there is only one.
+`file_name(path string) string` | The last part of a path.
+`extension(path string) string` | The extension of a path, including the dot, such as `".txt"`, or an empty string if there is none. The dot at the beginning of the name of a hidden file does not count.
+
+If a file or directory does not exist, the functions that access it throw an `errors.NotFoundError`. If there is any other problem, such as a missing permission, they throw an `errors.IOError`. Relative paths start from the current directory of the program, not from that of the module.
+
+Strings are sequences of bytes, so these functions are not only for text: `[]byte(read_file("image.png"))` contains the bytes of a file.
+
+All the functions that access files and directories are [scheduling points](#cooperative-scheduling): the other tasks run while one waits, so several files can be read at the same time.
+
+```
+import "std/os"
+
+var tasks = [spawn os.read_file("a.txt"), spawn os.read_file("b.txt")]
+for t in tasks { println(t.wait().length) }
+```
+
+There are no files to open and close. To process a large file, `file_lines` reads it a little at a time, and lets the other tasks run while it does. The file is open from the first step of the iterator, which is also when an exception is thrown if it does not exist, to its end. A `for` statement [always closes its iterator](#iterator-functions), and therefore the file.
+
+```
+import "std/os"
+import . "std/strings"
+
+for line in os.file_lines("server.log") {
+  if line.contains("ERROR") {
+    println(line)
+    break // the file is closed
+  }
+}
+```
+
 # The loch command
 
 Loch programs are run with the `loch` command.
@@ -2159,7 +2211,7 @@ Command | Description
 
 ## Program execution
 
-Before executing a program, `loch run` reads and checks the given module and all the modules it imports. If the checker finds errors, they are all reported and nothing is executed. Then the given module is [executed](#module-execution), and the program ends when its top-level statements are complete. The program does not wait for other tasks; to wait for them, use their `wait` method. `os.exit(code)` ends the program immediately.
+Before executing a program, `loch run` reads and checks the given module and all the modules it imports. If the checker finds errors, they are all reported and nothing is executed. Then the given module is [executed](#module-execution), and the program ends when its top-level statements are complete. The program does not wait for other tasks; to wait for them, use their `wait` method. `os.exit(status)`, which can be called by any task, ends the program immediately: deferred calls are not executed, and the exceptions of tasks that were never waited for are not reported. In the [interactive session](#interactive-session), it ends the session.
 
 The exit status of `loch run` is:
 
@@ -2237,7 +2289,7 @@ check error: cannot use "four" (string) as int
 
 This section is not normative. It describes the reference implementation.
 
-The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. There is only one syntax tree for each generic function, in which these types can mention the type parameters: each call carries its type arguments, and replaces the parameters with them. The instances are created once and remembered, so that identical types are the same object. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. If the queue is empty and no task is waiting for something external, there is a deadlock. The body of an iterator function also needs a stack of its own, provided by the function `iter.Pull` of Go. The modules of the standard library are Loch files included in the executable, which declare the types of the functions, while most of the bodies are written in Go.
+The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. There is only one syntax tree for each generic function, in which these types can mention the type parameters: each call carries its type arguments, and replaces the parameters with them. The instances are created once and remembered, so that identical types are the same object. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. A blocking operation, such as reading a file, is executed by a separate goroutine, which does not touch Loch values; the task that needs it returns to the queue when it is completed. If the queue is empty and no task is waiting for something external, there is a deadlock. The body of an iterator function also needs a stack of its own, provided by the function `iter.Pull` of Go. The modules of the standard library are Loch files included in the executable, which declare the types of the functions, while most of the bodies are written in Go.
 
 # Appendix A: an example program
 
@@ -2279,7 +2331,7 @@ fn load_users(path string) []User {
 var users []User = []
 try {
   users = load_users("users.json")
-} catch e errors.NotFound {
+} catch e errors.NotFoundError {
   println("users.json not found")
 } catch e {
   println("invalid users.json:", e.message())

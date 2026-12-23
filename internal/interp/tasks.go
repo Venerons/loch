@@ -31,10 +31,11 @@ type Task struct {
 
 	// The fields that follow are used by the scheduler.
 
-	resume     chan struct{}  // receives a value when it is the turn of the task
-	waitingFor *Task          // set during a call to wait
-	deadline   time.Time      // for the tasks in scheduler.sleeping
-	blockedAt  token.Position // the operation that has suspended the task
+	resume     chan struct{}      // receives a value when it is the turn of the task
+	waitingFor *Task              // set during a call to wait
+	awaiting   *externalOperation // set during a call to await
+	deadline   time.Time          // for the tasks in scheduler.sleeping
+	blockedAt  token.Position     // the operation that has suspended the task
 	// termination is set for the main program when the program must end.
 	termination error
 }

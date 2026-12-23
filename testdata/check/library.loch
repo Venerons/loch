@@ -1,5 +1,6 @@
 import . "std/arrays"
 import "std/math"
+import "std/os"
 import . "std/strings"
 import "std/nothing" // expect check error: there is no module "std/nothing"
 
@@ -30,3 +31,9 @@ xs.sort_with(fn (a, b) bool { return a < b })      // expect check error: cannot
 var ys = xs.sort()                                 // expect check error: the function does not return a value
 var first int = xs.position(3)                     // expect check error: it may be nil
 println(xs.find(fn (x) bool { return x > 1 }) + 1) // expect check error: the value may be nil
+
+// Functions of std/os.
+os.write_file("x.txt", 1)            // expect check error: cannot use 1 (int) as string
+println(os.env("HOME").length)       // expect check error: may be nil
+var content = os.write_file("", "")  // expect check error: the function does not return a value
+for i, line in os.file_lines("") { } // expect check error: the iterator

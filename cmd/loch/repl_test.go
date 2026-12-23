@@ -41,6 +41,8 @@ func TestInteract(t *testing.T) {
 		// The operation of an entry ended by a deadlock is withdrawn.
 		{"deadlock on a channel", "var ch = channel[int]()\nch.send(1)\nselect { case ch.receive(): println(\"received\"); default: println(\"empty\") }\n",
 			"> > deadlock: no task can proceed\nthe main program is blocked:\n  at input:1:8\n> empty\n> \n"},
+		// The entries that follow are not executed.
+		{"exit", "import \"std/os\"\n1\nos.exit(0)\n2\n", "> > 1\n> "},
 		{"rejected import", "import \"./wrong\"\nimport \"./wrong\"\n",
 			"> check error: undefined: x\n> check error: undefined: x\n> \n"},
 		{"types of the session", "type A struct { x int }\nfn (a A) double() int { return a.x * 2 }\nvar a = A{x: 2}\na.double()\na.y\n",

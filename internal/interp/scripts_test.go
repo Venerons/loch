@@ -83,8 +83,12 @@ func testScript(t *testing.T, path string) {
 		for _, mistake := range mistakes {
 			report("check", mistake)
 		}
-	} else if err := New(&output).Run(program); err != nil {
-		report("runtime", err)
+	} else {
+		in := New(&output)
+		in.Arguments = []string{t.TempDir()} // for the scripts that create files
+		if err := in.Run(program); err != nil {
+			report("runtime", err)
+		}
 	}
 
 	var got []string

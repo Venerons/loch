@@ -27,6 +27,8 @@ const maxCallDepth = 10_000
 
 // Interpreter executes programs.
 type Interpreter struct {
+	Arguments []string // of the program, for os.args
+
 	output   io.Writer
 	universe *scope // the predeclared names
 	session  *scope // the module of the interactive session, if there is one
@@ -76,9 +78,14 @@ func New(output io.Writer) *Interpreter {
 // Run executes a program that has been checked. The error it returns is an
 // *Exception if it is an exception that the program has not caught, a *Deadlock,
 // or a *token.Error if it is a mistake in the program found during the
-// execution. There can be several, joined by errors.Join: see Close.
+// execution. There can be several, joined by errors.Join: see Close. If the
+// program has called os.exit, the error is an *Exit, and it is the only one.
 func (in *Interpreter) Run(main *loader.Module) error {
-	return errors.Join(in.runModule(main, in.newModuleScope()), in.Close())
+	err := in.runModule(main, in.newModuleScope())
+	if _, ok := err.(*Exit); ok {
+		return err
+	}
+	return errors.Join(err, in.Close())
 }
 
 // Close ends the program. It returns the exceptions of the tasks that nobody has

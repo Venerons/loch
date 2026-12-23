@@ -1,0 +1,89 @@
+import . "std/os"
+import . "std/strings"
+import "std/errors"
+
+// The test gives an empty directory to the script.
+var root = args()[0]
+var path = join_path(root, "notes.txt")
+
+// Files.
+println(exists(path), is_dir(root)) // expect: false true
+write_file(path, "one\n")
+append_file(path, "two\r\n\nfour")
+println(read_file(path) == "one\ntwo\r\n\nfour", exists(path), is_dir(path)) // expect: true true false
+write_file(path, "one\n")
+println(read_file(path).length) // expect: 4
+append_file(join_path(root, "new.txt"), "\xff\x00")
+println([]byte(read_file(join_path(root, "new.txt")))) // expect: [255, 0]
+
+// Lines.
+append_file(path, "two\r\n\nfour")
+var all []string = []
+for line in file_lines(path) { all.push(line) }
+println(all, all.length == read_file(path).lines().length, typeof(file_lines(path))) // expect: ["one", "two", "", "four"] true iter[string]
+for line in file_lines(path) {
+  println(line) // expect: one
+  break
+}
+var lines_read = file_lines(path)
+var first, _ = next(lines_read)
+lines_read.close()
+var second, ok = next(lines_read)
+println(first, second, ok) // expect: one nil false
+write_file(path, "")
+for line in file_lines(path) { println("never") }
+// Lines longer than the buffer, and more blocks than one.
+write_file(path, ("x".repeat(100000) + "\n").repeat(3))
+var lengths []int = []
+for line in file_lines(path) { lengths.push(line.length) }
+println(lengths) // expect: [100000, 100000, 100000]
+
+// Directories.
+make_dir(join_path(root, "a", "b"))
+make_dir(join_path(root, "a", "b"))
+println(list_dir(root), list_dir(join_path(root, "a", "b"))) // expect: ["a", "new.txt", "notes.txt"] []
+rename(path, join_path(root, "a", "moved.txt"))
+println(exists(path), list_dir(join_path(root, "a"))) // expect: false ["b", "moved.txt"]
+remove_file(join_path(root, "a", "moved.txt"))
+remove_dir(join_path(root, "a", "b"))
+println(list_dir(join_path(root, "a"))) // expect: []
+
+// Errors. The messages contain the path, which is different each time.
+fn failure(action fn()) string {
+  try { action() } catch e { return "${typeof(e)}: ${e.message().replace(root, "").replace("\\", "/")}" }
+  return "no error"
+}
+println(failure(fn () { read_file(join_path(root, "none")) }))                    // expect: NotFoundError: cannot read "/none": no such file or directory
+println(failure(fn () { write_file(join_path(root, "none", "x"), "") }))          // expect: NotFoundError: cannot write "/none/x": no such file or directory
+println(failure(fn () { remove_file(join_path(root, "none")) }))                  // expect: NotFoundError: cannot remove "/none": no such file or directory
+println(failure(fn () { remove_file(join_path(root, "a")) }))                     // expect: IOError: cannot remove "/a": is a directory
+println(failure(fn () { remove_dir(join_path(root, "new.txt")) }))                // expect: IOError: cannot remove "/new.txt": not a directory
+println(failure(fn () { remove_dir(root) }).contains("not empty"))                // expect: true
+println(failure(fn () { rename(join_path(root, "none"), join_path(root, "x")) })) // expect: NotFoundError: cannot rename "/none" to "/x": no such file or directory
+println(failure(fn () { list_dir(join_path(root, "none")) }))                     // expect: NotFoundError: cannot read "/none": no such file or directory
+println(failure(fn () { read_file(root) }))                                       // expect: IOError: cannot read "": is a directory
+// An iterator does nothing until its first step.
+var missing = file_lines(join_path(root, "none"))
+println(failure(fn () { next(missing) }))                                              // expect: NotFoundError: cannot read "/none": no such file or directory
+try { read_file("none") } catch e errors.NotFoundError | errors.IOError { println(e) } // expect: NotFoundError: cannot read "none": no such file or directory
+
+// Paths.
+println(join_path("a", "..", "b", "", "c.txt").replace("\\", "/"), join_path() == "")                                 // expect: b/c.txt true
+println(parent_dir(join_path("a", "b", "c")).replace("\\", "/"), parent_dir("a"), file_name(join_path("a", "b.txt"))) // expect: a/b . b.txt
+println(extension("a.b/c.tar.gz"), extension("c") == "", extension(".hidden") == "", extension(".hidden.txt"))        // expect: .gz true true .txt
+
+// The environment.
+println(env("LOCH_THIS_VARIABLE_IS_NOT_SET"), env("PATH") != nil) // expect: nil true
+
+// The other tasks run while one waits for a file.
+var log []string = []
+fn read(name string) int {
+  log.push("start ${name}")
+  var length = read_file(join_path(root, "new.txt")).length
+  log.push("end")
+  return length
+}
+var tasks = [spawn read("a"), spawn read("b")]
+println(tasks[0].wait() + tasks[1].wait(), log) // expect: 4 ["start a", "start b", "end", "end"]
+
+try { exit(256) } catch e errors.ArgumentError { println(e) } // expect: ArgumentError: the exit status must be from 0 to 255, not 256

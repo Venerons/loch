@@ -61,10 +61,7 @@ func (in *Interpreter) stringFunctions() map[string]nativeFunction {
 		"lines": func(_ token.Position, arguments []Value) []Value {
 			var lines []string
 			for line := range strings.Lines(arguments[0].asString()) {
-				if text, ended := strings.CutSuffix(line, "\n"); ended {
-					line = strings.TrimSuffix(text, "\r")
-				}
-				lines = append(lines, line)
+				lines = append(lines, withoutLineEnd(line))
 			}
 			return []Value{stringArray(lines)}
 		},
@@ -143,6 +140,15 @@ func padding(pos token.Position, arguments []Value) string {
 		end += len(firstCharacter(fill[end:]))
 	}
 	return strings.Repeat(fill, missing/count) + fill[:end]
+}
+
+// withoutLineEnd removes the characters that end a line. The last line of a text
+// may have none.
+func withoutLineEnd(line string) string {
+	if text, ended := strings.CutSuffix(line, "\n"); ended {
+		return strings.TrimSuffix(text, "\r")
+	}
+	return line
 }
 
 func stringArray(list []string) Value {
