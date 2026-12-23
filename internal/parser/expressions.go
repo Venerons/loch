@@ -383,6 +383,8 @@ func (p *parser) functionRest(at ast.At, isLiteral bool) *ast.FunctionLit {
 	function := &ast.FunctionLit{At: at, Signature: p.signature(true)}
 	if isLiteral {
 		p.mark(LiteralBody)
+	} else if p.bodiless && p.at(token.Semicolon) {
+		return function
 	}
 
 	enclosing := p.function

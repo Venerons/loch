@@ -38,6 +38,10 @@ type parser struct {
 	// function describes the function being parsed, or the top level.
 	function *functionContext
 
+	// bodiless is true if functions can be declared without a body, which only
+	// the standard library does: see ParseLibrary.
+	bodiless bool
+
 	// roles is only used by Roles, and nil otherwise.
 	roles map[int]Role
 }
@@ -59,21 +63,28 @@ type enclosing struct {
 // Parse parses a source file. The error, if any, is a *token.Error that
 // describes the first problem found.
 func Parse(file, source string) (*ast.File, error) {
-	return parse(file, source, false)
+	return parse(file, source, &parser{})
 }
 
 // ParseEntry parses an entry of the interactive session. Unlike a file, an
 // entry may contain expressions that are not calls, whose value is printed.
 func ParseEntry(name, source string) (*ast.File, error) {
-	return parse(name, source, true)
+	return parse(name, source, &parser{interactive: true})
 }
 
-func parse(file, source string, interactive bool) (*ast.File, error) {
+// ParseLibrary parses a module of the standard library. Its functions can have no
+// body, if they are implemented in Go: in this case, the body is nil.
+func ParseLibrary(name, source string) (*ast.File, error) {
+	return parse(name, source, &parser{bodiless: true})
+}
+
+func parse(file, source string, p *parser) (*ast.File, error) {
 	tokens, err := lexer.Tokenize(file, source)
 	if err != nil {
 		return nil, err
 	}
-	return parseTokens(file, &parser{tokens: tokens, interactive: interactive})
+	p.tokens = tokens
+	return parseTokens(file, p)
 }
 
 func parseTokens(file string, p *parser) (tree *ast.File, err error) {

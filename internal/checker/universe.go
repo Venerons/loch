@@ -35,14 +35,14 @@ func newUniverse() *scope {
 	return &scope{symbols: symbols}
 }
 
-// standardModules contains the modules of the standard library.
+// standardModules contains the modules of the standard library that have no source
+// code: see the package stdlib for the others.
 var standardModules = map[string]*module{
 	"std/errors": newErrorsModule(),
 	"std/sync": {exports: map[string]*symbol{
 		"Mutex":     {kind: typeSymbol, typ: types.MutexType},
 		"LockError": {kind: typeSymbol, typ: types.LockError},
 	}},
-	"std/time": newTimeModule(),
 }
 
 func newErrorsModule() *module {
@@ -52,17 +52,6 @@ func newErrorsModule() *module {
 	}
 	for name, t := range types.ErrorFunctions {
 		exports[name] = &symbol{kind: constantSymbol, typ: t}
-	}
-	return &module{exports: exports}
-}
-
-func newTimeModule() *module {
-	exports := make(map[string]*symbol)
-	for name, t := range types.TimeFunctions {
-		exports[name] = &symbol{kind: constantSymbol, typ: t}
-	}
-	for name := range types.TimeUnits {
-		exports[name] = &symbol{kind: constantSymbol, typ: types.FloatType}
 	}
 	return &module{exports: exports}
 }

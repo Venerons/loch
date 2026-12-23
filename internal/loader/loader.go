@@ -17,20 +17,22 @@ import (
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/parser"
+	"github.com/venerons/loch/internal/stdlib"
 	"github.com/venerons/loch/internal/token"
 )
 
 // Module is a module of the program.
 type Module struct {
 	File *ast.File
-	// Imports contains the imported files, by the path written in the import.
-	// Modules of the standard library are not included.
+	// Imports contains the imported modules, by the path written in the import.
+	// It does not include std/errors and std/sync, which have no source code,
+	// nor the modules of the standard library that do not exist.
 	Imports map[string]*Module
 }
 
 // Loader loads modules. A file imported several times is loaded only once.
 type Loader struct {
-	modules map[string]*Module // by absolute path
+	modules map[string]*Module // by absolute path, or by path in the standard library
 	// loading contains the files being loaded, each imported by the previous
 	// one. A file that is imported while it is in the list is part of a cycle.
 	loading []file
@@ -84,6 +86,11 @@ func (l *Loader) LoadImports(tree *ast.File, directory string) (*Module, error) 
 	module := &Module{File: tree, Imports: make(map[string]*Module)}
 	for _, spec := range tree.Imports {
 		if spec.IsStandard() {
+			if library, err := l.loadLibrary(spec.Path); err != nil {
+				return nil, err
+			} else if library != nil {
+				module.Imports[spec.Path] = library
+			}
 			continue
 		}
 		name := filepath.Join(directory, filepath.FromSlash(spec.Path)+".loch")
@@ -108,6 +115,28 @@ func (l *Loader) LoadImports(tree *ast.File, directory string) (*Module, error) 
 			return nil, importError(spec, "cannot read the module: %v", err)
 		}
 	}
+	return module, nil
+}
+
+// loadLibrary loads a module of the standard library. The result is nil if it
+// has no source code. The path takes the place of the name of the file.
+func (l *Loader) loadLibrary(path string) (*Module, error) {
+	if module, ok := l.modules[path]; ok {
+		return module, nil
+	}
+	source, ok := stdlib.Source(path)
+	if !ok {
+		return nil, nil
+	}
+	tree, err := parser.ParseLibrary(path, source)
+	if err != nil {
+		return nil, err
+	}
+	module, err := l.LoadImports(tree, "")
+	if err != nil {
+		return nil, err
+	}
+	l.modules[path] = module
 	return module, nil
 }
 

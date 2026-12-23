@@ -1,0 +1,9 @@
+import "std/math"
+import "std/nothing" // expect check error: there is no module "std/nothing"
+
+math.sqrt("a")           // expect check error: cannot use "a" (string) as float
+math.abs("a")            // expect check error: string does not satisfy number
+math.sqrt()              // expect check error: sqrt expects 1 arguments, not 0
+var n int = math.sqrt(4) // expect check error: cannot use float as int
+math.cosine(1)           // expect check error: cosine
+math.pi = 3              // expect check error: cannot assign

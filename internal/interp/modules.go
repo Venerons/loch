@@ -18,10 +18,10 @@ func (in *Interpreter) executeModule(module *loader.Module, s *scope) {
 }
 
 // importModule declares what is imported by a module in its scope. The source is
-// nil for the modules of the standard library.
+// nil for the modules of the standard library that are not written in Loch.
 func (in *Interpreter) importModule(spec *ast.Import, source *loader.Module, s *scope) {
 	module := in.standardModules[spec.Path]
-	if !spec.IsStandard() {
+	if source != nil {
 		module = in.importFile(spec, source)
 	}
 	if spec.Name != "." {
@@ -88,19 +88,5 @@ func (in *Interpreter) newErrorsModule() *Module {
 		}
 		return []Value{stringValue(trace)}
 	})
-	return module
-}
-
-func (in *Interpreter) newTimeModule() *Module {
-	sleep := &Function{name: "sleep", typ: types.TimeFunctions["sleep"]}
-	sleep.native = func(pos token.Position, arguments []Value) []Value {
-		in.wakeAfter(arguments[0].asFloat())
-		in.suspend(pos)
-		return nil
-	}
-	module := &Module{exports: map[string]*variable{"sleep": {value: functionValue(sleep), typ: sleep.typ}}}
-	for name, seconds := range types.TimeUnits {
-		module.exports[name] = &variable{value: floatValue(seconds), typ: types.FloatType}
-	}
 	return module
 }

@@ -412,6 +412,9 @@ func (c *Checker) functionScope(n *ast.FunctionLit, t *types.Type, s *scope) *sc
 // checkBody checks the body of a function, in the given scope. It does so later,
 // because a function can use the module variables declared after it.
 func (c *Checker) checkBody(n *ast.FunctionLit, body *scope) {
+	if n.Body == nil { // it is implemented in Go
+		return
+	}
 	// The variables without a value when the function is created could still be
 	// without a value when it is called.
 	unassigned := c.flow.unassigned

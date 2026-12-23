@@ -1,0 +1,76 @@
+// The module std/math: mathematical constants and functions.
+//
+// Where a function has no value for its argument, as in sqrt(-1), the result is
+// nan, as required by the IEEE 754 standard for floating-point numbers.
+
+export var pi = 3.141592653589793
+export var e = 2.718281828459045
+export var inf = 1.0 / 0.0
+export var nan = 0.0 / 0.0
+
+// Rounding. The functions floor, ceil and round throw a ConversionError if the
+// result cannot be represented as an int.
+
+// Returns the largest integer that is not greater than x.
+export fn floor(x float) int
+
+// Returns the smallest integer that is not less than x.
+export fn ceil(x float) int
+
+// Returns the integer nearest to x. Halfway cases are rounded away from zero.
+export fn round(x float) int
+
+// Sign and limits.
+
+// Returns the absolute value of x. The one of the smallest int, which cannot be
+// represented, is the smallest int itself.
+export fn abs[T number](x T) T
+
+// Returns 1 if x is positive, -1 if it is negative, 0 if it is zero or nan.
+export fn sign[T number](x T) int
+
+// Returns x if it is between low and high, otherwise the nearest of the two.
+// Throws an ArgumentError if low is greater than high.
+export fn clamp[T ordered](x T, low T, high T) T
+
+// Powers and logarithms.
+
+export fn sqrt(x float) float
+export fn cbrt(x float) float
+
+// Returns x raised to the power of y.
+export fn pow(x float, y float) float
+
+// Returns e raised to the power of x.
+export fn exp(x float) float
+
+// Returns the natural logarithm of x.
+export fn log(x float) float
+export fn log2(x float) float
+export fn log10(x float) float
+
+// Returns the square root of x * x + y * y, also when these products would be
+// too large.
+export fn hypot(x float, y float) float
+
+// Trigonometry. Angles are in radians.
+
+export fn sin(x float) float
+export fn cos(x float) float
+export fn tan(x float) float
+export fn asin(x float) float
+export fn acos(x float) float
+export fn atan(x float) float
+
+// Returns the angle between the positive x axis and the point (x, y), from -pi
+// to pi. Note the order of the parameters.
+export fn atan2(y float, x float) float
+
+// Special values.
+
+// Reports whether x is nan. Since nan is different from every number, including
+// itself, x == nan is always false.
+export fn is_nan(x float) bool
+
+// Reports whether x is inf or -inf.
+export fn is_inf(x float) bool

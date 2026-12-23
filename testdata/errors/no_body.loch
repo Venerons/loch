@@ -1,0 +1,2 @@
+// Only the functions of the standard library can have no body.
+fn double(x int) int // expect check error: expected {, found end of line

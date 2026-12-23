@@ -13,10 +13,11 @@ var (
 	StackOverflowError = newErrorType("StackOverflowError")
 	TimeoutError       = newErrorType("TimeoutError")
 	AssertionError     = newErrorType("AssertionError")
+	ArgumentError      = newErrorType("ArgumentError")
 
 	ErrorTypes = []*Type{
 		GenericError, TypeError, NilError, IndexError, DivisionError, ConversionError,
-		ChannelError, IteratorError, StackOverflowError, TimeoutError, AssertionError,
+		ChannelError, IteratorError, StackOverflowError, TimeoutError, AssertionError, ArgumentError,
 	}
 )
 
@@ -48,19 +49,6 @@ var ErrorFunctions = map[string]*Type{
 	"wrap":  FunctionOf([]*Type{ErrorType, StringType}, ErrorType),
 	"cause": FunctionOf([]*Type{ErrorType}, OptionalOf(ErrorType)),
 	"stack": FunctionOf([]*Type{ErrorType}, StringType),
-}
-
-// TimeFunctions contains the types of the functions of std/time.
-var TimeFunctions = map[string]*Type{
-	"sleep": FunctionOf([]*Type{FloatType}),
-}
-
-// TimeUnits contains the units of std/time, in seconds. They have type float.
-var TimeUnits = map[string]float64{
-	"millisecond": 0.001,
-	"second":      1,
-	"minute":      60,
-	"hour":        3600,
 }
 
 // The types defined in std/sync.

@@ -1,0 +1,10 @@
+// The module std/time: durations, which are numbers of seconds.
+
+export var millisecond float = 0.001
+export var second float = 1
+export var minute float = 60
+export var hour float = 3600
+
+// Suspends the current task for the given duration. If it is zero or negative,
+// it only lets the other tasks run.
+export fn sleep(duration float)

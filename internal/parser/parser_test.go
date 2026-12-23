@@ -441,3 +441,23 @@ func TestEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLibrary(t *testing.T) {
+	const source = "export fn f[T any](x T) []T // a comment\nfn g()\nfn h() { }"
+	tree, err := ParseLibrary("std/test", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, hasBody := range []bool{false, false, true} {
+		n := tree.Statements[i].(*ast.FunctionDecl)
+		if (n.Function.Body != nil) != hasBody {
+			t.Errorf("%s: got body %v", n.Name, n.Function.Body)
+		}
+	}
+	if _, err := Parse("test.loch", source); err == nil {
+		t.Error("a function without a body is accepted in an ordinary file")
+	}
+	if _, err := ParseLibrary("std/test", "var f = fn ()"); err == nil {
+		t.Error("a function literal without a body is accepted")
+	}
+}

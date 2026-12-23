@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/parser"
+	"github.com/venerons/loch/internal/stdlib"
 	"github.com/venerons/loch/internal/token"
 )
 
@@ -584,6 +586,20 @@ func TestScripts(t *testing.T) {
 		}
 		checkResult(t, source, formatted)
 	})
+}
+
+// TestLibrary verifies that the modules of the standard library are in the
+// canonical format. Their functions may have no body, which is not valid
+// elsewhere: an empty one takes its place.
+func TestLibrary(t *testing.T) {
+	bodiless := regexp.MustCompile(`(?m)^((export )?fn .*[^{}\n])$`)
+	for _, path := range stdlib.Paths() {
+		source, _ := stdlib.Source(path)
+		source = bodiless.ReplaceAllString(source, "$1 { }")
+		if formatted, err := Source(path, source); err != nil || formatted != source {
+			t.Errorf("%s is not formatted (error: %v); it should be:\n%s", path, err, formatted)
+		}
+	}
 }
 
 // TestSpaces verifies that the result does not depend on the spaces in the

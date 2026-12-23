@@ -142,7 +142,9 @@ type (
 	FunctionLit struct {
 		At
 		Signature Signature
-		Body      *Block
+		// Body is nil if the function is implemented in Go: this is only
+		// possible in the standard library.
+		Body *Block
 		// ReturnsValue reports whether the body contains a return statement
 		// with values, not counting those of nested functions.
 		ReturnsValue bool

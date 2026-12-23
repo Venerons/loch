@@ -24,19 +24,22 @@ func writeFiles(t *testing.T, files map[string]string) {
 
 func TestLoad(t *testing.T) {
 	writeFiles(t, map[string]string{
-		"main.loch":       "import \"std/errors\"\nimport \"./lib/a\"\nimport \"./lib/b\"",
+		"main.loch":       "import \"std/errors\"\nimport \"std/math\"\nimport \"./lib/a\"\nimport \"./lib/b\"",
 		"lib/a.loch":      "import \"../lib/b\"\nimport \"./deep/c\"",
-		"lib/b.loch":      "",
+		"lib/b.loch":      "import \"std/math\"",
 		"lib/deep/c.loch": "import \"../b\"",
 	})
 	main, err := New().Load("main.loch")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(main.Imports) != 2 {
-		t.Errorf("got %d imports, want 2: std modules must not be included", len(main.Imports))
+	if len(main.Imports) != 3 {
+		t.Errorf("got %d imports, want 3: std/errors has no source code", len(main.Imports))
 	}
 	a, b := main.Imports["./lib/a"], main.Imports["./lib/b"]
+	if library := main.Imports["std/math"]; library == nil || b.Imports["std/math"] != library {
+		t.Error("std/math has not been loaded exactly once")
+	}
 	if a.Imports["../lib/b"] != b || a.Imports["./deep/c"].Imports["../b"] != b {
 		t.Error("the same file has been loaded several times")
 	}

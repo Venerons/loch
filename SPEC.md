@@ -1831,6 +1831,7 @@ Error | Thrown when
 `StackOverflowError` | Function calls are nested too deeply, usually because a function calls itself forever.
 `TimeoutError` | The time limit given to the `wait` method of a task expires.
 `AssertionError` | A call to `assert` fails.
+`ArgumentError` | A function of the [standard library](#standard-library) receives a value that it cannot accept, although its type is right.
 
 The standard library throws further error types, such as `errors.NotFound` when a file does not exist, documented with each module.
 
@@ -2007,6 +2008,46 @@ Function | Description
 `next(it iter[T]) (?T, bool)` | Advances an iterator; returns the next value and `true`, or `nil` and `false` when the iteration is over. For `iter[K, V]`, it returns `(?K, ?V, bool)`. Since its results depend on the iterator, `next` can only be called, and not used as a value.
 `min(a T, b ...T) T`, `max(a T, b ...T) T` | Return the smallest or largest of their arguments, which must be ordered. If the arguments have different types, `T` is the one in which they are [compared](#comparison): for numbers, the widest.
 
+# Standard library
+
+The standard library is a set of modules, whose paths begin with `std/`. In this document, `std/errors` is described in [Errors and exceptions](#errors-and-exceptions), `std/sync` in [Synchronization](#synchronization) and `std/time` in [Durations](#durations).
+
+Two modules never export the same name, and none exports a predeclared one: any number of them can be imported with `import .`, which is required to call their functions with [uniform function call syntax](#uniform-function-call-syntax). Functions that search for something return `nil` if there is nothing to return. Those that receive a value they cannot accept throw an `errors.ArgumentError`.
+
+## std/math
+
+Name | Description
+--- | ---
+`pi`, `e` | The mathematical constants π and e, of type `float`, like the next ones.
+`inf` | The positive infinity.
+`nan` | A value that is not a number, such as the result of `0.0 / 0.0`. It is different from every number, including itself: see `is_nan`.
+`floor(x float) int` | The largest integer that is not greater than `x`.
+`ceil(x float) int` | The smallest integer that is not less than `x`.
+`round(x float) int` | The integer nearest to `x`. Halfway cases are rounded away from zero: `round(-2.5)` is `-3`.
+`abs[T number](x T) T` | The absolute value of `x`.
+`sign[T number](x T) int` | `1` if `x` is positive, `-1` if it is negative, `0` if it is zero or NaN.
+`clamp[T ordered](x T, low T, high T) T` | `x` if it is between `low` and `high`, otherwise the nearest of the two. Throws an `ArgumentError` if `low` is greater than `high`.
+`sqrt(x float) float`, `cbrt(x float) float` | The square and the cube root.
+`pow(x float, y float) float` | `x` raised to the power of `y`.
+`exp(x float) float` | `e` raised to the power of `x`.
+`log(x float) float`, `log2(x float) float`, `log10(x float) float` | The natural logarithm, and those in base 2 and 10.
+`hypot(x float, y float) float` | The square root of `x * x + y * y`, computed so that the squares cannot be too large.
+`sin(x float) float`, `cos(x float) float`, `tan(x float) float` | The trigonometric functions of an angle in radians.
+`asin(x float) float`, `acos(x float) float`, `atan(x float) float` | Their inverse functions.
+`atan2(y float, x float) float` | The angle, between `-pi` and `pi`, of the point `(x, y)` with respect to the positive x axis. Note the order of the parameters.
+`is_nan(x float) bool` | Reports whether `x` is NaN.
+`is_inf(x float) bool` | Reports whether `x` is positive or negative infinity.
+
+The functions `floor`, `ceil` and `round` throw a `ConversionError` if the result is out of the range of `int`, like the [conversion](#conversions) `int(x)`, which truncates towards zero. The others follow the rules of floating-point arithmetic: where a function is not defined, as in `sqrt(-1)`, the result is NaN.
+
+```
+import "std/math"
+
+math.sqrt(2)                     // 1.4142135623730951
+math.abs(-3)                     // 3, an int
+["a", "b", "c"][math.floor(1.9)] // "b"
+```
+
 # The loch command
 
 Loch programs are run with the `loch` command.
@@ -2101,7 +2142,7 @@ check error: cannot use "four" (string) as int
 
 This section is not normative. It describes the reference implementation.
 
-The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. There is only one syntax tree for each generic function, in which these types can mention the type parameters: each call carries its type arguments, and replaces the parameters with them. The instances are created once and remembered, so that identical types are the same object. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. If the queue is empty and no task is waiting for something external, there is a deadlock. The body of an iterator function also needs a stack of its own, provided by the function `iter.Pull` of Go.
+The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. There is only one syntax tree for each generic function, in which these types can mention the type parameters: each call carries its type arguments, and replaces the parameters with them. The instances are created once and remembered, so that identical types are the same object. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. If the queue is empty and no task is waiting for something external, there is a deadlock. The body of an iterator function also needs a stack of its own, provided by the function `iter.Pull` of Go. The modules of the standard library are Loch files included in the executable, which declare the types of the functions, while most of the bodies are written in Go.
 
 # Appendix A: an example program
 

@@ -143,8 +143,8 @@ func (c *Checker) checkModule(source *loader.Module, m *module) {
 	// The imported modules come first, one at a time, so that the state of the
 	// checker is always about a single module.
 	for _, spec := range source.File.Imports {
-		if !spec.IsStandard() {
-			c.checkFile(source.Imports[spec.Path])
+		if imported := source.Imports[spec.Path]; imported != nil {
+			c.checkFile(imported)
 		}
 	}
 
@@ -198,10 +198,10 @@ func (c *Checker) examine(source *loader.Module, m *module) {
 }
 
 // importModule declares what is imported by the current module. The source is
-// nil for the modules of the standard library.
+// nil for the modules of the standard library that are not written in Loch.
 func (c *Checker) importModule(spec *ast.Import, source *loader.Module) {
 	var imported *module
-	if spec.IsStandard() {
+	if source == nil {
 		imported = standardModules[spec.Path]
 		if imported == nil {
 			c.fail(spec.Pos(), "there is no module %q", spec.Path)

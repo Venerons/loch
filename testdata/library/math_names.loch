@@ -1,0 +1,8 @@
+// The functions of std/math without the name of the module.
+import . "std/math"
+import m "std/math"
+
+fn area(r float) float { return pi * r.pow(2) }
+println(area(1) == m.pi, (16.0).sqrt().sqrt(), (-3).abs()) // expect: true 2 3
+var x any = 7.9
+println(x.floor(), x.clamp(0, 5)) // expect: 7 5

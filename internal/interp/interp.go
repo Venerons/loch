@@ -38,10 +38,12 @@ type Interpreter struct {
 	// methods contains the methods of the declared types.
 	methods map[*types.Type]map[string]*Function
 
-	// standardModules contains the modules of the standard library. For now
-	// there are only those closely tied to the interpreter.
-	standardModules map[string]*Module
-	modules         map[*loader.Module]*Module // the files already executed
+	// standardModules contains the modules of the standard library that have no
+	// source code, being closely tied to the interpreter. libraryFunctions
+	// contains the functions that the others declare without a body.
+	standardModules  map[string]*Module
+	libraryFunctions map[string]map[string]nativeFunction
+	modules          map[*loader.Module]*Module // the modules already executed
 }
 
 // call is a call to a function written in Loch, or the import of a file.
@@ -66,8 +68,8 @@ func New(output io.Writer) *Interpreter {
 	in.standardModules = map[string]*Module{
 		"std/errors": in.newErrorsModule(),
 		"std/sync":   {}, // it only contains types, which the checker takes care of
-		"std/time":   in.newTimeModule(),
 	}
+	in.libraryFunctions = in.library()
 	return in
 }
 
@@ -342,7 +344,12 @@ func (in *Interpreter) declareVariables(n *ast.VarDecl, s *scope) {
 }
 
 func (in *Interpreter) declareFunction(n *ast.FunctionDecl, s *scope) {
-	function := in.newFunction(n.Name, n.Function, s)
+	var function *Function
+	if n.Function.Body == nil {
+		function = in.libraryFunction(n)
+	} else {
+		function = in.newFunction(n.Name, n.Function, s)
+	}
 	in.declare(n.Name, function.typ, functionValue(function), s)
 	// The function must see its own name, which has just been declared.
 	in.created++
