@@ -53,9 +53,9 @@ type Contact struct {
 println(Contact({name: "ada"}))                                      // expect: Contact{name: "ada", email: nil, level: nil, score: nil, note: nil}
 println(Contact({name: "ada", email: nil, level: "high", score: 1})) // expect: Contact{name: "ada", email: nil, level: high, score: 1, note: nil}
 try { Contact({email: "a"}) } catch e { println(e) }                 // expect: ConversionError: cannot convert the object to Contact: there is no entry name
-try { Contact({name: nil}) } catch e { println(e) }                  // expect: ConversionError: field name of Contact: cannot convert nil to string
-try { Contact({name: "a", level: "x"}) } catch e { println(e) }      // expect: ConversionError: field level of Contact: Level has no enumerator "x"
-try { Contact({name: "a", level: 2}) } catch e { println(e) }        // expect: ConversionError: field level of Contact: Level has no enumerator with value 2
+try { Contact({name: nil}) } catch e { println(e) }                  // expect: ConversionError: name: cannot convert nil to string
+try { Contact({name: "a", level: "x"}) } catch e { println(e) }      // expect: ConversionError: level: Level has no enumerator "x"
+try { Contact({name: "a", level: 2}) } catch e { println(e) }        // expect: ConversionError: level: Level has no enumerator with value 2
 
 // From strings to enums, also inside arrays and maps.
 println(Level("high") == Level.high, Level(tostring(Level.low)), typeof(Level("low"))) // expect: true low Level
@@ -73,7 +73,28 @@ var text any = "x"
 var nothing any = nil
 println(failure(fn () any { return []Contact(text) }))               // expect: cannot convert string to []Contact
 println(failure(fn () any { return Contact(text) }))                 // expect: cannot convert string to Contact
-println(failure(fn () any { return []Contact([{name: "a"}, nil]) })) // expect: cannot convert nil to Contact
-println(failure(fn () any { return []int([1, nil]) }))               // expect: cannot convert nil to int
+println(failure(fn () any { return []Contact([{name: "a"}, nil]) })) // expect: [1]: cannot convert nil to Contact
+println(failure(fn () any { return []int([1, nil]) }))               // expect: [1]: cannot convert nil to int
 println(failure(fn () any { return map[string]int(nothing) }))       // expect: cannot convert nil to map[string]int
 println(failure(fn () any { return bool(text) }))                    // expect: cannot convert string to bool
+
+// The message contains the path of what could not be converted.
+type Team struct {
+  name string
+  members []Contact
+  points map[string][]int
+}
+var team = {name: "a", members: [{name: "b"}], points: {"to do": [1]}}
+println(failure(fn () any { return []Team([team, {name: "x", members: [{name: "b"}, {email: "c"}], points: {}}]) })) // expect: [1].members[1]: cannot convert the object to Contact: there is no entry name
+println(failure(fn () any { return Team({name: "x", members: [], points: {"to do": [1, 2, "?"]}}) }))                // expect: points["to do"][2]: cannot convert "?" to int
+println(failure(fn () any { return Team({name: "x", members: [], points: {a: 1}}) }))                                // expect: points["a"]: cannot convert int to []int
+println(failure(fn () any { return map[Level]int(object({low: 1, medium: 2})) }))                                    // expect: ["medium"]: Level has no enumerator "medium"
+println(failure(fn () any { return map[Level]bool(map[Level]any({[Level.high]: 1})) }))                              // expect: [high]: cannot convert int to bool
+println(failure(fn () any { return map[int]string(map[int]any({[7]: 1})) }))                                         // expect: [7]: cannot convert int to string: use tostring
+println(failure(fn () any { return map[string]int(any(map[float]any({[0.5]: 1}))) }))                                // expect: [a key of type float]: cannot convert float to string: use tostring
+
+// The conversion of an object that contains itself would never end.
+type Node struct { next ?Node }
+var node = {}
+node.next = node
+println(failure(fn () any { return Node(node) })) // expect: too many nested arrays, maps and objects

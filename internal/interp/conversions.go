@@ -3,15 +3,84 @@ package interp
 import (
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
 
-// convert implements the conversions T(x) (SPEC.md, "Conversions"). If it is not
-// possible, whatever the reason, it throws a ConversionError.
+// conversion is a conversion T(x) in progress (SPEC.md, "Conversions").
+type conversion struct {
+	pos token.Position
+	// path leads from x to the element, entry or field that is being converted. If
+	// the conversion fails, it tells where.
+	path []step
+}
+
+// step is an element of a path: the key of an array or map or, if field is not
+// empty, the name of a field.
+type step struct {
+	key   Value
+	field string
+}
+
+// convert converts a value to a type. If it is not possible, whatever the reason,
+// it throws a ConversionError.
 func convert(pos token.Position, v Value, t *types.Type) Value {
-	from := v.kind()
+	c := &conversion{pos: pos}
+	defer c.locate()
+	return c.convert(v, t)
+}
+
+// locate is deferred by convert. If a part of the value could not be converted, it
+// adds its path to the message, as in "[41].labels[1]: cannot convert ...".
+func (c *conversion) locate() {
+	if len(c.path) == 0 {
+		return
+	}
+	r := recover()
+	exception, ok := r.(*Exception)
+	if !ok {
+		panic(r)
+	}
+	throw(c.pos, types.ConversionError, "%s: %s", formatPath(c.path), exception.value.asError().message)
+}
+
+func formatPath(path []step) string {
+	var text strings.Builder
+	for i, s := range path {
+		switch {
+		case s.field != "" && i == 0:
+			text.WriteString(s.field)
+		case s.field != "":
+			text.WriteString("." + s.field)
+		case s.key.kind() == types.String:
+			text.WriteString("[" + strconv.Quote(s.key.asString()) + "]")
+		case s.key.kind() == types.Enum:
+			text.WriteString("[" + enumeratorName(s.key) + "]")
+		case s.key.isInteger():
+			text.WriteString("[" + strconv.FormatInt(s.key.asInt(), 10) + "]")
+		default:
+			text.WriteString("[a key of type " + s.key.typeName() + "]")
+		}
+	}
+	return text.String()
+}
+
+// part converts a part of the value, to which a step leads.
+func (c *conversion) part(s step, v Value, t *types.Type) Value {
+	if len(c.path) == maxDepth { // probably because an object contains itself
+		c.path = nil // it would be too long for the message
+		throw(c.pos, types.ConversionError, "too many nested arrays, maps and objects")
+	}
+	c.path = append(c.path, s)
+	result := c.convert(v, t)
+	c.path = c.path[:len(c.path)-1] // not executed after an exception: see locate
+	return result
+}
+
+func (c *conversion) convert(v Value, t *types.Type) Value {
+	pos, from := c.pos, v.kind()
 	switch {
 	case t.Kind == types.Union:
 		// It is the same as an assignment: even arrays and maps are not copied.
@@ -23,7 +92,7 @@ func convert(pos token.Position, v Value, t *types.Type) Value {
 		return v
 
 	case t.Kind == types.Optional && !v.isNil():
-		return convert(pos, v, t.Element)
+		return c.convert(v, t.Element)
 
 	case v.isNumber() && t.IsNumeric():
 		if f := v.asFloat(); from == types.Float && t.Kind != types.Float && !isInt64(math.Trunc(f)) {
@@ -56,7 +125,7 @@ func convert(pos token.Position, v Value, t *types.Type) Value {
 		// Always a new array, even if the type is the same.
 		elements := make([]Value, len(v.asArray().elements))
 		for i, element := range v.asArray().elements {
-			elements[i] = convert(pos, element, t.Element)
+			elements[i] = c.part(step{key: intValue(int64(i))}, element, t.Element)
 		}
 		return arrayValue(t, elements)
 
@@ -64,8 +133,9 @@ func convert(pos token.Position, v Value, t *types.Type) Value {
 		// Likewise, always a new map.
 		m := newMap()
 		for entry := v.asMap().first(); entry != nil; entry = v.asMap().after(entry) {
-			key := checkKey(pos, convert(pos, entry.key, t.Key))
-			m.set(key, convert(pos, entry.value, t.Element))
+			s := step{key: entry.key}
+			key := c.part(s, entry.key, t.Key)
+			m.set(checkKey(pos, key), c.part(s, entry.value, t.Element))
 		}
 		return mapValue(t, m)
 
@@ -89,7 +159,7 @@ func convert(pos token.Position, v Value, t *types.Type) Value {
 		return numberValue(t, v.asInt())
 
 	case from == types.Map && v.typ.Key.Kind == types.String && t.Kind == types.Struct:
-		return objectToStruct(pos, v.asMap(), t)
+		return c.objectToStruct(v.asMap(), t)
 
 	case from == types.Struct && t.IsObject():
 		object := newMap()
@@ -145,33 +215,17 @@ func parseNumber(pos token.Position, s string, t *types.Type) Value {
 // objectToStruct creates a struct from the entries of an object, converting
 // each of them to the type of the field with the same name. The entries of the
 // fields that can be nil may be missing.
-func objectToStruct(pos token.Position, object *Map, t *types.Type) Value {
+func (c *conversion) objectToStruct(object *Map, t *types.Type) Value {
 	fields := make([]Value, len(t.Fields))
 	for i, f := range t.Fields {
 		entry, found := object.get(stringValue(f.Name))
 		if !found {
 			if !hasType(nilValue, f.Type) {
-				throw(pos, types.ConversionError, "cannot convert the object to %v: there is no entry %s", t, f.Name)
+				throw(c.pos, types.ConversionError, "cannot convert the object to %v: there is no entry %s", t, f.Name)
 			}
 			continue
 		}
-		fields[i] = convertEntry(pos, entry, t, f)
+		fields[i] = c.part(step{field: f.Name}, entry, f.Type)
 	}
 	return structValue(t, fields)
-}
-
-// convertEntry converts the entry of an object to the type of a field. Any
-// error becomes a ConversionError that also mentions the field.
-func convertEntry(pos token.Position, entry Value, t *types.Type, f types.Field) Value {
-	defer func() {
-		if r := recover(); r != nil {
-			exception, ok := r.(*Exception)
-			if !ok {
-				panic(r)
-			}
-			message := exception.value.asError().message
-			throw(pos, types.ConversionError, "field %s of %v: %s", f.Name, t, message)
-		}
-	}()
-	return convert(pos, entry, f.Type)
 }

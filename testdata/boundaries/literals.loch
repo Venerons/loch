@@ -29,4 +29,4 @@ var counts = map[string]int(object_)
 counts["a"] = 5
 println(typeof(counts), counts, object_) // expect: map[string]int {a: 5, b: 2} {a: 1, b: 2}
 var words = {a: "x"}
-try { println(map[string]int(words)) } catch e { println(e) } // expect: ConversionError: cannot convert "x" to int
+try { println(map[string]int(words)) } catch e { println(e) } // expect: ConversionError: ["a"]: cannot convert "x" to int

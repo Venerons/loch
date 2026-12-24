@@ -345,7 +345,8 @@ Assigned to
 		{filepath.Join(directory, "none.json"), "", 1, "issues: "},
 		{"", "", 1, "issues: the input is not a valid list of issues: "},
 		{"", `{"message": "Not Found"}`, 1, "issues: the input is not a valid list of issues: "},
-		{"", `[{"number": 1}]`, 1, "issues: the input is not a valid list of issues: "},
+		{"", `[{"number": 1}]`, 1, "issues: the input is not a valid list of issues: [0]: cannot convert the object to Issue: there is no entry title"},
+		{"", strings.Replace(testIssues, `"name": "parser"`, `"name": 1`, 1), 1, "issues: the input is not a valid list of issues: [0].labels[1].name: cannot convert int to string"},
 		// The dates are checked before the program writes anything.
 		{"", strings.Replace(testIssues, "2026-12-05T00:00:00Z", "yesterday", 1), 1, "issues: the input is not a valid list of issues: cannot convert \"yesterday\""},
 	}

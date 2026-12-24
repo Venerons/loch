@@ -12,10 +12,11 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
-// maxJSONDepth is the maximum number of arrays and objects inside each other.
+// maxDepth is the maximum number of arrays and objects inside each other, for the
+// functions of std/json and for the conversions.
 // As with maxCallDepth, without a limit some texts would exhaust the memory of
 // the interpreter.
-const maxJSONDepth = 10_000
+const maxDepth = 10_000
 
 // jsonFunctions returns the functions of std/json. They are declared, and
 // described, in the file json.loch of the package stdlib.
@@ -134,7 +135,7 @@ func (d *jsonDecoder) word() string {
 // list reads the content of an array or of an object, from the opening bracket
 // to the closing one: a list of items separated by commas.
 func (d *jsonDecoder) list(closing byte, item func()) {
-	if d.depth++; d.depth > maxJSONDepth {
+	if d.depth++; d.depth > maxDepth {
 		d.fail(d.offset, "too many nested arrays and objects")
 	}
 	d.offset++
@@ -352,7 +353,7 @@ func (e *jsonEncoder) list(v Value, opening, closing byte, length int, item func
 	switch {
 	case e.open[v.ref]:
 		e.fail("a value that contains itself")
-	case len(e.open) == maxJSONDepth:
+	case len(e.open) == maxDepth:
 		e.fail("the value: too many nested arrays and objects")
 	}
 	e.open[v.ref] = true

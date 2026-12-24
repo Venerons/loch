@@ -1565,6 +1565,8 @@ The following conversions are possible:
 - from a map to another map type, which creates a new map converting each key and each value: `map[string]int(x)`;
 - from a value of type `any` to any type `T`, according to the type that the value has at run time.
 
+If a part of the value cannot be converted, the message of the `ConversionError` begins with the path that leads to it, written as in an expression. For example, if `data` is an array of objects, the conversion `[]User(data)` can throw an error with the message `[41].address.city: cannot convert int to string: use tostring`. There cannot be more than 10,000 arrays, maps and objects inside each other, so a conversion that would follow an object that contains itself fails.
+
 A map literal converted to a map type is created directly with that type, as in `Ages({ada: 36})` with `type Ages map[string]int`.
 
 To obtain the textual representation of any value, use `tostring`.

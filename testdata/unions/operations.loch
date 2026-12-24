@@ -50,7 +50,7 @@ var dynamic any = {id: true, tags: "a"}
 try {
   println(Account(dynamic))
 } catch e {
-  println(e.message()) // expect: field id of Account: cannot convert bool to int | string
+  println(e.message()) // expect: id: cannot convert bool to int | string
 }
 
 // Common members.
