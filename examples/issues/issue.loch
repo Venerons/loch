@@ -1,0 +1,76 @@
+// The issues of a project, in the JSON format of the GitHub API:
+// https://docs.github.com/en/rest/issues/issues. Only the entries that the program
+// uses are declared here: a conversion ignores the others.
+import "std/json"
+import "std/time"
+import . "std/arrays"
+import . "std/strings"
+
+export type State enum { open, closed }
+
+export type Issue struct {
+  number int
+  title string
+  state State
+  labels []Label
+  assignee ?User
+  milestone ?Milestone
+  created_at string
+  closed_at ?string
+  pull_request any // only its presence matters
+}
+
+export type Label struct { name string }
+export type User struct { login string }
+
+export type Milestone struct {
+  title string
+  due_on ?string
+}
+
+// Returns the issues described by a text. For GitHub, the pull requests are issues
+// too, but they are not included.
+export fn parse_issues(text string) []Issue {
+  var issues = []Issue(json.decode(text)).filter(fn (issue) bool { return issue.pull_request == nil })
+  for issue in issues {
+    // If a date is wrong, it is better to find it now than in the middle of the
+    // summary.
+    issue.due_date()
+    issue.duration()
+  }
+  return issues
+}
+
+fn (i Issue) is_open() bool { return i.state == State.open }
+
+// Returns the name of the user who has to solve the issue.
+fn (i Issue) assignee_name() ?string {
+  var user = i.assignee
+  return if user != nil { user.login } else { nil }
+}
+
+fn (i Issue) milestone_title() ?string {
+  var milestone = i.milestone
+  return if milestone != nil { milestone.title } else { nil }
+}
+
+// Returns the date when the milestone of the issue should be complete.
+fn (i Issue) due_date() ?time.Date {
+  var milestone = i.milestone
+  if milestone == nil { return nil }
+  var due = milestone.due_on
+  return if due != nil { time.parse_date_time(due).date() } else { nil }
+}
+
+// Returns the time that was necessary to close the issue, or nil if it is open.
+fn (i Issue) duration() ?float {
+  var closed = i.closed_at
+  if closed == nil { return nil }
+  return time.parse_date_time(closed).moment() - time.parse_date_time(i.created_at).moment()
+}
+
+fn (i Issue) __tostring() string {
+  var text = "#${i.number} ${i.title}"
+  if i.labels.length == 0 { return text }
+  return "${text} [${i.labels.map_all(fn (label) string { return label.name }).join(", ")}]"
+}

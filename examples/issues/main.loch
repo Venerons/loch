@@ -1,0 +1,149 @@
+// Summarizes the issues of a project on GitHub, read from a file or from the
+// standard input:
+//
+//   curl "https://api.github.com/repos/OWNER/REPO/issues?state=all" > issues.json
+//   loch run main.loch issues.json
+import "std/errors"
+import "std/io"
+import "std/os"
+import "std/time"
+import . "std/arrays"
+import . "std/fmt"
+import . "std/strings"
+import . "./issue"
+
+var usage = "usage: issues [--today YYYY-MM-DD] [FILE]"
+
+// UsageError is a mistake in the arguments of the program.
+type UsageError struct { reason string }
+fn (e UsageError) message() string { return e.reason }
+
+type Options struct {
+  path ?string // nil for the standard input
+  today time.Date
+}
+
+fn parse(args []string) Options {
+  var options = Options{today: time.today()}
+  for i := 0; i < args.length; i++ {
+    if args[i] == "--today" {
+      i++
+      if i == args.length { throw UsageError{reason: "--today requires a date, such as 2027-01-31"} }
+      try {
+        options.today = time.parse_date(args[i])
+      } catch e errors.ConversionError {
+        throw UsageError{reason: e.message()}
+      }
+    } else if args[i].starts_with("--") {
+      throw UsageError{reason: "unknown option ${args[i]}"}
+    } else if options.path != nil {
+      throw UsageError{reason: "there can be only one file"}
+    } else {
+      options.path = args[i]
+    }
+  }
+  return options
+}
+
+fn days(count int) string {
+  return if count == 1 { "1 day" } else { "${count} days" }
+}
+
+fn show_totals(issues []Issue) {
+  var open = issues.count(fn (issue) bool { return issue.is_open() })
+  var durations []float = []
+  for issue in issues {
+    var duration = issue.duration()
+    if duration != nil { durations.push(duration) }
+  }
+  var average = ""
+  if durations.length > 0 {
+    var total = durations.reduce(0.0, fn (sum, duration) float { return sum + duration })
+    average = " (closed in ${(total / durations.length / (24 * time.hour)).fixed(1)} days on average)"
+  }
+  println("${open} open, ${issues.length - open} closed${average}")
+}
+
+// Describes a date with respect to today.
+fn describe_due(due time.Date, today time.Date, is_complete bool) string {
+  var left = today.days_until(due)
+  var distance = if left > 0 {
+    " (in ${days(left)})"
+  } else if left == 0 {
+    " (today)"
+  } else if is_complete {
+    ""
+  } else {
+    " (late by ${days(-left)})"
+  }
+  return "due ${due}${distance}"
+}
+
+// Shows the milestones, from the first to expire. Those without a date are last.
+fn show_milestones(issues []Issue, today time.Date) {
+  var never = time.date(9999, 12, 31)
+  var groups = issues
+    .filter(fn (issue) bool { return issue.milestone != nil })
+    .group_by(fn (issue) string { return issue.milestone_title() ?? "" })
+    .values()
+    .sorted_by(fn (group) time.Date { return group[0].due_date() ?? never })
+  if groups.length == 0 { return }
+
+  println("\nMilestones")
+  var titles = groups.map_all(fn (group) string { return group[0].milestone_title() ?? "" })
+  var width = longest(titles)
+  for i, group in groups {
+    var open = group.count(fn (issue) bool { return issue.is_open() })
+    var due = group[0].due_date()
+    var text = if due != nil { describe_due(due, today, open == 0) } else { "" }
+    println("  ${titles[i].pad_end(width, " ")}  ${tostring(open).pad_start(3, " ")} open  ${text}".trim_end())
+  }
+}
+
+// Shows the open issues, by the user who has to solve them.
+fn show_open(issues []Issue) {
+  var open = issues.filter(fn (issue) bool { return issue.is_open() })
+  if open.length == 0 { return }
+  var assigned = open.filter(fn (issue) bool { return issue.assignee != nil })
+  var others = open.filter(fn (issue) bool { return issue.assignee == nil })
+  var groups = assigned.group_by(fn (issue) string { return issue.assignee_name() ?? "" })
+
+  println("\nAssigned to")
+  var width = longest(groups.keys().concat(["nobody"]))
+  for name in groups.keys().sorted() { show_group(name, width, groups[name] ?? []) }
+  show_group("nobody", width, others)
+}
+
+// Shows some issues, with a name beside the first of them.
+fn show_group(name string, width int, issues []Issue) {
+  for i, issue in issues {
+    println("  ${(if i == 0 { name } else { "" }).pad_end(width, " ")}  ${issue}")
+  }
+}
+
+fn longest(texts []string) int {
+  return texts.reduce(0, fn (length, text) int { return max(length, text.chars().length) })
+}
+
+fn run(options Options) {
+  var path = options.path
+  var issues []Issue = []
+  try {
+    issues = parse_issues(if path != nil { os.read_file(path) } else { io.read_all() })
+  } catch e errors.ParseError | errors.ConversionError {
+    throw errors.wrap(e, "${path ?? "the input"} is not a valid list of issues")
+  }
+  show_totals(issues)
+  show_milestones(issues, options.today)
+  show_open(issues)
+}
+
+try {
+  run(parse(os.args()))
+} catch e UsageError {
+  io.print_error("issues: ${e.message()}\n${usage}")
+  os.exit(2)
+} catch e errors.Error | errors.ConversionError | errors.NotFoundError | errors.IOError {
+  io.print_error("issues: ${e.message()}")
+  os.exit(1)
+}

@@ -16,6 +16,12 @@ import (
 // all its output and its exit status. The programs must be valid in strict mode.
 func runExample(t *testing.T, path string, arguments ...string) (output string, status int) {
 	t.Helper()
+	return runExampleWithInput(t, path, "", arguments...)
+}
+
+// runExampleWithInput is like runExample, but it also provides the standard input.
+func runExampleWithInput(t *testing.T, path, input string, arguments ...string) (output string, status int) {
+	t.Helper()
 	program, err := loader.New().Load(filepath.Join("..", "..", "examples", path))
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +37,7 @@ func runExample(t *testing.T, path string, arguments ...string) (output string, 
 	var text strings.Builder
 	in := interp.New(&text)
 	in.Arguments = arguments
+	in.Input = interp.NewInput(strings.NewReader(input))
 	err = in.Run(program)
 	var exit *interp.Exit
 	if err != nil && !errors.As(err, &exit) {
@@ -267,5 +274,86 @@ func TestTiny(t *testing.T) {
 	}
 	if _, status := runExample(t, "tiny/main.loch"); status != 2 {
 		t.Errorf("without arguments: got status %d", status)
+	}
+}
+
+const testIssues = `[
+	{"number": 1, "title": "Crash on empty files", "state": "open", "labels": [{"name": "bug"}, {"name": "parser"}],
+		"assignee": {"login": "grace"}, "milestone": {"title": "1.0", "due_on": "2027-01-31T08:00:00Z"},
+		"created_at": "2026-11-02T10:00:00Z", "closed_at": null, "comments": 3},
+	{"number": 2, "title": "Add a logo", "state": "open", "labels": [], "assignee": null, "milestone": null,
+		"created_at": "2026-12-01T09:00:00Z", "closed_at": null},
+	{"number": 3, "title": "Fix a typo", "state": "closed", "labels": [], "assignee": {"login": "alan"},
+		"milestone": {"title": "someday", "due_on": null},
+		"created_at": "2026-12-03T00:00:00Z", "closed_at": "2026-12-04T00:00:00Z"},
+	{"number": 4, "title": "Slow", "state": "closed", "labels": [], "milestone": {"title": "0.9", "due_on": "2026-12-01T08:00:00Z"},
+		"created_at": "2026-12-03T00:00:00Z", "closed_at": "2026-12-05T00:00:00Z"},
+	{"number": 5, "title": "Perché?", "state": "open", "labels": [{"name": "question"}], "assignee": {"login": "ada"},
+		"milestone": {"title": "0.10", "due_on": "2026-12-23T08:00:00Z"}, "created_at": "2026-12-03T00:00:00Z"},
+	{"number": 6, "title": "Slow again", "state": "open", "labels": [], "assignee": {"login": "grace"},
+		"milestone": {"title": "1.0", "due_on": "2027-01-31T08:00:00Z"}, "created_at": "2026-12-03T00:00:00Z"},
+	{"number": 7, "title": "A pull request", "state": "open", "labels": [], "created_at": "2026-12-03T00:00:00Z",
+		"pull_request": {"merged_at": null}}
+]`
+
+func TestIssues(t *testing.T) {
+	const want = `4 open, 2 closed (closed in 1.5 days on average)
+
+Milestones
+  0.9        0 open  due 2026-12-01
+  0.10       1 open  due 2026-12-23 (late by 1 day)
+  1.0        2 open  due 2027-01-31 (in 38 days)
+  someday    0 open
+
+Assigned to
+  ada     #5 Perché? [question]
+  grace   #1 Crash on empty files [bug, parser]
+          #6 Slow again
+  nobody  #2 Add a logo
+`
+	directory := t.TempDir()
+	writeFiles(t, directory, map[string]string{"issues.json": testIssues})
+	path := filepath.Join(directory, "issues.json")
+	if output, status := runExample(t, "issues/main.loch", path, "--today", "2026-12-24"); status != 0 || output != want {
+		t.Errorf("got status %d and output\n%s\nwant\n%s", status, output, want)
+	}
+	if output, status := runExampleWithInput(t, "issues/main.loch", testIssues, "--today", "2026-12-24"); status != 0 || output != want {
+		t.Errorf("standard input: got status %d and output\n%s\nwant\n%s", status, output, want)
+	}
+	// Without the option, the program uses the current date.
+	if output, status := runExample(t, "issues/main.loch", path); status != 0 || !strings.HasPrefix(output, "4 open, 2 closed") {
+		t.Errorf("got status %d and output\n%s", status, output)
+	}
+	if output, _ := runExampleWithInput(t, "issues/main.loch", testIssues, "--today", "2027-01-31"); !strings.Contains(output, "due 2027-01-31 (today)\n") {
+		t.Errorf("got output\n%s", output)
+	}
+	if output, status := runExampleWithInput(t, "issues/main.loch", "[]"); status != 0 || output != "0 open, 0 closed\n" {
+		t.Errorf("no issues: got status %d and output\n%s", status, output)
+	}
+
+	usage := "\nusage: issues [--today YYYY-MM-DD] [FILE]\n"
+	mistakes := []struct {
+		arguments string
+		input     string
+		status    int
+		output    string // or its beginning, if the status is 1
+	}{
+		{"--today", "", 2, "issues: --today requires a date, such as 2027-01-31" + usage},
+		{"--today 2027-02-30", "", 2, "issues: cannot convert \"2027-02-30\" to a date: this day does not exist" + usage},
+		{"--all", "", 2, "issues: unknown option --all" + usage},
+		{"a.json b.json", "", 2, "issues: there can be only one file" + usage},
+		{filepath.Join(directory, "none.json"), "", 1, "issues: "},
+		{"", "", 1, "issues: the input is not a valid list of issues: "},
+		{"", `{"message": "Not Found"}`, 1, "issues: the input is not a valid list of issues: "},
+		{"", `[{"number": 1}]`, 1, "issues: the input is not a valid list of issues: "},
+		// The dates are checked before the program writes anything.
+		{"", strings.Replace(testIssues, "2026-12-05T00:00:00Z", "yesterday", 1), 1, "issues: the input is not a valid list of issues: cannot convert \"yesterday\""},
+	}
+	for _, test := range mistakes {
+		output, status := runExampleWithInput(t, "issues/main.loch", test.input, strings.Fields(test.arguments)...)
+		if status != test.status || output != test.output && (status != 1 || !strings.HasPrefix(output, test.output)) {
+			t.Errorf("issues %s: got status %d and output\n%s\nwant status %d and output\n%s",
+				test.arguments, status, output, test.status, test.output)
+		}
 	}
 }
