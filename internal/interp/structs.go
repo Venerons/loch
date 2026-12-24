@@ -30,12 +30,12 @@ func owner(x Value, member *types.Member) Value {
 	return x
 }
 
-func (in *Interpreter) evaluateStruct(n *ast.StructLit, s *scope) Value {
+func (in *Interpreter) evaluateStruct(n *ast.StructLit, f *frame) Value {
 	t := in.actual(n.Static)
 	fields := make([]Value, len(t.Fields)) // the fields that are not given are nil
-	for _, f := range n.Fields {
-		index := fieldIndex(t, f.Name)
-		fields[index] = store(f.Pos(), in.evaluate(f.Value, s), t.Fields[index].Type, "field %s", f.Name)
+	for _, field := range n.Fields {
+		index := fieldIndex(t, field.Name)
+		fields[index] = store(field.Pos(), in.evaluate(field.Value, f), t.Fields[index].Type, "field %s", field.Name)
 	}
 	return structValue(t, fields)
 }

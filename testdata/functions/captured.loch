@@ -1,0 +1,256 @@
+// The functions that use the variables of the code that surrounds them.
+import "std/errors"
+import . "std/arrays"
+import . "../modules/lib/geometry"
+// expect: executing log
+// expect: executing geometry
+
+fn call_all(fs []any) any { return fs.map_all(fn (f) any { return f() }) }
+
+// Several functions share a variable, also with the code that declares it.
+fn account() object {
+  var balance = 0
+  var unrelated = 100
+  var result = {
+    deposit: fn (amount int) { balance += amount },
+    balance: fn () int { return balance },
+  }
+  balance = 1
+  unrelated++
+  result.deposit(unrelated)
+  return result
+}
+var first = account()
+var second = account()
+first.deposit(5)
+println(first.balance(), second.balance()) // expect: 107 102
+
+// Parameters, the receiver of a method, and variadic parameters.
+type Point struct { x int }
+fn (p Point) shift(by int, others ...int) fn() int {
+  return fn () int {
+    by++
+    others[0]++
+    p = Point{x: p.x + by + others[0]}
+    return p.x
+  }
+}
+var origin = Point{x: 0}
+var shift = origin.shift(1, 10)
+shift()
+println(shift(), origin.x) // expect: 28 0
+
+// Through several levels of functions, some of which do not use the variable.
+fn levels() fn() fn() int {
+  var n = 1
+  return fn () fn() int {
+    var m = 10
+    return fn () int {
+      n++
+      m++
+      return n * 100 + m
+    }
+  }
+}
+var level = levels()
+var inner = level()
+inner()
+println(inner(), level()()) // expect: 312 411
+
+// Each iteration of a loop has its own variables. What the body changes is seen
+// by the next iteration, but not what is changed later by the function.
+fn loops() {
+  var fs = []
+  for i, j := 0, 10; i < 6; i, j = i + 1, j - 1 {
+    fs.push(fn () { i += 100; return [i, j] })
+    i++
+    var twice = i * 2
+    fs.push(fn () { twice++; return twice })
+  }
+  println(call_all(fs)) // expect: [[101, 10], 3, [103, 9], 7, [105, 8], 11]
+  println(call_all(fs)) // expect: [[201, 10], 4, [203, 9], 8, [205, 8], 12]
+}
+loops()
+
+// The function that advances the loop belongs to the next iteration.
+fn parts() {
+  var fs = []
+  for i, f := 0, (fn () any { return "init" }); i < 3; i, f = i + 1, (fn () any { return i }) {
+    fs.push(f)
+    fs.push(fn () { return i })
+  }
+  println(call_all(fs)) // expect: ["init", 0, 1, 1, 2, 2]
+}
+parts()
+
+// "continue" does not skip the creation of the new variables.
+fn jumps() {
+  var fs = []
+  outer: for i := 0; i < 3; i++ {
+    for k, v in ["a", "b", "c"] {
+      fs.push(fn () { return "${i}${k}${v}" })
+      if k == i { continue outer }
+    }
+  }
+  println(call_all(fs)) // expect: ["00a", "10a", "11b", "20a", "21b", "22c"]
+}
+jumps()
+
+// The variables of the other statements.
+fn statements(x any) any {
+  var fs = []
+  if n := 1; true {
+    fs.push(fn () { n++; return n })
+  }
+  switch n := 10; n {
+    case 10: fs.push(fn () { n++; return n })
+  }
+  switch y := x.(type) {
+    case int: fs.push(fn () { y++; return y })
+    case string: fs.push(fn () { return y + "!" })
+    default: fs.push(fn () { return y })
+  }
+  try {
+    throw errors.new("wrong")
+  } catch e {
+    fs.push(fn () { return e.message() })
+  }
+  var ch = channel[int](1)
+  ch.send(7)
+  select {
+    case m := ch.receive(): fs.push(fn () { return m })
+  }
+  fs.push(if n := 5; n > 1 { fn () any { n++; return n } } else { nil })
+  return fs
+}
+var fs = statements(2)
+println(call_all(fs))                                 // expect: [2, 11, 3, "wrong", 7, 6]
+println(call_all(fs))                                 // expect: [3, 12, 4, "wrong", 7, 7]
+println(call_all(statements("a")).get(2), fs.length)  // expect: a! 6
+println(call_all(statements(true)).get(2), fs.length) // expect: true 6
+
+// A deferred function is called when the block ends, after the other statements.
+fn deferred() int {
+  var n = 1
+  for i in 0..<2 {
+    defer fn () { print("end", i, n, "") }()
+    defer println("argument", n)
+    n *= 10
+  }
+  n = 5
+  defer fn () { n++; println("n is", n) }()
+  return n
+}
+println(deferred())
+// expect: argument 1
+// expect: end 0 10 argument 10
+// expect: end 1 100 n is 6
+// expect: 5
+
+// Tasks share the variables of the function that creates them.
+fn tasks() {
+  var total = 0
+  var ts = []
+  for i := 1; i <= 3; i++ {
+    ts.push(spawn fn (by int) { total += i * by }(10))
+    i += 0
+  }
+  for t in ts { t.wait() }
+  println(total) // expect: 60
+}
+tasks()
+
+// The body of an iterator function goes on after the call has ended, and each
+// call has its own variables.
+fn numbers(from int) iter[fn() int] {
+  var step = 1
+  for i := from; true; i += step {
+    yield fn () int { step++; return i }
+  }
+}
+fn iterators() {
+  var a, b = numbers(0), numbers(100)
+  var seen []any = []
+  for _ in 1..3 {
+    for it in [a, b] {
+      var f, ok = it.next()
+      seen.push(if f != nil { f() } else { nil })
+    }
+  }
+  println(seen) // expect: [0, 100, 2, 102, 5, 105]
+}
+iterators()
+
+// Calls that are still being executed have different variables.
+fn nested(depth int, before fn() int) int {
+  var here = depth * 10
+  if depth == 0 { return before() }
+  var result = nested(depth - 1, fn () int { return here + before() })
+  here = 0
+  return result + here
+}
+println(nested(3, fn () int { return 1 })) // expect: 61
+
+// Functions declared in a block, called also as methods of their first argument.
+fn local(x any) {
+  var factor = 2
+  fn scale(n int) int { return if n > 100 { n } else { scale(n * factor) } }
+  fn show(v) { println("show", v, scale(3)) }
+  factor++
+  println((5).scale()) // expect: 135
+  x.show()             // expect: show dynamic 243
+  fn () { x.show() }() // expect: show dynamic 243
+}
+local("dynamic")
+
+// The object of an optional chain is not visible to the functions in it.
+fn chains(xs ?[]int, ys ?[]int) any {
+  var by = 2
+  return xs?.map_all(fn (x) any { by++; return ys?.map_all(fn (y) any { return x * y + by }) })
+}
+println(chains([1, 2], [3, 4]), chains([1], nil), chains(nil, nil)) // expect: [[6, 7], [10, 12]] [nil] nil
+
+// A generic function has one body, but different variables for each call.
+fn boxed[T any](first T) fn(T) []T {
+  var all []T = [first]
+  return fn (x T) []T { all.push(x); return all }
+}
+var ints, texts = boxed(1), boxed("a")
+ints(2)
+println(ints(3), texts("b"), typeof(texts)) // expect: [1, 2, 3] ["a", "b"] fn(string) []string
+
+// The name of a new variable refers to the old one in its own initial value.
+fn shadows(n int) any {
+  var f = fn () int { return n }
+  {
+    var n = n + 1
+    var g = fn () int { return n }
+    n, m := n * 10, f()     // the inner n already exists
+    println(n, m, f(), g()) // expect: 20 1 1 20
+    var f = fn () int { return f() + n }
+    return f()
+  }
+}
+println(shadows(1)) // expect: 21
+
+// The blocks of the top level have variables of their own too.
+{
+  var n = 1
+  fn next_n() int { n++; return n }
+  next_n()
+  println(n, next_n()) // expect: 2 3
+}
+for i in 1..2 {
+  var n = i
+  fs.push(fn () { n += i; return n + total })
+}
+var total = 100
+println(fs[6](), fs[7](), fs[6]()) // expect: 102 104 103
+
+// The variables of a module are the same for all the functions, wherever they
+// are declared, and for the other modules.
+fn change() { total = 7; fn () { total++ }() }
+change()
+println(total, created) // expect: 8 0
+create(1, 1)
+println(fn () { return created }(), names) // expect: 1 ["a"]

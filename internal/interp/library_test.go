@@ -35,7 +35,7 @@ func TestLibrary(t *testing.T) {
 			if other := exporters[name]; other != "" {
 				t.Errorf("both %s and %s export %s", other, path, name)
 			}
-			if in.universe.lookup(name) != nil {
+			if in.predeclared.get(name) != nil {
 				t.Errorf("%s exports %s, which is a predeclared name", path, name)
 			}
 			exporters[name] = path

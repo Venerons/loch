@@ -7,7 +7,8 @@
 // Some nodes have a field Static, which is not set by the parser but by the
 // checker: it contains the static types that the interpreter needs to execute
 // the node. In this way type annotations and inferred types are only examined
-// once, and the interpreter sees no difference between them.
+// once, and the interpreter sees no difference between them. The locations of the
+// variables are set by the resolver instead: see Location.
 package ast
 
 import (
@@ -35,6 +36,7 @@ type File struct {
 	Imports    []*Import
 	Statements []Stmt
 	HasDefer   bool // like Block.HasDefer
+	Frame      Frame
 }
 
 // ExportedNames returns the names declared with export, in order. It may include
@@ -107,10 +109,11 @@ type Expr interface {
 }
 
 type (
-	// Ident is a name used as an expression.
+	// Ident is a name used as an expression, or the name of a new variable.
 	Ident struct {
 		At
-		Name string
+		Name     string
+		Location *Location // nil for the blank identifier, and for the names of types
 	}
 
 	// IntLit is an integer literal. Its type is not always int: in
@@ -172,6 +175,16 @@ type (
 		// Iterator is the type of the iterators that an iterator function
 		// creates.
 		Iterator *types.Type
+
+		Frame Frame
+		// Receiver and Parameters tell where to put the arguments of a call.
+		// They are nil for those without a name; the receiver, also if this is
+		// not a method.
+		Receiver   *Location
+		Parameters []*Location
+		// Captured contains the variables of the enclosing functions that this
+		// one uses. The locations are relative to the function that creates it.
+		Captured []*Location
 	}
 
 	// StructLit creates a struct. Type is the name of its type, which is an
@@ -236,6 +249,9 @@ type (
 		// Uniform is set by the checker, for the function of a call. It is true
 		// if x has no member with this name, so that x.name(...) is name(x, ...).
 		Uniform bool
+		// Location is that of the variable called name, for the function of a
+		// call. It is nil if there is none.
+		Location *Location
 	}
 
 	// OptionalChain is object?.rest: its value is nil if the object is nil.
@@ -254,8 +270,9 @@ type (
 	// Present is the value of the object of an OptionalChain, inside its rest.
 	Present struct {
 		At
-		Object Expr        // the same as the chain, for error messages
-		Static *types.Type // the type of the object, without nil
+		Object   Expr        // the same as the chain, for error messages
+		Static   *types.Type // the type of the object, without nil
+		Location *Location   // where the chain puts the value
 	}
 
 	// Index is x[key]. If x is a generic type or function, the key is its type
@@ -371,6 +388,9 @@ type (
 		Short    bool
 		Exported bool
 		Static   []*types.Type // of the variables
+		// Exists tells which variables already exist in the same block, so that
+		// a short declaration only assigns them.
+		Exists []bool
 	}
 
 	// VarGroup is "var ( ... )".
@@ -385,6 +405,7 @@ type (
 		TypeParameters []TypeParameter
 		Function       *FunctionLit
 		Exported       bool
+		Location       *Location
 	}
 
 	// MethodDecl is "fn (receiver) name(parameters) { ... }".
@@ -469,6 +490,7 @@ type (
 		// Complete is true if the cases include all the types that the value can
 		// have, so that one of them is always executed.
 		Complete bool
+		Location *Location // of the variable, if there is one
 	}
 
 	// Select is "select { cases }".
@@ -487,6 +509,9 @@ type (
 		Condition Expr
 		Post      Stmt
 		Body      *Block
+		// Renewed contains the variables declared by Init that each iteration
+		// must have for itself, because some functions capture them.
+		Renewed []*Location
 	}
 
 	// ForIn is "for names in value", with one or two names.
@@ -548,6 +573,8 @@ type Catch struct {
 	Type   Type
 	Body   *Block
 	Static *types.Type // the type of the errors to catch
+
+	Location *Location // of the variable, if there is one
 }
 
 // SelectCase is a clause of a select statement: "case name := channel.receive()",
@@ -559,6 +586,7 @@ type SelectCase struct {
 	Channel  Expr
 	Value    Expr        // nil to receive
 	Variable *types.Type // of the variable
+	Location *Location   // of the variable, if there is one
 	Body     *Block
 }
 

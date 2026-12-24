@@ -38,11 +38,11 @@ type Iterator struct {
 }
 
 // newIterator creates the result of a call to an iterator function written in
-// Loch. The scope contains the arguments.
-func (in *Interpreter) newIterator(name string, function *Function, s *scope) Value {
+// Loch. The frame contains the arguments.
+func (in *Interpreter) newIterator(name string, function *Function, f *frame) Value {
 	t := in.actual(function.literal.Iterator)
 	return Value{typ: t, ref: &Iterator{name: name, instance: function.instance, typ: t, body: func(*Iterator) {
-		in.executeBlock(function.literal.Body, s)
+		in.executeBlock(function.literal.Body, f)
 	}}}
 }
 
@@ -134,9 +134,9 @@ func (in *Interpreter) enter(pos token.Position, it *Iterator, step func()) {
 }
 
 // yield executes a yield statement.
-func (in *Interpreter) yield(n *ast.Yield, s *scope) outcome {
+func (in *Interpreter) yield(n *ast.Yield, f *frame) outcome {
 	it := in.current.calls[len(in.current.calls)-1].iterator
-	values := in.evaluateExactly(len(it.typ.Results), n.Pos(), n.Values, s)
+	values := in.evaluateExactly(len(it.typ.Results), n.Pos(), n.Values, f)
 	for i, t := range it.typ.Results {
 		values[i] = store(n.Values[min(i, len(n.Values)-1)].Pos(), values[i], t, "the iterator")
 	}

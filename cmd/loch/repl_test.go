@@ -49,6 +49,20 @@ func TestInteract(t *testing.T) {
 		// The last declaration counts, whether it is an import or not.
 		{"imported names", "import . \"std/arrays\"\nfn count(x int) int { return x }\ncount(5)\nimport . \"std/arrays\"\ncount([1], fn (x) bool { return true })\n",
 			"> > > 5\n> > 1\n> \n"},
+		// The functions see the current variable with a name, also after it has been
+		// declared again. If a declaration fails, it can be repeated.
+		{"variables of the session", "import \"std/errors\"\nfn bad() int { throw errors.new(\"no\") }\nvar x = bad()\nx\n" +
+			"fn read() any { return x }\nread()\nvar x = 3\nread()\n" +
+			"var x = \"c\"\nread()\nvar fs = []\nfor i := 0; i < 2; i++ { fs.push(fn () any { x += \"${i}\"; return x }) }\n" +
+			"fs[1]()\nx\nfs[0]()\nx\n",
+			"> > > Error: no\n  at bad (input:1:16)\n  at input:1:12\n> check error: x is used before its declaration is executed\n> > check error: x is used before its declaration is executed\n> > 3\n> > \"c\"\n> > > \"c1\"\n> \"c1\"\n> \"c10\"\n> \"c10\"\n> \n"},
+		// The same goes for the variables that hide predeclared names.
+		{"hidden names", "fn bad() int { return 1 / 0 }\nvar len, max = bad(), 2\nmax(1, 2)\nfn bad() int { return 5 }\n" +
+			"var max = bad()\nmax\nif true { var n = max; max++; println(n, max) }\nfn f() any { return min(1, 2) }\n" +
+			"f()\nvar min = fn (a, b int) int { return a * 100 + b }\nf()\n{ var a = 1; defer fn () { println(\"deferred\", a) }(); a++ }\n" +
+			"nil?.x\n",
+			"> > DivisionError: division by zero\n  at bad (input:1:25)\n  at input:1:19\n> check error: cannot call int\n> > > 5\n> 5 6\n> > 1\n> > 102\n> deferred 2\n> nil\n> \n"},
+		{"short declarations", "max, a := 1, 2\nmax, b := 3, 4\nmax + a + b\nmin(a, b)\n", "> > > 9\n> 2\n> \n"},
 		{"rejected import", "import \"./wrong\"\nimport \"./wrong\"\n",
 			"> check error: undefined: x\n> check error: undefined: x\n> \n"},
 		{"types of the session", "type A struct { x int }\nfn (a A) double() int { return a.x * 2 }\nvar a = A{x: 2}\na.double()\na.y\n",

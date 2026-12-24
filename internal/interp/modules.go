@@ -1,40 +1,71 @@
 package interp
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/loader"
+	"github.com/venerons/loch/internal/resolver"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
 
-// executeModule executes a module in the given scope, starting from the modules
-// it imports.
-func (in *Interpreter) executeModule(module *loader.Module, s *scope) {
-	own := module.File.OwnNames()
-	for _, spec := range module.File.Imports {
-		in.importModule(spec, module.Imports[spec.Path], own, s)
+// executeModule executes a module, starting from the modules it imports, and
+// puts its variables in the given namespace.
+func (in *Interpreter) executeModule(module *loader.Module, variables *namespace) {
+	file := module.File
+	own := file.OwnNames()
+	for _, spec := range file.Imports {
+		in.importModule(spec, module.Imports[spec.Path], own, variables)
 	}
-	in.declareAll(module.File.Statements, s)
-	in.executeStatements(module.File.Statements, module.File.HasDefer, s)
+	resolver.Resolve(file, variables.names, in.predeclared.names)
+	variables.grow()
+
+	f := newFrame(file.Frame, nil, variables)
+	in.declareAll(file.Statements, f)
+	if file.HasDefer {
+		in.withDeferred(f, func() outcome { in.executeTopLevel(file, f); return outcome{} })
+	} else {
+		in.executeTopLevel(file, f)
+	}
 }
 
-// importModule declares what is imported by a module in its scope. The source is
+// executeTopLevel executes the statements of a module. In the interactive
+// session, the values of the expressions used as statements are printed.
+func (in *Interpreter) executeTopLevel(file *ast.File, f *frame) {
+	for _, statement := range file.Statements {
+		switch n := statement.(type) {
+		case *ast.FunctionDecl: // already declared by declareAll
+		case *ast.ExprStmt:
+			values := in.evaluateStatement(n.Expr, f)
+			if f.module != in.session {
+				continue
+			}
+			for _, value := range values {
+				fmt.Fprintln(in.output, in.toLiteral(n.Pos(), value))
+			}
+		default:
+			in.execute(statement, f)
+		}
+	}
+}
+
+// importModule declares what is imported by a module. The source is
 // nil for the modules of the standard library that are not written in Loch. With
 // "import .", the names that the module gives to something else are not imported.
-func (in *Interpreter) importModule(spec *ast.Import, source *loader.Module, own []string, s *scope) {
+func (in *Interpreter) importModule(spec *ast.Import, source *loader.Module, own []string, variables *namespace) {
 	module := in.standardModules[spec.Path]
 	if source != nil {
 		module = in.importFile(spec, source)
 	}
 	if spec.Name != "." {
-		s.share(spec.Name, &variable{module: module})
+		variables.set(spec.Name, &variable{module: module})
 		return
 	}
 	for name, v := range module.exports {
 		if !slices.Contains(own, name) {
-			s.share(name, v)
+			variables.set(name, v)
 		}
 	}
 }
@@ -48,24 +79,18 @@ func (in *Interpreter) importFile(spec *ast.Import, source *loader.Module) *Modu
 
 	// In stack traces, the import is what has started the execution.
 	in.current.calls = append(in.current.calls, call{pos: spec.Pos()})
-	s := in.newModuleScope()
-	in.executeModule(source, s)
+	variables := newNamespace()
+	in.executeModule(source, variables)
 	in.current.calls = in.current.calls[:len(in.current.calls)-1]
 
 	module := &Module{exports: make(map[string]*variable)}
 	for _, name := range source.File.ExportedNames() {
-		if v := s.variables[name]; v != nil { // nil for types and for the blank identifier
+		if v := variables.get(name); v != nil { // nil for types and for the blank identifier
 			module.exports[name] = v
 		}
 	}
 	in.modules[source] = module
 	return module
-}
-
-func (in *Interpreter) newModuleScope() *scope {
-	s := newScope(in.universe)
-	s.isModule = true
-	return s
 }
 
 func (in *Interpreter) newErrorsModule() *Module {

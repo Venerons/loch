@@ -206,7 +206,7 @@ func (in *Interpreter) channelMember(x Value, name string) (value Value, found b
 	return nilValue, false
 }
 
-func (in *Interpreter) executeSelect(n *ast.Select, s *scope) outcome {
+func (in *Interpreter) executeSelect(n *ast.Select, f *frame) outcome {
 	var operations []operation
 	var clauses []*ast.SelectCase // those of the operations
 	var chosen *ast.SelectCase    // the default clause, unless there is a better one
@@ -215,7 +215,7 @@ func (in *Interpreter) executeSelect(n *ast.Select, s *scope) outcome {
 			chosen = clause
 			continue
 		}
-		channel := in.evaluate(clause.Channel, s)
+		channel := in.evaluate(clause.Channel, f)
 		switch channel.kind() {
 		case types.Channel:
 		case types.Nil:
@@ -226,7 +226,7 @@ func (in *Interpreter) executeSelect(n *ast.Select, s *scope) outcome {
 		o := operation{channel: channel.asChannel()}
 		if clause.Value != nil {
 			o.isSend = true
-			o.value = store(clause.Value.Pos(), in.evaluate(clause.Value, s), channel.typ.Element, "the channel")
+			o.value = store(clause.Value.Pos(), in.evaluate(clause.Value, f), channel.typ.Element, "the channel")
 		}
 		operations = append(operations, o)
 		clauses = append(clauses, clause)
@@ -239,9 +239,8 @@ func (in *Interpreter) executeSelect(n *ast.Select, s *scope) outcome {
 			throw(chosen.Channel.Pos(), types.ChannelError, "cannot send on a closed channel")
 		}
 	}
-	s = newScope(s)
-	if chosen.Name != "" {
-		in.declare(chosen.Name, in.actual(chosen.Variable), value, s)
+	if chosen.Location != nil {
+		f.declare(chosen.Location, in.actual(chosen.Variable), value)
 	}
-	return in.executeClause(chosen.Body, n.Label, s)
+	return in.executeClause(chosen.Body, n.Label, f)
 }

@@ -9,18 +9,18 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
-// newUniverse creates the scope of the predeclared names, which encloses the
-// scopes of all modules. Types are not included: the checker has already found
-// out what their names stand for.
-func (in *Interpreter) newUniverse() *scope {
-	universe := newScope(nil)
-	in.declare("nil", types.AnyType, nilValue, universe)
-	in.declare("true", types.BoolType, boolValue(true), universe)
-	in.declare("false", types.BoolType, boolValue(false), universe)
+// newPredeclared creates the predeclared names, which are visible in all
+// modules. Types are not included: the checker has already found out what their
+// names stand for.
+func (in *Interpreter) newPredeclared() *namespace {
+	names := newNamespace()
+	names.set("nil", &variable{value: nilValue, typ: types.AnyType, predeclared: true})
+	names.set("true", &variable{value: boolValue(true), typ: types.BoolType, predeclared: true})
+	names.set("false", &variable{value: boolValue(false), typ: types.BoolType, predeclared: true})
 
 	function := func(name string, native nativeFunction) {
 		f := &Function{name: name, typ: types.Functions[name], native: native}
-		in.declare(name, f.typ, functionValue(f), universe)
+		names.set(name, &variable{value: functionValue(f), typ: f.typ, predeclared: true})
 	}
 	function("print", func(pos token.Position, arguments []Value) []Value {
 		io.WriteString(in.output, in.joinValues(pos, arguments))
@@ -58,7 +58,7 @@ func (in *Interpreter) newUniverse() *scope {
 	function("max", func(pos token.Position, arguments []Value) []Value {
 		return []Value{in.best(pos, token.Greater, arguments)}
 	})
-	return universe
+	return names
 }
 
 // joinValues converts values to text, separated by spaces.

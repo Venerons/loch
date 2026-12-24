@@ -24,23 +24,23 @@ type Array struct {
 }
 
 // Function is the object that function values refer to: either a function
-// written in Loch, with a literal and a scope, or one implemented in Go.
+// written in Loch, with a literal, or one implemented in Go.
 type Function struct {
 	name string // empty for function literals
 	typ  *types.Type
 
-	// For methods: the name of the receiver in the declaration, and its value
-	// in this call.
-	receiverName string
-	receiver     Value
+	receiver Value // for methods
 
 	// instance contains the type arguments, if the function is generic, is a
 	// method of a generic type or was created by one of them.
 	instance *types.Instance
 
 	literal *ast.FunctionLit
-	scope   *scope // where the function was created: this makes it a closure
-	created int    // when it was created: see scope.lookup
+	// captured contains the variables that the function uses among those of the
+	// functions that enclose it: this makes it a closure. See
+	// ast.FunctionLit.Captured.
+	captured []*variable
+	module   *namespace // the one that contains the function
 
 	native nativeFunction
 }

@@ -1,0 +1,4 @@
+// The function is a variable of the module, called like a method.
+fn f() int { return (1).double() } // expect runtime error: double is used before its declaration is executed
+f()
+var double = fn (x int) int { return x * 2 }

@@ -47,8 +47,8 @@ func newTask() *Task {
 // spawn starts a function call in a new task, which will run when the current
 // one is suspended. If the task is detached, nobody can wait for it: an
 // exception ends the program.
-func (in *Interpreter) spawn(n *ast.Spawn, detached bool, s *scope) Value {
-	function, arguments := in.prepareCall(n.Call, s)
+func (in *Interpreter) spawn(n *ast.Spawn, detached bool, f *frame) Value {
+	function, arguments := in.prepareCall(n.Call, f)
 	t := newTask()
 	in.spawned++
 	t.number = in.spawned

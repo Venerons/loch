@@ -32,6 +32,7 @@ internal/loader/   reads all the modules of a program before its execution
 internal/interp/   tree-walking interpreter, run-time values, tasks, channels, iterators, and the Go code of the standard library (std_*.go)
 internal/types/    static types and the relations between them (assignability, conversions, members)
 internal/checker/  static checker: verifies all the modules of a program before its execution
+internal/resolver/ decides where each variable of a module will be, before the module is executed
 internal/format/   canonical format of the source code, for loch fmt
 internal/stdlib/   standard library modules, as .loch files that declare the functions implemented in internal/interp
 testdata/          Loch test scripts with expected output
@@ -40,6 +41,8 @@ benchmarks/        a Loch program that measures the speed of the interpreter
 ```
 
 The checker records the types that it finds in the fields `Static` of the syntax tree, and the interpreter relies on them: a program must always be checked before it is executed. Both use the types of `internal/types`.
+
+Variables are never looked up by name at run time: the resolver, which the interpreter calls before executing each module, records an `ast.Location` for each name. A call has a `frame` with its variables, by index. Those that an inner function uses are in cells of their own, which are created again whenever the declaration is executed, and at each iteration of a `for` with three parts; a function carries the cells it uses. The variables of a module are in its `namespace`, where they are missing until their declaration is executed.
 
 Run-time values are a Go struct that carries the value's actual type and its data. A value entering a typed place (variable, parameter, result, field, element) goes through `store`, which checks it and widens numbers. Structs are slices of values in the order of the fields of their type; maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector.
 
@@ -53,9 +56,19 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 4. **Checker**: static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
 5. **Concurrency**: tasks (`spawn`, `wait`) with cooperative scheduling, channels, `select`, `std/sync`, `std/time`.
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
-7. **Beyond**: optional experiments, such as a bytecode VM or true parallelism.
+7. **Beyond**: a faster interpreter, based on closures, and then optional experiments such as true parallelism.
 
-**Current status:** stages 1 to 6 completed, and the planned modules of the standard library: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays`, `std/os`, `std/io`, `std/json` and `std/fmt`. Update this line as stages are completed.
+Stage 7 translates each node of the syntax tree once into a Go function (a closure) that executes it, instead of examining the node each time. The owner chose closures over a bytecode VM: the prototypes had the same speed, because the gain comes from knowing positions and types in advance, and closures need less code, with exceptions, `defer` and iterators still based on those of Go. There is only one interpreter, transformed a part at a time, and the language does not change. The parts are:
+
+1. positions of variables instead of names;
+2. expressions and calls translated to closures;
+3. statements, after which the old code is deleted;
+4. direct operations where the checker knows the types, such as two `int` operands;
+5. combined operations, only where the benchmarks show a benefit.
+
+At the end of each part, run `loch run benchmarks/main.loch` and compare the times with the previous ones. After part 3, `fib` and `loop` must be at least 3 times as fast as before stage 7 (887 and 774 ms on the computer of the owner); otherwise, stop and discuss it. The start of the interpreter must continue to take only a few milliseconds. Stage 7 is released as `v0.7.0` at the end of part 5.
+
+**Current status:** stages 1 to 6 completed, and the planned modules of the standard library: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays`, `std/os`, `std/io`, `std/json` and `std/fmt`. Part 1 of stage 7 completed. Update this line as stages are completed.
 
 ## Key design decisions
 
@@ -109,7 +122,7 @@ Errors reported by the interpreter have the form `file.loch:line:column: message
 
 - The language and the interpreter share one version number: SPEC.md and the implementation change together.
 - Versions follow semantic versioning and are git tags with a `v` prefix. The tag is the only source of the version: `go build` records it in the executable, and `loch version` prints it. Never write a version number in the code.
-- Completing stage N (from 1 to 6) is released as `v0.N.0`; fixes between stages are `v0.N.1`, `v0.N.2`, and so on. While the version is `0.x`, incompatible changes are allowed. `v1.0.0` is released when the owner declares the language stable.
+- Completing stage N (from 1 to 7) is released as `v0.N.0`; fixes between stages are `v0.N.1`, `v0.N.2`, and so on. While the version is `0.x`, incompatible changes are allowed. `v1.0.0` is released when the owner declares the language stable.
 - There is no changelog: each tag is annotated with a short description. Create or push tags only when the owner asks.
 
 ## Git
