@@ -178,33 +178,68 @@ func (p *parser) unary() ast.Expr {
 }
 
 // primary parses an operand followed by any number of selectors, indexes,
-// slices and calls, as in a.b[0](c).
+// slices, calls and type assertions, as in a.b[0](c), or by a struct literal.
 func (p *parser) primary() ast.Expr {
 	expr := p.operand()
 	for {
-		at := p.here()
-		switch p.current().Kind {
-		case token.Dot:
+		expr = p.chain(expr)
+		switch at := p.here(); {
+		case p.at(token.Dot): // followed by a parenthesis
 			p.advance()
-			if p.at(token.LeftParen) {
-				expr = p.typeAssertion(at, expr)
-				continue
-			}
-			at = p.here()
-			expr = &ast.Selector{At: at, Object: expr, Name: p.expect(token.Ident).Text}
-		case token.LeftBracket:
-			expr = p.indexOrSlice(expr)
-		case token.LeftParen:
-			expr = p.call(expr)
-		case token.LeftBrace:
-			if p.inHeader || !isTypeName(expr) {
-				return expr
-			}
+			expr = p.typeAssertion(at, expr)
+		case p.at(token.LeftBrace) && !p.inHeader && isTypeName(expr):
 			expr = p.structLiteral(expr)
 		default:
 			return expr
 		}
 	}
+}
+
+// chain parses the selectors, indexes, slices and calls that follow an expression.
+// A type assertion is not part of the chain, so that in a?.b.(T) it is applied to
+// the result, even if it is nil.
+func (p *parser) chain(expr ast.Expr) ast.Expr {
+	for {
+		switch p.current().Kind {
+		case token.Dot:
+			if p.peek(1).Kind == token.LeftParen {
+				return expr
+			}
+			p.advance()
+			expr = p.selector(expr)
+		case token.OptionalDot:
+			return p.optionalChain(expr)
+		case token.LeftBracket:
+			expr = p.indexOrSlice(expr)
+		case token.LeftParen:
+			expr = p.call(expr)
+		default:
+			return expr
+		}
+	}
+}
+
+// selector parses the name that follows a period.
+func (p *parser) selector(object ast.Expr) ast.Expr {
+	at := p.here()
+	return &ast.Selector{At: at, Object: object, Name: p.expect(token.Ident).Text}
+}
+
+// optionalChain parses "?." and the rest of the chain.
+func (p *parser) optionalChain(object ast.Expr) ast.Expr {
+	at := p.here()
+	p.expect(token.OptionalDot)
+	present := &ast.Present{At: ast.At{Position: object.Pos()}, Object: object}
+	var first ast.Expr
+	switch p.current().Kind {
+	case token.LeftBracket:
+		first = p.indexOrSlice(present)
+	case token.LeftParen:
+		first = p.call(present)
+	default:
+		first = p.selector(present)
+	}
+	return &ast.OptionalChain{At: at, Object: object, Present: present, Rest: p.chain(first)}
 }
 
 // isTypeName reports whether an expression has the form of a type name: "name"

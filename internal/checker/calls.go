@@ -115,7 +115,7 @@ func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) resu
 	object := c.expression(selector.Object, s)
 	selector.Uniform = false
 	if t := member(object, selector.Name); t != nil {
-		if c.present(selector.Object, object, s); t.Kind == types.Any {
+		if c.presentInChain(selector.Object, object, s); t.Kind == types.Any {
 			// Even if the actual value has no such member, there may be a function.
 			if sym := s.lookup(selector.Name); sym != nil && sym.builtin == "" && sym.typ != nil && base(sym.typ).Kind == types.Function &&
 				(sym.kind == constantSymbol || sym.kind == variableSymbol) {
@@ -175,7 +175,7 @@ func (c *Checker) callDynamicMember(n *ast.Call, sym *symbol, receiver *argument
 // callType checks a call to a function of type t. The name, if known, is used
 // in error messages.
 func (c *Checker) callType(n *ast.Call, name string, t *types.Type, receiver *argument, s *scope) results {
-	t = c.present(n.Function, t, s)
+	t = c.presentInChain(n.Function, t, s)
 	if m := t.Metamethod("__call"); m != nil {
 		name, t = t.String()+".__call", m
 	}
@@ -519,7 +519,7 @@ func (c *Checker) selector(n *ast.Selector, s *scope) *types.Type {
 	}
 	object := c.expression(n.Object, s)
 	if t := member(object, n.Name); t != nil {
-		c.present(n.Object, object, s)
+		c.presentInChain(n.Object, object, s)
 		return t
 	}
 	c.noMember(n, object)

@@ -238,6 +238,26 @@ type (
 		Uniform bool
 	}
 
+	// OptionalChain is object?.rest: its value is nil if the object is nil.
+	// Otherwise, it is that of Rest, which is all that follows, up to the end of
+	// the chain of selectors, indexes and calls, applied to the node Present in
+	// the place of the object. For example, a?.b(c).d consists of the object a and
+	// of the rest Present.b(c).d, which is not evaluated at all if a is nil. In
+	// a?.b?.c, the rest is another chain, with the object Present.b.
+	OptionalChain struct {
+		At
+		Object  Expr
+		Present *Present
+		Rest    Expr
+	}
+
+	// Present is the value of the object of an OptionalChain, inside its rest.
+	Present struct {
+		At
+		Object Expr        // the same as the chain, for error messages
+		Static *types.Type // the type of the object, without nil
+	}
+
 	// Index is x[key]. If x is a generic type or function, the key is its type
 	// argument, and Others contains the ones after it.
 	Index struct {
@@ -326,6 +346,8 @@ func (*Binary) expr()        {}
 func (*IfExpr) expr()        {}
 func (*TypeTest) expr()      {}
 func (*Selector) expr()      {}
+func (*OptionalChain) expr() {}
+func (*Present) expr()       {}
 func (*Index) expr()         {}
 func (*Slice) expr()         {}
 func (*Call) expr()          {}

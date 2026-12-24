@@ -268,20 +268,31 @@ func (in *Interpreter) returnValues(n *ast.Return, s *scope) []Value {
 // executeExpression executes an expression used as a statement, discarding its
 // value. In the interactive session, the value is printed instead.
 func (in *Interpreter) executeExpression(n *ast.ExprStmt, s *scope) {
-	var values []Value
-	switch n := n.Expr.(type) {
-	case *ast.Spawn:
-		in.spawn(n, true, s)
-	case *ast.Call:
-		values = in.call(n, s)
-	default:
-		values = []Value{in.evaluate(n, s)}
-	}
+	values := in.evaluateStatement(n.Expr, s)
 	if s == in.session {
 		for _, value := range values {
 			fmt.Fprintln(in.output, in.toLiteral(n.Pos(), value))
 		}
 	}
+}
+
+// evaluateStatement evaluates an expression used as a statement. The functions that
+// it calls can return any number of values.
+func (in *Interpreter) evaluateStatement(expr ast.Expr, s *scope) []Value {
+	switch n := expr.(type) {
+	case *ast.Spawn:
+		in.spawn(n, true, s)
+		return nil
+	case *ast.Call:
+		return in.call(n, s)
+	case *ast.OptionalChain:
+		inner, ok := in.enterChain(n, s)
+		if !ok {
+			return []Value{nilValue}
+		}
+		return in.evaluateStatement(n.Rest, inner)
+	}
+	return []Value{in.evaluate(expr, s)}
 }
 
 // executeBlock executes the statements of a block in the given scope, which

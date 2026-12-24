@@ -53,6 +53,17 @@ var e = geometry.Stack[int]{items: []}
 var f = {type: "a", if: {b: 1}}.type
 f({a: 1}, [{}])
 `},
+	{"optional chains", `
+var a = b ?. c ?. [ 0 ] ?. ( 1,d ) . e ?? - f?.g
+var h = i?.if?. [ 1 : ]
+  ?.j
+      ?.(k)
+`, `
+var a = b?.c?.[0]?.(1, d).e ?? -f?.g
+var h = i?.if?.[1:]
+  ?.j
+  ?.(k)
+`},
 	{"strings are not changed", "var a=\"\\u00e9  ${ b+\"${ c }  \" }  ${{a:1}}\\$\"\nif x {\nvar b=`\n   raw ${x}\n`+`c`\n}\n",
 		"var a = \"\\u00e9  ${b + \"${c}  \"}  ${{a: 1}}\\$\"\nif x {\n  var b = `\n   raw ${x}\n` + `c`\n}\n"},
 	{"numbers are not changed", "f(0XFF,1_000,.5,1.,1E3)", "f(0XFF, 1_000, .5, 1., 1E3)\n"},
@@ -791,7 +802,7 @@ func TestRandomLayout(t *testing.T) {
 				return pick("", "", "", "  ", "\n\n", "// c\n", "    // c\n  // d\n", "/* c */", "/* c\nd */", ";", ";;\n")
 			case after.isAutomatic():
 				return pick("", "", "", " // c", " // c\n // c", " // c\n       // c", ";", " ; // c", "/* c */", " /* c */ ; /* d */", " /* c\n */ ")
-			case endsOperand(before.Kind) && after.Kind == token.Dot:
+			case endsOperand(before.Kind) && (after.Kind == token.Dot || after.Kind == token.OptionalDot):
 				return pick(" ", " ", "\n", "\n\n  ", " // c\n", " // c\n  // d\n\n", " /* c\n */ ")
 			case endsOperand(before.Kind) || before.Kind == token.Break || before.Kind == token.Continue ||
 				before.Kind == token.Return || before.Kind == token.Increment || before.Kind == token.Decrement:

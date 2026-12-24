@@ -1,0 +1,105 @@
+import "std/json"
+import . "std/arrays"
+import . "std/strings"
+
+type Address struct {
+  city string
+  zip ?string
+}
+type User struct {
+  name string
+  address ?Address
+  friends ?[]User
+  greet ?fn(string) string
+}
+fn (u User) label(prefix string) string { return prefix + u.name }
+fn (u User) rename(name string) { u.name = name }
+fn (u User) parts() (string, ?Address) { return u.name, u.address }
+
+var ada = User{name: "Ada"}
+var bob = User{
+  name: "Bob",
+  address: Address{city: "Rome", zip: "00100"},
+  friends: [ada],
+  greet: fn (s) string { return "hi " + s },
+}
+fn find(name string) ?User {
+  return if name == "bob" { bob } else if name == "ada" { ada } else { nil }
+}
+
+// Fields, methods and functions.
+for name in ["bob", "ada", "eve"] {
+  var user = find(name)
+  println(user?.name, user?.address?.city, user?.address?.zip?.length, user?.label("* "), user?.name.upper())
+}
+// expect: Bob Rome 5 * Bob BOB
+// expect: Ada nil nil * Ada ADA
+// expect: nil nil nil nil nil
+println(find("eve")?.name ?? "nobody", (find("bob")?.address)?.city ?? "nowhere") // expect: nobody Rome
+
+// Indexes, slices and calls.
+println(find("bob")?.friends?.[0].name, find("ada")?.friends?.[0].name, find("eve")?.friends?.[0].name) // expect: Ada nil nil
+println(find("bob")?.friends?.[1:].length, find("ada")?.friends?.[1:].length)                           // expect: 0 nil
+println(find("bob")?.greet?.("you"), find("ada")?.greet?.("you"))                                       // expect: hi you nil
+var table ?map[string][]int = {a: [1, 2]}
+println(table?.["a"]?.[1], table?.["b"]?.[1], table?.get("a")?.length) // expect: 2 nil 2
+
+// The rest of the chain is not evaluated, including the arguments.
+fn noisy(s string) string {
+  println("evaluated ${s}")
+  return s
+}
+println(find("ada")?.address?.city.replace(noisy("a"), noisy("b")).upper()) // expect: nil
+println(find("bob")?.label(find("bob")?.address?.city.replace(noisy("R"), "r") ?? "?"))
+// expect: evaluated R
+// expect: romeBob
+println(find("bob")?.name.replace("B", find("eve")?.name ?? "D"))                                          // expect: Dob
+println(find("bob")?.name.chars().map_all(fn (c) string { return find("ada")?.name.lower() ?? c }).length) // expect: 3
+
+// The types.
+var city = find("bob")?.address?.city
+if city != nil { println(city.length) } // expect: 4
+var zip ?string = find("bob")?.address?.zip
+println(zip)         // expect: 00100
+var sure = bob?.name // bob cannot be nil: it is the same as bob.name
+println(sure.length) // expect: 3
+fn first[T any](items ?[]T) ?T { return items?.[0] }
+println(first([7, 8]), first[int](nil)) // expect: 7 nil
+
+// As a statement, the call can have any number of results.
+find("bob")?.rename("Bobby")
+find("eve")?.rename("Eva")
+find("bob")?.parts()
+find("bob")?.address?.city.upper()
+println(bob.name) // expect: Bobby
+
+// A type assertion applies to the result of the chain.
+var data any = json.decode(`{"issues": [{"name": "crash", "user": null, "if": 1}], "owner": {"name": "eve"}}`)
+var name, ok = data?.owner?.name.(string)
+println(name, ok) // expect: eve true
+var none, found = data?.nobody?.name.(string)
+println(none, found) // expect: nil false
+switch x := data?.issues.(type) {
+  case []any:
+    println(x.length) // expect: 1
+}
+
+// Dynamic values.
+println(data?.issues?.[0]?.name, data?.issues[0]?.user?.name, data?.pulls?.[0]?.name, data?.issues?.[0]?.if) // expect: crash nil nil 1
+println(data?.owner?.name.upper(), data?.nobody?.name.upper())                                               // expect: EVE nil
+data = nil
+println(data?.issues?.[0]?.name, data?.issues[0]?.name, data?.(1), data?.[1:]) // expect: nil nil nil nil
+
+// On several lines.
+println(
+  find("bob")
+    ?.address // the address
+    ?.city
+    .lower(),
+) // expect: rome
+
+// Only nil interrupts the chain.
+try { println(find("bob")?.friends?.[5]?.name) } catch e { println(e) } // expect: IndexError: index 5 out of range
+data = {a: nil, b: 1}
+try { println(data?.a.name) } catch e { println(e) }  // expect: NilError: cannot access name: the value is nil
+try { println(data?.b?.name) } catch e { println(e) } // expect: TypeError: int has no member name

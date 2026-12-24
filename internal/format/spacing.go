@@ -35,7 +35,7 @@ func (f *formatter) wantsSpace(current item) bool {
 	}
 
 	switch current.Kind {
-	case token.Comma, token.Colon, token.Increment, token.Decrement, token.Range, token.RangeHalfOpen:
+	case token.Comma, token.Colon, token.Increment, token.Decrement, token.Range, token.RangeHalfOpen, token.OptionalDot:
 		return false
 	case token.Semicolon: // for ; ; { ... }
 		return previous.Kind == token.Semicolon || previous.Kind == token.For
@@ -65,7 +65,7 @@ func (f *formatter) wantsSpace(current item) bool {
 	switch previous.Kind {
 	case token.Dot:
 		return current.Kind == token.String // import . "./file"
-	case token.Range, token.RangeHalfOpen, token.Ellipsis, token.Question, token.Not:
+	case token.Range, token.RangeHalfOpen, token.Ellipsis, token.Question, token.OptionalDot, token.Not:
 		return false
 	case token.Plus, token.Minus, token.Caret:
 		return !f.previousIsUnary

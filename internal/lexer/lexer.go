@@ -219,7 +219,7 @@ func (l *lexer) endsStatement() bool {
 
 // nextLineContinues reports whether the next line that contains something, other
 // than comments, continues the current one because it begins with a selector,
-// such as .name, or a type assertion. In an import, instead, the period is
+// such as .name or ?.name, or a type assertion. In an import, instead, the period is
 // followed by a string:
 //
 //	import (
@@ -231,6 +231,9 @@ func (l *lexer) nextLineContinues() bool {
 	ahead.tokens = nil // without tokens, skipSpace inserts no semicolons
 	ahead.comments = nil
 	ahead.skipSpace()
+	if ahead.hasPrefix("?.") {
+		return true // no statement can begin with it
+	}
 	if ahead.peek() != '.' {
 		return false
 	}
@@ -268,7 +271,11 @@ func (l *lexer) identifier() {
 		l.advance()
 	}
 	name := l.source[start:l.offset]
-	afterDot := len(l.tokens) > 0 && l.tokens[len(l.tokens)-1].Kind == token.Dot
+	afterDot := false
+	if len(l.tokens) > 0 {
+		previous := l.tokens[len(l.tokens)-1].Kind
+		afterDot = previous == token.Dot || previous == token.OptionalDot
+	}
 	if keyword, ok := token.Keywords[name]; ok && !afterDot {
 		l.emit(keyword, "", pos)
 	} else {

@@ -36,10 +36,13 @@ func (c *Checker) statement(statement ast.Stmt, s *scope) {
 			}
 		}
 	case *ast.ExprStmt:
-		if call, isCall := n.Expr.(*ast.Call); isCall {
-			c.call(call, s)
-		} else {
-			c.expression(n.Expr, s) // in the interactive session
+		switch expr := n.Expr.(type) {
+		case *ast.Call:
+			c.call(expr, s)
+		case *ast.OptionalChain:
+			c.chainStatement(expr, s)
+		default:
+			c.expression(expr, s) // in the interactive session
 		}
 	case *ast.Assignment:
 		var targets []*types.Type

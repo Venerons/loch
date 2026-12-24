@@ -53,6 +53,8 @@ func TestTokenize(t *testing.T) {
 		{"no semicolon on empty lines", "\n\nx\n\n\n", `x \n`},
 		{"explicit semicolon", "x; y", `x ; y \n`},
 		{"selector in the next line", "x\n  .y()\n.z\n", `x . y ( ) . z \n`},
+		{"optional selector", "x?.y ?? z?.[0]", `x ?. y ?? z ?. [ 0 ] \n`},
+		{"optional selector in the next line", "x\n  ?.y\n// c\n?.[0]\n?.if", `x ?. y ?. [ 0 ] ?. if \n`},
 		{"selector after comments", "x // c\n\n// d\n/* e\n*/ .y", `x . y \n`},
 		{"type assertion in the next line", "x\n.(int)", `x . ( int ) \n`},
 		{"keyword in the next line", "x\n.type", `x . type \n`},

@@ -72,6 +72,14 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 			return v.value
 		}
 		return in.member(n.Pos(), in.evaluate(n.Object, s), n.Name)
+	case *ast.OptionalChain:
+		inner, ok := in.enterChain(n, s)
+		if !ok {
+			return nilValue
+		}
+		return in.evaluate(n.Rest, inner)
+	case *ast.Present:
+		return s.lookup(presentName).value
 	case *ast.Index:
 		if n.Instance != nil {
 			return in.instantiate(in.evaluate(n.Object, s), n.Instance)
@@ -87,6 +95,23 @@ func (in *Interpreter) evaluate(expr ast.Expr, s *scope) Value {
 		n = expr.(*ast.Call) // the only kind of expression left
 		return in.evaluateExactly(1, n.Pos(), []ast.Expr{n}, s)[0]
 	}
+}
+
+// presentName is the name of the variable that contains the object of a chain
+// object?.rest while the rest is evaluated. No variable of the program can have
+// this name.
+const presentName = "?."
+
+// enterChain evaluates the object of a chain, and returns the scope in which the
+// rest must be evaluated. If the object is nil, ok is false.
+func (in *Interpreter) enterChain(n *ast.OptionalChain, s *scope) (inner *scope, ok bool) {
+	object := in.evaluate(n.Object, s)
+	if object.isNil() {
+		return nil, false
+	}
+	inner = newScope(s)
+	in.declare(presentName, types.AnyType, object, inner)
+	return inner, true
 }
 
 func (in *Interpreter) evaluateIf(n *ast.IfExpr, s *scope) Value {

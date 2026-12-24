@@ -84,7 +84,7 @@ The formal syntax uses semicolons `;` as terminators in a number of productions.
     - one of the keywords `break`, `continue`, or `return`
     - one of the operators and punctuation `++`, `--`, `)`, `]`, or `}`
 
-    unless the next line continues it: blank lines and comments aside, it begins with a period followed by a name or by `(`, that is, with a [selector](#selectors) or a [type assertion](#type-assertions).
+    unless the next line continues it: blank lines and comments aside, it begins with a period followed by a name or by `(`, that is, with a [selector](#selectors) or a [type assertion](#type-assertions); or it begins with [`?.`](#optional-chains).
 2. To allow complex statements to occupy a single line, a semicolon may be omitted before a closing `)` or `}`.
 
 As a consequence, an opening brace `{` must be on the same line as the statement it belongs to, and a long chain of calls can have one call on each line:
@@ -141,7 +141,7 @@ The following character sequences represent operators (including assignment oper
 *    ^     *=    ^=           >     >=    {    }
 /    <<    /=    <<=    ++    =     :=    ,    ;
 %    >>    %=    >>=    --    !     ...   .    :
-?    ??    ..    ..<
+?    ??    ?.    ..    ..<
 ```
 
 ## Integer literals
@@ -647,7 +647,7 @@ Apart from `any`, no type includes the value `nil`. The *optional type* `?T` con
 OptionalType = "?" UnionTerm .
 ```
 
-A value of type `T` can be used where a `?T` is expected, but not the reverse: before a `?T` can be used as a `T`, the program must make sure it is not `nil`, either with a check that [narrows](#narrowing) its type or with the [`??` operator](#the--operator).
+A value of type `T` can be used where a `?T` is expected, but not the reverse: before a `?T` can be used as a `T`, the program must make sure it is not `nil`, either with a check that [narrows](#narrowing) its type or with the [`??` operator](#the--operator). To access a member only if the value is not `nil`, use an [optional chain](#optional-chains).
 
 ```
 fn find(users []User, name string) ?User {
@@ -663,6 +663,7 @@ if u != nil {
   println(u.name) // ok: here u is a User
 }
 println((u ?? guest).name) // ok
+println(u?.name)           // ok: it can print nil
 ```
 
 ### Narrowing
@@ -1360,13 +1361,15 @@ next_id() // 2
 ```
 PrimaryExpr   = Operand | Conversion |
                 PrimaryExpr Selector | PrimaryExpr Index | PrimaryExpr Slice |
-                PrimaryExpr TypeAssertion | PrimaryExpr Arguments .
+                PrimaryExpr TypeAssertion | PrimaryExpr Arguments |
+                PrimaryExpr OptionalLink .
 
 Selector      = "." MemberName .
 Index         = "[" Expression "]" .
 Slice         = "[" [ Expression ] ":" [ Expression ] "]" .
 TypeAssertion = "." "(" Type ")" .
 Arguments     = "(" [ ExpressionList [ "..." ] [ "," ] ] ")" .
+OptionalLink  = "?." ( MemberName | Index | Slice | Arguments ) .
 ```
 
 ## Selectors
@@ -1415,6 +1418,35 @@ a[1:4]      // [2, 3, 4], a new array
 a[:2]       // [1, 2]
 "hello"[1:] // "ello"
 ```
+
+## Optional chains
+
+`x?.f` is `nil` if `x` is `nil`, and `x.f` otherwise. The same form exists for the other operations that can follow a value: `x?.[i]` and `x?.[lo:hi]` are like `x[i]` and `x[lo:hi]`, and `x?.(args)` calls the function `x`.
+
+```
+type Address struct { city string }
+type User struct {
+  name string
+  address ?Address
+  friends []User
+}
+
+var user = find("ada")           // ?User
+user?.name                       // ?string
+user?.address?.city ?? "unknown" // string
+user?.friends[0].name.upper()    // ?string
+data?.issues?.[0]?.name          // any, if data is any
+```
+
+If `x` is `nil`, all that follows is skipped, up to the end of the chain of selectors, indexes, slices and calls, and the value of the whole chain is `nil`: in `user?.friends[0].name.upper()` one `?.` is enough, because only `user` can be `nil`. The arguments that are skipped are not evaluated. Parentheses end a chain: `(user?.name).length` is an error, because `user?.name` may be `nil`. So does a [type assertion](#type-assertions), which is applied to the result: `x?.f.(T)` is the same as `(x?.f).(T)`.
+
+If `x` has type `?T`, the rest of the chain sees a value of type `T`. If the rest has type `R`, the chain has type `?R`, or `R` if it already includes `nil`. If `x` has static type `any`, whether it is `nil` is discovered at run time. If the type of `x` does not include `nil`, `?.` is the same as the ordinary operation.
+
+Only `nil` interrupts a chain. The other errors remain: a member that does not exist, or an index that is out of range, as in `x?.[0]` if `x` is an empty array.
+
+A chain that ends with a call can be used as a [statement](#expression-statements), whatever the number of results. In an expression, instead, the call must return exactly one. A chain with `?.` cannot be assigned to, and cannot be the call of `spawn`, of `defer` or of a case of `select`: use an `if`. It does not [narrow](#narrowing) the type of `x`, not even in a condition such as `x?.f != nil`.
+
+Note the difference between `x?.(y)`, which is a call, and `x.(T)`, which is a type assertion.
 
 ## Type assertions
 
@@ -1603,7 +1635,7 @@ A name declared in a block is visible from its declaration to the end of the blo
 
 ## Expression statements
 
-Function and method calls and [`spawn` expressions](#spawn-expressions) can be used as statements. Their results, if any, are discarded.
+Function and method calls, including those at the end of an [optional chain](#optional-chains), and [`spawn` expressions](#spawn-expressions) can be used as statements. Their results, if any, are discarded.
 
 ```
 ExpressionStmt = Expression .
@@ -2488,7 +2520,7 @@ switch status {
 Spaces inside a line:
 
 - there is one space on both sides of binary operators, `=` and `:=`, and one after commas, colons and semicolons, but none around the `:` of a slice or the operators `..` and `..<`;
-- there is no space between a unary operator and its operand, or inside parentheses and square brackets;
+- there is no space between a unary operator and its operand, around `.` and `?.`, or inside parentheses and square brackets;
 - one-line blocks and type bodies have a space inside the braces, as in `{ return x }`, `struct { x int }` and `{ }`; map and struct literals do not, as in `{a: 1}`, `Point{x: 1}` and `{}`;
 - the parameters of a function literal and the receiver of a method are separated from `fn`, as in `fn (x) { … }`, while those of a function type are not, as in `fn(int) string`;
 - the names and types of fields, and the statements of one-line clauses, are not aligned in columns.

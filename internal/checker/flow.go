@@ -130,8 +130,7 @@ func (c *Checker) assigned(target ast.Expr, value *types.Type, s *scope) {
 		return
 	}
 	c.flow.unassigned = without(c.flow.unassigned, sym)
-	mayBeNil := value.Kind == types.Optional || value.Kind == types.Any || value.Kind == types.Nil
-	c.flow.widen(sym, mayBeNil || !sym.canBeNarrowed(s))
+	c.flow.widen(sym, canBeNil(value) || !sym.canBeNarrowed(s))
 }
 
 // updated records that an operation such as x += 1 has given to a variable a
@@ -155,6 +154,16 @@ func (c *Checker) useVariable(pos token.Position, sym *symbol, name string) *typ
 // present returns the type of a value used where it cannot be nil: if it has
 // type ?T, this is a mistake, and the result is T.
 func (c *Checker) present(expr ast.Expr, t *types.Type, s *scope) *types.Type {
+	return c.presentOr(expr, t, "??", s)
+}
+
+// presentInChain is like present, for a value followed by a selector, an index or a
+// call: the program could also use "?.".
+func (c *Checker) presentInChain(expr ast.Expr, t *types.Type, s *scope) *types.Type {
+	return c.presentOr(expr, t, "?? or ?.", s)
+}
+
+func (c *Checker) presentOr(expr ast.Expr, t *types.Type, operators string, s *scope) *types.Type {
 	if t.Kind != types.Optional {
 		return t
 	}
@@ -169,7 +178,7 @@ func (c *Checker) present(expr ast.Expr, t *types.Type, s *scope) *types.Type {
 			advice = "since other functions can change it, copy it to a local variable and compare that with nil"
 		}
 	}
-	c.fail(expr.Pos(), "%s may be nil: %s, or use ??", text, advice)
+	c.fail(expr.Pos(), "%s may be nil: %s, or use %s", text, advice, operators)
 	return t.Element
 }
 

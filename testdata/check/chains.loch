@@ -1,0 +1,25 @@
+import "std/math"
+
+type Address struct { city string }
+type User struct {
+  name string
+  address ?Address
+}
+fn (u User) clear() { }
+fn (u User) pair() (int, int) { return 1, 2 }
+fn (u User) is_ready() bool { return true }
+fn find() ?User { return nil }
+
+var name string = find()?.name   // expect check error: cannot use ?string as string: it may be nil
+println(find()?.name.length + 1) // expect check error: may be nil
+println(find()?.address.city)    // expect check error: may be nil
+println(find()?.age)             // expect check error: User has no member age
+println(find()?.name.age)        // expect check error: string has no member age
+if find()?.is_ready() { }        // expect check error: may be nil
+var x = find()?.clear()          // expect check error: the function does not return a value
+println(find()?.pair())          // expect check error: the function returns 2 values, but 1 expected
+println(find()?.[0])             // expect check error: cannot index User
+println(find()?.(0))             // expect check error: cannot call User
+println(math?.pi)                // expect check error: math is a module, not a value
+println(User?.name)              // expect check error: User is a type, not a value
+println(find().name)             // expect check error: or use ?? or ?.

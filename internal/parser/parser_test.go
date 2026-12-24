@@ -62,6 +62,10 @@ func describe(expr ast.Expr) string {
 		return fmt.Sprintf("if(%s, %s, %s)", describe(e.Condition), describe(e.Then), describe(e.Else))
 	case *ast.Selector:
 		return describe(e.Object) + "." + e.Name
+	case *ast.OptionalChain:
+		return "chain(" + describe(e.Object) + ", " + describe(e.Rest) + ")"
+	case *ast.Present:
+		return "it"
 	case *ast.Index:
 		return describe(e.Object) + "[" + describe(e.Key) + "]"
 	case *ast.Slice:
@@ -88,6 +92,12 @@ func TestExpressions(t *testing.T) {
 		{"a is ?m.T == {is: 1}", "((a is ?m.T) == {\"is\": 1})"},
 		{"a[1:2][:2][1:][:]", "a[1:2][:2][1:][:]"},
 		{"f(a, b...)", "f(a, b...)"},
+		{"a?.b", "chain(a, it.b)"},
+		{"-a.b?.c(d).e[0] ?? f", "((-chain(a.b, it.c(d).e[0])) ?? f)"},
+		{"a?.b?.c.d", "chain(a, chain(it.b, it.c.d))"},
+		{"(a?.b).c", "chain(a, it.b).c"},
+		{"a?.[b?.c]?.(d, e...)?.[1:]", "chain(a, chain(it[chain(b, it.c)], chain(it(d, e...), it[1:])))"},
+		{"a?.if", "chain(a, it.if)"},
 		{"-9223372036854775808", "-9223372036854775808"},
 		{"0xff + 0b11 + 0o17 + 1_000", "(((255 + 3) + 15) + 1000)"},
 		{`{a: 1, "b": 2, [c]: 3, 4: 5,}`, `{"a": 1, "b": 2, c: 3, 4: 5}`},
@@ -328,6 +338,12 @@ func TestErrors(t *testing.T) {
 		{"x + 1", "this expression is not used"},
 		{"foo bar", "1:5: unexpected bar"},
 		{"f() = 1", "cannot assign to this expression"},
+		{"a?.b = 1", "cannot assign to an expression that contains ?.: use an if"},
+		{"a?.b[0]++", "cannot assign to an expression that contains ?.: use an if"},
+		{"a?.b?.c", "this expression is not used"},
+		{"var a, b = c?.d()", "cannot assign 1 values to 2 variables"},
+		{"var a = b?.", "expected identifier"},
+		{"var a = b?.(int).(", "expected a type"},
 		{"a, b += 1", "+= can only be applied to one variable"},
 		{"var a, b = 1", "cannot assign 1 values to 2 variables"},
 		{"a, b = 1, 2, 3", "cannot assign 3 values to 2 variables"},
@@ -395,6 +411,8 @@ func TestErrors(t *testing.T) {
 		{"try { }", "expected catch on the same line as the closing brace"},
 		{"try { }\ncatch { }", "expected catch on the same line as the closing brace, found end of line"},
 		{"defer f", "defer must be followed by a function call"},
+		{"defer a?.f()", "the call after defer cannot depend on ?.: use an if"},
+		{"spawn a?.f()", "the call after spawn cannot depend on ?.: use an if"},
 		{"fn f() { fn (t T) m() { } }", "methods can only be declared at the top level"},
 		{"fn (t T) m(t) { }", "the parameter t has the same name as the receiver"},
 		{"fn (t []int) m() { }", "expected identifier, found ["},

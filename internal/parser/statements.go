@@ -393,7 +393,7 @@ func (p *parser) simpleStatement() ast.Stmt {
 	}
 
 	isCall := false
-	switch left[0].(type) {
+	switch lastOfChain(left[0]).(type) {
 	case *ast.Call, *ast.Spawn:
 		isCall = true
 	}
@@ -406,6 +406,18 @@ func (p *parser) simpleStatement() ast.Stmt {
 		p.fail(start.Position, "this expression is not used: only calls can be statements")
 	}
 	return &ast.ExprStmt{At: start, Expr: left[0]}
+}
+
+// lastOfChain returns the last operation of an expression that contains "?.", such
+// as the call in a?.b?.c(), or the expression itself.
+func lastOfChain(expr ast.Expr) ast.Expr {
+	for {
+		chain, ok := expr.(*ast.OptionalChain)
+		if !ok {
+			return expr
+		}
+		expr = chain.Rest
+	}
 }
 
 // updateOperators gives the operation performed by each assignment operator.
@@ -428,6 +440,8 @@ var updateOperators = map[token.Kind]token.Kind{
 func (p *parser) checkTarget(target ast.Expr) {
 	switch target.(type) {
 	case *ast.Ident, *ast.Selector, *ast.Index:
+	case *ast.OptionalChain:
+		p.fail(target.Pos(), "cannot assign to an expression that contains ?.: use an if")
 	default:
 		p.fail(target.Pos(), "cannot assign to this expression")
 	}
@@ -842,6 +856,9 @@ func (p *parser) deferStatement() ast.Stmt {
 
 // callAfter verifies that the expression that follows a keyword is a call.
 func (p *parser) callAfter(keyword string, expr ast.Expr) *ast.Call {
+	if _, isChain := expr.(*ast.OptionalChain); isChain {
+		p.fail(expr.Pos(), "the call after %s cannot depend on ?.: use an if", keyword)
+	}
 	call, ok := expr.(*ast.Call)
 	if !ok {
 		p.fail(expr.Pos(), "%s must be followed by a function call", keyword)

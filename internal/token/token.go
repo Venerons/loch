@@ -133,6 +133,7 @@ const (
 	Ellipsis      // ...
 	Question      // ?
 	Coalesce      // ??
+	OptionalDot   // ?.
 
 	// Keywords.
 	Alias
@@ -224,6 +225,7 @@ var kindNames = [...]string{
 	Ellipsis:      "...",
 	Question:      "?",
 	Coalesce:      "??",
+	OptionalDot:   "?.",
 
 	Alias:     "alias",
 	Break:     "break",
@@ -265,7 +267,7 @@ func (k Kind) IsKeyword() bool {
 }
 
 // Operators maps the text of every operator and punctuation mark to its kind.
-var Operators = kindsByName(Plus, Coalesce)
+var Operators = kindsByName(Plus, OptionalDot)
 
 // Keywords maps every keyword to its kind.
 var Keywords = kindsByName(Alias, Yield)

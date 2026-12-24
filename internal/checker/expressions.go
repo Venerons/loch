@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
@@ -147,6 +148,10 @@ func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *ty
 		return c.binary(n, s)
 	case *ast.Selector:
 		return c.selector(n, s)
+	case *ast.OptionalChain:
+		return c.optionalChain(n, wanted, s)
+	case *ast.Present:
+		return n.Static
 	case *ast.Index:
 		if t, isFunction := c.genericFunction(n, s); isFunction {
 			return t
@@ -157,7 +162,7 @@ func (c *Checker) expressionFor(expr ast.Expr, wanted *types.Type, s *scope) *ty
 		}
 		return c.index(n, s)
 	case *ast.Slice:
-		object := c.present(n.Object, c.expression(n.Object, s), s)
+		object := c.presentInChain(n.Object, c.expression(n.Object, s), s)
 		for _, limit := range []ast.Expr{n.Low, n.High} {
 			if limit != nil {
 				c.integer(limit, "an index", s)
@@ -301,7 +306,13 @@ func source(expr ast.Expr) string {
 		}
 	case *ast.Selector:
 		if object := source(n.Object); object != "" {
-			return object + "." + n.Name
+			return strings.TrimSuffix(object, ".") + "." + n.Name
+		}
+	case *ast.OptionalChain:
+		return source(n.Rest)
+	case *ast.Present:
+		if object := source(n.Object); object != "" {
+			return object + "?."
 		}
 	case *ast.Index:
 		object, key := source(n.Object), source(n.Key)
@@ -496,6 +507,46 @@ func bound(t *types.Type) *types.Type {
 	return types.AnyType
 }
 
+// optionalChain returns the type of object?.rest.
+func (c *Checker) optionalChain(n *ast.OptionalChain, wanted *types.Type, s *scope) *types.Type {
+	if t := c.presentObject(n, s); !canBeNil(t) {
+		return c.expressionFor(n.Rest, wanted, s)
+	}
+	return types.OptionalOf(c.expressionFor(n.Rest, wanted, s))
+}
+
+// presentObject returns the type of the object of a chain, and records the one that
+// it has in the rest, where it cannot be nil.
+func (c *Checker) presentObject(n *ast.OptionalChain, s *scope) *types.Type {
+	t := c.expression(n.Object, s)
+	n.Present.Static = t
+	switch t.Kind {
+	case types.Optional:
+		n.Present.Static = t.Element
+	case types.Nil:
+		n.Present.Static = types.AnyType // the rest is never evaluated
+	}
+	return t
+}
+
+// chainStatement checks an expression that contains "?." and is used as a
+// statement: if it ends with a call, the function can return any number of values.
+func (c *Checker) chainStatement(n *ast.OptionalChain, s *scope) {
+	c.presentObject(n, s)
+	switch rest := n.Rest.(type) {
+	case *ast.OptionalChain:
+		c.chainStatement(rest, s)
+	case *ast.Call:
+		c.call(rest, s)
+	default:
+		c.expression(rest, s) // in the interactive session
+	}
+}
+
+func canBeNil(t *types.Type) bool {
+	return t.Kind == types.Optional || t.Kind == types.Any || t.Kind == types.Nil
+}
+
 func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
 	value, t := c.expression(n.Object, s), c.resolve(n.Type, s)
 	n.Static = t
@@ -508,7 +559,7 @@ func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
 }
 
 func (c *Checker) index(n *ast.Index, s *scope) *types.Type {
-	object := c.present(n.Object, c.expression(n.Object, s), s)
+	object := c.presentInChain(n.Object, c.expression(n.Object, s), s)
 	c.key(n, object, "__index", s)
 	switch object.Kind {
 	case types.String:
