@@ -157,7 +157,7 @@ fn (i Interpreter) call(e Call, scope Scope) Value {
       i.depth++
       defer i.leave()
       var returned = i.execute_all(f.function.body, Scope{values, parent: f.scope})
-      return if returned != nil { returned.value } else { nil }
+      return returned?.value
     case Builtin:
       check_count(e, f.count)
       return f.run(arguments)

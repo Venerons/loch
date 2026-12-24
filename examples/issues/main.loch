@@ -84,13 +84,13 @@ fn show_milestones(issues []Issue, today time.Date) {
   var never = time.date(9999, 12, 31)
   var groups = issues
     .filter(fn (issue) bool { return issue.milestone != nil })
-    .group_by(fn (issue) string { return issue.milestone_title() ?? "" })
+    .group_by(fn (issue) string { return issue.milestone?.title ?? "" })
     .values()
     .sorted_by(fn (group) time.Date { return group[0].due_date() ?? never })
   if groups.length == 0 { return }
 
   println("\nMilestones")
-  var titles = groups.map_all(fn (group) string { return group[0].milestone_title() ?? "" })
+  var titles = groups.map_all(fn (group) string { return group[0].milestone?.title ?? "" })
   var width = longest(titles)
   for i, group in groups {
     var open = group.count(fn (issue) bool { return issue.is_open() })
@@ -106,7 +106,7 @@ fn show_open(issues []Issue) {
   if open.length == 0 { return }
   var assigned = open.filter(fn (issue) bool { return issue.assignee != nil })
   var others = open.filter(fn (issue) bool { return issue.assignee == nil })
-  var groups = assigned.group_by(fn (issue) string { return issue.assignee_name() ?? "" })
+  var groups = assigned.group_by(fn (issue) string { return issue.assignee?.login ?? "" })
 
   println("\nAssigned to")
   var width = longest(groups.keys().concat(["nobody"]))

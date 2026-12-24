@@ -47,7 +47,7 @@ fn (s Store) save() {
 
 fn (s Store) add(title string, due ?time.Date) Item {
   var last = s.items.reduce(0, fn (id, item) int { return max(id, item.id) })
-  var item = Item{id: last + 1, title, state: State.open, due: if due != nil { tostring(due) } else { nil }}
+  var item = Item{id: last + 1, title, state: State.open, due: due?.tostring()}
   s.items.push(item)
   return item
 }

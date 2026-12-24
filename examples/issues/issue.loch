@@ -43,22 +43,9 @@ export fn parse_issues(text string) []Issue {
 
 fn (i Issue) is_open() bool { return i.state == State.open }
 
-// Returns the name of the user who has to solve the issue.
-fn (i Issue) assignee_name() ?string {
-  var user = i.assignee
-  return if user != nil { user.login } else { nil }
-}
-
-fn (i Issue) milestone_title() ?string {
-  var milestone = i.milestone
-  return if milestone != nil { milestone.title } else { nil }
-}
-
 // Returns the date when the milestone of the issue should be complete.
 fn (i Issue) due_date() ?time.Date {
-  var milestone = i.milestone
-  if milestone == nil { return nil }
-  var due = milestone.due_on
+  var due = i.milestone?.due_on
   return if due != nil { time.parse_date_time(due).date() } else { nil }
 }
 

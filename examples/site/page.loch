@@ -71,7 +71,7 @@ fn (p Page) render(template string) string {
   var depth = p.path.replace("\\", "/").split("/").length - 1
   var values = {
     title: escape(p.title),
-    date: if p.date != nil { "${p.date}" } else { "" },
+    date: p.date?.tostring() ?? "",
     root: "../".repeat(depth),
     content: p.content,
   }
