@@ -14,6 +14,7 @@ import (
 	"fmt"
 
 	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/types"
 )
 
 // Names gives an index to each of the names at the top level of a module, or to
@@ -89,7 +90,7 @@ func Resolve(file *ast.File, module, predeclared *Names) {
 	for _, statement := range file.Statements {
 		switch n := statement.(type) {
 		case *ast.FunctionDecl:
-			n.Location = r.global(n.Name)
+			n.Location = r.global(n.Name, n.Function.Static)
 		case *ast.VarDecl:
 			r.reserve(n)
 		case *ast.VarGroup:
@@ -114,11 +115,11 @@ func (r *resolver) reserve(n *ast.VarDecl) {
 }
 
 // global returns the location of a name declared at the top level.
-func (r *resolver) global(name string) *ast.Location {
+func (r *resolver) global(name string, t *types.Type) *ast.Location {
 	if name == "_" {
 		return nil
 	}
-	return &ast.Location{Kind: ast.Global, Index: r.module.Add(name)}
+	return &ast.Location{Kind: ast.Global, Index: r.module.Add(name), Static: t}
 }
 
 // inBlock analyzes a part of the program that has its own variables.
@@ -131,9 +132,9 @@ func (r *resolver) inBlock(analyze func()) {
 }
 
 // allocate returns a free location in the frame of the current function.
-func (r *resolver) allocate() *ast.Location {
+func (r *resolver) allocate(t *types.Type) *ast.Location {
 	f := r.function
-	location := &ast.Location{Kind: ast.Local, Index: f.next}
+	location := &ast.Location{Kind: ast.Local, Index: f.next, Static: t}
 	f.next++
 	f.frame.Size = max(f.frame.Size, f.next)
 	return location
@@ -141,19 +142,19 @@ func (r *resolver) allocate() *ast.Location {
 
 // declare returns the location of a new variable of the current block. It is nil
 // for the blank identifier, and for an empty name.
-func (r *resolver) declare(name string) *ast.Location {
+func (r *resolver) declare(name string, t *types.Type) *ast.Location {
 	s := r.function.scope
 	switch {
 	case name == "_" || name == "":
 		return nil
 	case s == nil:
 		delete(r.pending, name)
-		return r.global(name)
+		return r.global(name, t)
 	}
 	if s.names == nil {
 		s.names = make(map[string]*ast.Location)
 	}
-	location := r.allocate()
+	location := r.allocate(t)
 	s.names[name] = location
 	return location
 }
@@ -202,7 +203,7 @@ func (f *function) capture(variable *ast.Location) *ast.Location {
 		variable.Kind = ast.Cell
 		f.enclosing.frame.HasCells = true
 	}
-	location := &ast.Location{Kind: ast.Captured, Index: len(f.captured)}
+	location := &ast.Location{Kind: ast.Captured, Index: len(f.captured), Static: variable.Static}
 	f.captured = append(f.captured, variable)
 	if f.captures == nil {
 		f.captures = make(map[*ast.Location]*ast.Location)
@@ -211,17 +212,29 @@ func (f *function) capture(variable *ast.Location) *ast.Location {
 	return location
 }
 
-// functionLiteral analyzes a function. The receiver is empty if it is not a
-// method.
-func (r *resolver) functionLiteral(n *ast.FunctionLit, receiver string) {
+// functionLiteral analyzes a function. The method is nil if it is not one.
+func (r *resolver) functionLiteral(n *ast.FunctionLit, method *ast.MethodDecl) {
 	if n.Body == nil {
 		return
 	}
 	r.function = &function{enclosing: r.function, scope: &scope{}}
-	n.Receiver = r.declare(receiver)
 	n.Parameters = nil
-	for _, parameter := range n.Signature.Parameters {
-		n.Parameters = append(n.Parameters, r.declare(parameter.Name))
+	addParameter := func(name string, t *types.Type) {
+		location := r.declare(name, t)
+		if location == nil {
+			location = r.allocate(t) // there is an argument also without a name
+		}
+		n.Parameters = append(n.Parameters, location)
+	}
+	if method != nil {
+		addParameter(method.Receiver.Name, method.Static)
+	}
+	for i, parameter := range n.Signature.Parameters {
+		t := n.Static.Parameters[i]
+		if parameter.Variadic {
+			t = types.ArrayOf(t)
+		}
+		addParameter(parameter.Name, t)
 	}
 	// The parameters belong to the same block as the body.
 	r.statements(n.Body.Statements)
@@ -251,11 +264,11 @@ func (r *resolver) statement(statement ast.Stmt) {
 		}
 	case *ast.FunctionDecl:
 		if n.Location == nil || n.Location.Kind != ast.Global { // see Resolve
-			n.Location = r.declare(n.Name) // before the body, which can use it
+			n.Location = r.declare(n.Name, n.Function.Static) // before the body, which can use it
 		}
-		r.functionLiteral(n.Function, "")
+		r.functionLiteral(n.Function, nil)
 	case *ast.MethodDecl:
-		r.functionLiteral(n.Function, n.Receiver.Name)
+		r.functionLiteral(n.Function, n)
 	case *ast.TypeDecl:
 	case *ast.ExprStmt:
 		r.expression(n.Expr)
@@ -287,9 +300,11 @@ func (r *resolver) statement(statement ast.Stmt) {
 		r.inBlock(func() {
 			r.statement(n.Init)
 			r.expression(n.Value)
-			n.Location = r.declare(n.Name)
 			for _, clause := range n.Cases {
-				r.block(clause.Body)
+				r.inBlock(func() {
+					clause.Location = r.declare(n.Name, clause.Variable)
+					r.block(clause.Body)
+				})
 			}
 		})
 	case *ast.Select:
@@ -297,7 +312,7 @@ func (r *resolver) statement(statement ast.Stmt) {
 			r.expression(clause.Channel)
 			r.expression(clause.Value)
 			r.inBlock(func() {
-				clause.Location = r.declare(clause.Name)
+				clause.Location = r.declare(clause.Name, clause.Variable)
 				r.block(clause.Body)
 			})
 		}
@@ -317,8 +332,8 @@ func (r *resolver) statement(statement ast.Stmt) {
 	case *ast.ForIn:
 		r.expression(n.Value)
 		r.inBlock(func() {
-			for _, name := range n.Names {
-				name.Location = r.declare(name.Name)
+			for i, name := range n.Names {
+				name.Location = r.declare(name.Name, n.Static[i])
 			}
 			r.block(n.Body)
 		})
@@ -333,7 +348,7 @@ func (r *resolver) statement(statement ast.Stmt) {
 		r.block(n.Body)
 		for _, clause := range n.Catches {
 			r.inBlock(func() {
-				clause.Location = r.declare(clause.Name)
+				clause.Location = r.declare(clause.Name, clause.Static)
 				r.block(clause.Body)
 			})
 		}
@@ -351,23 +366,23 @@ func (r *resolver) variables(n *ast.VarDecl) {
 	n.Exists = make([]bool, len(n.Names))
 	for i, name := range n.Names {
 		if n.Short {
-			name.Location = r.inCurrentBlock(name.Name)
+			name.Location = r.inCurrentBlock(name.Name, n.Static[i])
 			n.Exists[i] = name.Location != nil
 		}
 		if !n.Exists[i] {
-			name.Location = r.declare(name.Name)
+			name.Location = r.declare(name.Name, n.Static[i])
 		}
 	}
 }
 
 // inCurrentBlock returns the location of a variable of the current block, or nil
 // if it does not have one with this name.
-func (r *resolver) inCurrentBlock(name string) *ast.Location {
+func (r *resolver) inCurrentBlock(name string, t *types.Type) *ast.Location {
 	if s := r.function.scope; s != nil {
 		return s.names[name]
 	}
 	if _, exists := r.module.Index(name); exists && !r.pending[name] {
-		return r.global(name)
+		return r.global(name, t)
 	}
 	return nil
 }
@@ -396,7 +411,7 @@ func (r *resolver) expression(expr ast.Expr) {
 			r.expression(entry.Value)
 		}
 	case *ast.FunctionLit:
-		r.functionLiteral(n, "")
+		r.functionLiteral(n, nil)
 	case *ast.StructLit:
 		for _, field := range n.Fields {
 			r.expression(field.Value)
@@ -427,7 +442,7 @@ func (r *resolver) expression(expr ast.Expr) {
 			// The value of the object is like a variable without a name. The
 			// functions in the rest cannot refer to it, because it is only
 			// used at the beginning of the rest.
-			n.Present.Location = r.allocate()
+			n.Present.Location = r.allocate(n.Present.Static)
 			r.expression(n.Rest)
 		})
 	case *ast.Present:

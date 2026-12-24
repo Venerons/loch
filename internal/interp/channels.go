@@ -240,7 +240,7 @@ func (in *Interpreter) executeSelect(n *ast.Select, f *frame) outcome {
 		}
 	}
 	if chosen.Location != nil {
-		f.declare(chosen.Location, in.actual(chosen.Variable), value)
+		f.declare(chosen.Location, value)
 	}
 	return in.executeClause(chosen.Body, n.Label, f)
 }

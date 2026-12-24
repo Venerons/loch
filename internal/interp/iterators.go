@@ -19,10 +19,9 @@ import (
 // executes the body until it calls yield, and stop makes that call return false.
 // The two stacks take turns, as with tasks, but the switch is much faster.
 type Iterator struct {
-	name     string          // of the function
-	instance *types.Instance // of the function: see Function.instance
-	typ      *types.Type
-	body     func(it *Iterator)
+	name string // of the function
+	typ  *types.Type
+	body func(it *Iterator)
 
 	// These are nil until the iterator is advanced for the first time, so that
 	// an iterator that is never used costs nothing.
@@ -39,11 +38,11 @@ type Iterator struct {
 
 // newIterator creates the result of a call to an iterator function written in
 // Loch. The frame contains the arguments.
-func (in *Interpreter) newIterator(name string, function *Function, f *frame) Value {
-	t := in.actual(function.literal.Iterator)
-	return Value{typ: t, ref: &Iterator{name: name, instance: function.instance, typ: t, body: func(*Iterator) {
-		in.executeBlock(function.literal.Body, f)
-	}}}
+func (in *Interpreter) newIterator(name string, f *frame) Value {
+	literal := f.function.code.literal
+	t := f.actual(literal.Iterator)
+	f.iterator = &Iterator{name: name, typ: t, body: func(*Iterator) { in.executeBlock(literal.Body, f) }}
+	return Value{typ: t, ref: f.iterator}
 }
 
 // iteratorFunction returns an iterator function written in Go. The body receives
@@ -113,7 +112,7 @@ func (in *Interpreter) enter(pos token.Position, it *Iterator, step func()) {
 		throw(pos, types.StackOverflowError, "too many nested function calls")
 	}
 	depth, base := len(t.calls), t.base
-	t.calls = append(t.calls, call{name: it.name, pos: pos, instance: it.instance, iterator: it})
+	t.calls = append(t.calls, call{name: it.name, pos: pos})
 	t.base = depth
 	it.running = true
 	completed := false
@@ -135,8 +134,8 @@ func (in *Interpreter) enter(pos token.Position, it *Iterator, step func()) {
 
 // yield executes a yield statement.
 func (in *Interpreter) yield(n *ast.Yield, f *frame) outcome {
-	it := in.current.calls[len(in.current.calls)-1].iterator
-	values := in.evaluateExactly(len(it.typ.Results), n.Pos(), n.Values, f)
+	it := f.iterator
+	values := in.evaluateExactly(n, len(it.typ.Results), n.Values, f)
 	for i, t := range it.typ.Results {
 		values[i] = store(n.Values[min(i, len(n.Values)-1)].Pos(), values[i], t, "the iterator")
 	}

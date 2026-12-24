@@ -4,7 +4,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
@@ -46,9 +45,9 @@ func newTask() *Task {
 
 // spawn starts a function call in a new task, which will run when the current
 // one is suspended. If the task is detached, nobody can wait for it: an
-// exception ends the program.
-func (in *Interpreter) spawn(n *ast.Spawn, detached bool, f *frame) Value {
-	function, arguments := in.prepareCall(n.Call, f)
+// exception ends the program. The type of the task is nil if it is not known in
+// advance.
+func (in *Interpreter) spawn(pos token.Position, call invocation, typ *types.Type, detached bool) Value {
 	t := newTask()
 	in.spawned++
 	t.number = in.spawned
@@ -59,7 +58,7 @@ func (in *Interpreter) spawn(n *ast.Spawn, detached bool, f *frame) Value {
 		<-t.resume
 		err := untilTermination(func() {
 			t.thrown = in.attempt(func() {
-				t.results = in.invoke(n.Call.Pos(), function, arguments)
+				t.results = in.results(pos, call)
 			})
 			if t.thrown != nil && detached {
 				in.describe(t.thrown)
@@ -69,9 +68,8 @@ func (in *Interpreter) spawn(n *ast.Spawn, detached bool, f *frame) Value {
 		in.end(t, err)
 	}()
 
-	typ := in.actual(n.Static)
 	if typ == nil {
-		typ = types.TaskOf(function.typ.Results...)
+		typ = types.TaskOf(call.function.typ.Results...)
 	}
 	return Value{typ: typ, ref: t}
 }

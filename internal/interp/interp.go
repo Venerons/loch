@@ -1,6 +1,7 @@
-// Package interp executes Loch programs by walking their syntax tree: each kind
-// of statement and expression corresponds to a method that executes it, calling
-// itself recursively for the nodes it contains.
+// Package interp executes Loch programs. Each kind of statement corresponds to a
+// method that executes it, visiting the nodes of the syntax tree that it
+// contains. The expressions, instead, are translated into Go functions, which
+// are then called whenever their value is needed: see evaluator.
 //
 // Programs must first be verified by the package checker, which also records in
 // the syntax tree the types needed here. The interpreter does not trust it
@@ -51,16 +52,17 @@ type Interpreter struct {
 	standardModules  map[string]*Module
 	libraryFunctions map[string]map[string]nativeFunction
 	modules          map[*loader.Module]*Module // the modules already executed
+
+	codes map[*ast.FunctionLit]*code // see codeOf
+	// translations contains the evaluators of the expressions that belong to a
+	// statement: see translated.
+	translations map[ast.Node]any
 }
 
 // call is a call to a function written in Loch, or the import of a file.
 type call struct {
 	name string         // empty for imports
 	pos  token.Position // of the call
-
-	results  []*types.Type   // the types of the results of the function
-	instance *types.Instance // of the function: see Function.instance
-	iterator *Iterator       // if it is the body of an iterator function
 }
 
 // New creates an interpreter that writes the output of programs to output.
@@ -75,6 +77,9 @@ func New(output io.Writer) *Interpreter {
 		scheduler: newScheduler(),
 		methods:   make(map[*types.Type]map[string]*Function),
 		modules:   make(map[*loader.Module]*Module),
+
+		codes:        make(map[*ast.FunctionLit]*code),
+		translations: make(map[ast.Node]any),
 	}
 	in.predeclared = in.newPredeclared()
 	in.standardModules = map[string]*Module{
@@ -146,6 +151,7 @@ func (in *Interpreter) declareAll(statements []ast.Stmt, f *frame) {
 				method = in.libraryMethod(name, n)
 			} else {
 				method = in.newFunction(name, n.Function, f)
+				method.isMethod = true
 			}
 			if in.methods[n.Static] == nil {
 				in.methods[n.Static] = make(map[string]*Function)
@@ -159,9 +165,8 @@ func (in *Interpreter) declareAll(statements []ast.Stmt, f *frame) {
 // statements know whether to go on. The zero value means that the statement
 // reached its end.
 type outcome struct {
-	kind   outcomeKind
-	label  string  // for break and continue; may be empty
-	values []Value // for return
+	kind  outcomeKind
+	label string // for break and continue; may be empty
 }
 
 type outcomeKind uint8
@@ -170,7 +175,7 @@ const (
 	completed outcomeKind = iota
 	broken                // break
 	continued             // continue
-	returned              // return
+	returned              // return, whose results are in the frame
 )
 
 // refersTo reports whether a break or continue is directed to the statement
@@ -190,7 +195,7 @@ func (in *Interpreter) execute(statement ast.Stmt, f *frame) outcome {
 	case *ast.FunctionDecl:
 		in.declareFunction(n, f)
 	case *ast.ExprStmt:
-		in.evaluateStatement(n.Expr, f)
+		in.executeExpression(n, f)
 	case *ast.Assignment:
 		in.assign(n, f)
 	case *ast.Update:
@@ -220,7 +225,8 @@ func (in *Interpreter) execute(statement ast.Stmt, f *frame) outcome {
 	case *ast.Continue:
 		return outcome{kind: continued, label: n.Label}
 	case *ast.Return:
-		return outcome{kind: returned, values: in.returnValues(n, f)}
+		in.setResults(n, f)
+		return outcome{kind: returned}
 	case *ast.Yield:
 		return in.yield(n, f)
 	case *ast.Throw:
@@ -234,43 +240,36 @@ func (in *Interpreter) execute(statement ast.Stmt, f *frame) outcome {
 	case *ast.Defer:
 		// The function and its arguments are evaluated now, but the call
 		// happens when the block ends.
-		function, arguments := in.prepareCall(n.Call, f)
-		f.deferred = append(f.deferred, func() { in.invoke(n.Call.Pos(), function, arguments) })
+		call := translated(in, n, func() func(*frame) invocation { return in.translateCall(n.Call) })(f)
+		f.deferred = append(f.deferred, func() { in.results(n.Call.Pos(), call) })
 	}
 	return outcome{}
 }
 
-// returnValues evaluates the values of a return statement.
-func (in *Interpreter) returnValues(n *ast.Return, f *frame) []Value {
+// setResults executes a return statement, leaving the values in the frame. A
+// function without result types that returns a value somewhere always has one
+// result, which is nil if no value is given.
+func (in *Interpreter) setResults(n *ast.Return, f *frame) {
 	if len(n.Values) == 0 {
-		return nil
+		return
 	}
-	results := in.current.calls[len(in.current.calls)-1].results
-	values := in.evaluateExactly(len(results), n.Pos(), n.Values, f)
+	const where = "the result of the function"
+	results := f.function.typ.Results
+	if len(results) == 1 && len(n.Values) == 1 {
+		value := translated(in, n, func() evaluator {
+			if call, ok := n.Values[0].(*ast.Call); ok {
+				return in.translateSingle(call, n.Pos())
+			}
+			return in.translate(n.Values[0])
+		})
+		f.result = store(n.Values[0].Pos(), value(f), results[0], where)
+		return
+	}
+	values := in.evaluateExactly(n, len(results), n.Values, f)
 	for i, t := range results {
-		if t != types.AnyType {
-			values[i] = store(n.Values[min(i, len(n.Values)-1)].Pos(), values[i], t, "the result of the function")
-		}
+		values[i] = store(n.Values[min(i, len(n.Values)-1)].Pos(), values[i], t, where)
 	}
-	return values
-}
-
-// evaluateStatement evaluates an expression used as a statement. The functions that
-// it calls can return any number of values.
-func (in *Interpreter) evaluateStatement(expr ast.Expr, f *frame) []Value {
-	switch n := expr.(type) {
-	case *ast.Spawn:
-		in.spawn(n, true, f)
-		return nil
-	case *ast.Call:
-		return in.call(n, f)
-	case *ast.OptionalChain:
-		if !in.enterChain(n, f) {
-			return []Value{nilValue}
-		}
-		return in.evaluateStatement(n.Rest, f)
-	}
-	return []Value{in.evaluate(expr, f)}
+	f.results = values
 }
 
 func (in *Interpreter) executeBlock(block *ast.Block, f *frame) outcome {
@@ -320,11 +319,10 @@ func (in *Interpreter) executeTry(n *ast.Try, f *frame) outcome {
 		return o
 	}
 	for _, clause := range n.Catches {
-		t := in.actual(clause.Static)
-		if !hasType(thrown.value, t) {
+		if !hasType(thrown.value, f.actual(clause.Static)) {
 			continue
 		}
-		f.declare(clause.Location, t, thrown.value)
+		f.declare(clause.Location, thrown.value)
 		return in.executeBlock(clause.Body, f)
 	}
 	panic(thrown)
@@ -333,7 +331,7 @@ func (in *Interpreter) executeTry(n *ast.Try, f *frame) outcome {
 func (in *Interpreter) declareVariables(n *ast.VarDecl, f *frame) {
 	values := make([]Value, len(n.Names)) // nil, if there are no initial values
 	if n.Values != nil {
-		values = in.evaluateExactly(len(n.Names), n.Pos(), n.Values, f)
+		values = in.evaluateExactly(n, len(n.Names), n.Values, f)
 	}
 	for i, name := range n.Names {
 		// A short declaration may include variables that already exist, which
@@ -342,11 +340,11 @@ func (in *Interpreter) declareVariables(n *ast.VarDecl, f *frame) {
 			in.assignVariable(name, values[i], f)
 			continue
 		}
-		value, t := values[i], in.actual(n.Static[i])
+		value := values[i]
 		if n.Values != nil {
-			value = store(name.Pos(), value, t, "the variable %s", name.Name)
+			value = storeInVariable(name, value, f.actual(n.Static[i]))
 		}
-		f.declare(name.Location, t, value)
+		f.declare(name.Location, value)
 	}
 }
 
@@ -357,23 +355,22 @@ func (in *Interpreter) exists(name *ast.Ident, f *frame) bool {
 	if name.Location.Kind != ast.Global {
 		return true
 	}
-	v := in.variable(name.Location, f)
+	v := f.function.module.variables[name.Location.Index]
 	return v != nil && !v.predeclared
 }
 
 func (in *Interpreter) declareFunction(n *ast.FunctionDecl, f *frame) {
 	if n.Function.Body == nil {
 		function := &Function{name: n.Name, typ: n.Function.Static, native: in.libraryFunction(n.Pos(), n.Name)}
-		f.declare(n.Location, function.typ, functionValue(function))
+		f.declare(n.Location, functionValue(function))
 		return
 	}
 	// The variable must exist before the function, which captures it if it
 	// calls itself.
-	t := in.actual(n.Function.Static)
-	f.declare(n.Location, t, nilValue)
+	f.declare(n.Location, nilValue)
 	function := in.newFunction(n.Name, n.Function, f)
 	if v := in.variable(n.Location, f); v != nil { // nil for the blank identifier
-		v.value = functionValue(function)
+		*v = functionValue(function)
 	}
 }
 
@@ -384,7 +381,7 @@ func (in *Interpreter) assign(n *ast.Assignment, f *frame) {
 	for _, target := range n.Targets {
 		targets = append(targets, in.place(target, f))
 	}
-	values := in.evaluateExactly(len(targets), n.Pos(), n.Values, f)
+	values := in.evaluateExactly(n, len(targets), n.Values, f)
 	for i, target := range targets {
 		target.set(values[i])
 	}
@@ -426,17 +423,29 @@ func (in *Interpreter) assignVariable(name *ast.Ident, value Value, f *frame) {
 	if name.Name == "_" {
 		return
 	}
-	v := in.lookup(name, f)
-	v.value = store(name.Pos(), value, v.typ, "the variable %s", name.Name)
+	v := in.variable(name.Location, f)
+	if v == nil {
+		failUndeclared(name.Pos(), name.Name)
+	}
+	t := name.Location.Static
+	if name.Location.Kind == ast.Global {
+		t = f.function.module.variables[name.Location.Index].typ
+	}
+	*v = storeInVariable(name, value, f.actual(t))
+}
+
+// storeInVariable is like store, for the variable with the given name.
+func storeInVariable(name *ast.Ident, value Value, t *types.Type) Value {
+	result, ok := conform(value, t)
+	if !ok {
+		throwNotStorable(name.Pos(), value, t, "the variable "+name.Name)
+	}
+	return result
 }
 
 // condition evaluates an expression that must be a bool.
 func (in *Interpreter) condition(expr ast.Expr, f *frame) bool {
-	value := in.evaluate(expr, f)
-	if value.kind() != types.Bool {
-		throw(expr.Pos(), types.TypeError, "a condition must be a bool, not %s", value.typeName())
-	}
-	return value.asBool()
+	return translated(in, expr, func() func(*frame) bool { return in.translateCondition(expr) })(f)
 }
 
 func (in *Interpreter) executeIf(n *ast.If, f *frame) outcome {
@@ -497,7 +506,7 @@ func (in *Interpreter) executeTypeSwitch(n *ast.TypeSwitch, f *frame) outcome {
 	for _, clause := range n.Cases {
 		if clause.Default {
 			chosen = clause
-		} else if in.matchesType(clause, value) {
+		} else if matchesType(clause, value, f) {
 			chosen = clause
 			break
 		}
@@ -510,14 +519,12 @@ func (in *Interpreter) executeTypeSwitch(n *ast.TypeSwitch, f *frame) outcome {
 		}
 		return outcome{}
 	}
-	if n.Location != nil {
-		f.declare(n.Location, in.actual(chosen.Variable), value)
-	}
+	f.declare(chosen.Location, value)
 	return in.executeClause(chosen.Body, n.Label, f)
 }
 
-func (in *Interpreter) matchesType(clause *ast.TypeCase, value Value) bool {
-	return slices.ContainsFunc(clause.Static, func(t *types.Type) bool { return hasType(value, in.actual(t)) })
+func matchesType(clause *ast.TypeCase, value Value, f *frame) bool {
+	return slices.ContainsFunc(clause.Static, func(t *types.Type) bool { return hasType(value, f.actual(t)) })
 }
 
 // matches reports whether one of the items of a clause matches the value.
@@ -578,20 +585,16 @@ func (in *Interpreter) executeBody(body *ast.Block, label string, f *frame) (o o
 
 func (in *Interpreter) executeForIn(n *ast.ForIn, f *frame) outcome {
 	var result outcome
-	var declared []*types.Type
-	for _, t := range n.Static {
-		declared = append(declared, in.actual(t))
-	}
 
 	// iterate executes the body once. A loop with one variable takes the
 	// value called single, one with two variables takes the pair. It returns
 	// false if the loop must end.
 	iterate := func(single, first, second Value) bool {
 		if len(n.Names) == 1 {
-			f.declare(n.Names[0].Location, declared[0], single)
+			f.declare(n.Names[0].Location, single)
 		} else {
-			f.declare(n.Names[0].Location, declared[0], first)
-			f.declare(n.Names[1].Location, declared[1], second)
+			f.declare(n.Names[0].Location, first)
+			f.declare(n.Names[1].Location, second)
 		}
 		o, stop := in.executeBody(n.Body, n.Label, f)
 		result = o

@@ -22,24 +22,24 @@ func (in *Interpreter) executeModule(module *loader.Module, variables *namespace
 	resolver.Resolve(file, variables.names, in.predeclared.names)
 	variables.grow()
 
-	f := newFrame(file.Frame, nil, variables)
+	f := newFrame(file.Frame, &Function{module: variables})
 	in.declareAll(file.Statements, f)
 	if file.HasDefer {
-		in.withDeferred(f, func() outcome { in.executeTopLevel(file, f); return outcome{} })
+		in.withDeferred(f, func() outcome { in.executeTopLevel(file, variables, f); return outcome{} })
 	} else {
-		in.executeTopLevel(file, f)
+		in.executeTopLevel(file, variables, f)
 	}
 }
 
 // executeTopLevel executes the statements of a module. In the interactive
 // session, the values of the expressions used as statements are printed.
-func (in *Interpreter) executeTopLevel(file *ast.File, f *frame) {
+func (in *Interpreter) executeTopLevel(file *ast.File, variables *namespace, f *frame) {
 	for _, statement := range file.Statements {
 		switch n := statement.(type) {
 		case *ast.FunctionDecl: // already declared by declareAll
 		case *ast.ExprStmt:
-			values := in.evaluateStatement(n.Expr, f)
-			if f.module != in.session {
+			values := in.executeExpression(n, f)
+			if variables != in.session {
 				continue
 			}
 			for _, value := range values {

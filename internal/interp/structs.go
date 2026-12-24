@@ -1,7 +1,6 @@
 package interp
 
 import (
-	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
@@ -30,16 +29,6 @@ func owner(x Value, member *types.Member) Value {
 	return x
 }
 
-func (in *Interpreter) evaluateStruct(n *ast.StructLit, f *frame) Value {
-	t := in.actual(n.Static)
-	fields := make([]Value, len(t.Fields)) // the fields that are not given are nil
-	for _, field := range n.Fields {
-		index := fieldIndex(t, field.Name)
-		fields[index] = store(field.Pos(), in.evaluate(field.Value, f), t.Fields[index].Type, "field %s", field.Name)
-	}
-	return structValue(t, fields)
-}
-
 // setField executes x.name = value, where x is a struct.
 func setField(pos token.Position, x Value, name string, value Value) {
 	member := x.typ.Member(name)
@@ -48,7 +37,11 @@ func setField(pos token.Position, x Value, name string, value Value) {
 	}
 	x = owner(x, member)
 	index := fieldIndex(x.typ, name)
-	x.asStruct().fields[index] = store(pos, value, member.Type, "field %s", name)
+	stored, ok := conform(value, member.Type)
+	if !ok {
+		throwNotStorable(pos, value, member.Type, "field "+name)
+	}
+	x.asStruct().fields[index] = stored
 }
 
 // bind returns a method as a function that remembers its receiver.

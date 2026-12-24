@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/checker"
+	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/parser"
 )
 
@@ -40,10 +42,7 @@ func TestResolve(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			source := "var m = 1\nfn f(a, b) {\n" + test.body + "\n}\nvar later, nil = 2, 3\ntype T int\n"
-			file, err := parser.Parse("test.loch", source)
-			if err != nil {
-				t.Fatal(err)
-			}
+			file := parse(t, source)
 			module, predeclared := NewNames(), NewNames()
 			module.Add("imported")
 			module.Add("m")
@@ -60,6 +59,19 @@ func TestResolve(t *testing.T) {
 			}
 		})
 	}
+}
+
+// parse returns the syntax tree of a program, with the types found by the
+// checker. The mistakes it reports are not important here, such as the names
+// that do not exist.
+func parse(t *testing.T, source string) *ast.File {
+	t.Helper()
+	file, err := parser.Parse("test.loch", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checker.New().Check(&loader.Module{File: file})
+	return file
 }
 
 // lastName returns the last name in the body of a function, or in the functions
@@ -131,10 +143,7 @@ func position(location *ast.Location) string {
 // itself.
 func TestRenewed(t *testing.T) {
 	const source = "fn f() { for i, j, k := 0, 1, 2; i < 1; i++ { var x = 1; g(fn () { g(j + x) }) } }"
-	file, err := parser.Parse("test.loch", source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := parse(t, source)
 	Resolve(file, NewNames(), NewNames())
 	loop := file.Statements[0].(*ast.FunctionDecl).Function.Body.Statements[0].(*ast.For)
 	if len(loop.Renewed) != 1 || position(loop.Renewed[0]) != "cell 1" {

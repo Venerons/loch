@@ -1,5 +1,7 @@
 package ast
 
+import "github.com/venerons/loch/internal/types"
+
 // Location tells where the value of a variable is while the program is
 // executed. The package resolver finds it for each name before the execution,
 // so that the interpreter never looks for variables by name.
@@ -10,6 +12,9 @@ package ast
 type Location struct {
 	Kind  LocationKind
 	Index int
+	// Static is the type of the variable. It is nil for the names that this
+	// module does not declare.
+	Static *types.Type
 }
 
 // LocationKind is the place that the index of a Location refers to.

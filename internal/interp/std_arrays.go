@@ -183,7 +183,7 @@ func (in *Interpreter) resultType() *types.Type {
 // The checker, or checkArguments, has verified that its type is exactly the
 // required one, so neither the arguments nor the result need to be checked.
 func (in *Interpreter) callback(pos token.Position, function Value, arguments ...Value) Value {
-	return in.invoke(pos, function.asFunction(), arguments)[0]
+	return in.result(pos, newInvocation(function.asFunction(), arguments), pos)
 }
 
 // elementsOf returns the elements of an array one by one. Like the for statement

@@ -177,10 +177,9 @@ type (
 		Iterator *types.Type
 
 		Frame Frame
-		// Receiver and Parameters tell where to put the arguments of a call.
-		// They are nil for those without a name; the receiver, also if this is
-		// not a method.
-		Receiver   *Location
+		// Parameters tells where to put the arguments of a call. The first one
+		// is the receiver, if this is a method. Their indexes are always
+		// consecutive, starting from 0, also if some of them have no name.
 		Parameters []*Location
 		// Captured contains the variables of the enclosing functions that this
 		// one uses. The locations are relative to the function that creates it.
@@ -490,7 +489,6 @@ type (
 		// Complete is true if the cases include all the types that the value can
 		// have, so that one of them is always executed.
 		Complete bool
-		Location *Location // of the variable, if there is one
 	}
 
 	// Select is "select { cases }".
@@ -607,6 +605,7 @@ type TypeCase struct {
 
 	Static   []*types.Type // the types to compare with
 	Variable *types.Type   // the type of the variable in this clause
+	Location *Location     // of the variable, if there is one
 }
 
 func (*VarDecl) stmt()      {}

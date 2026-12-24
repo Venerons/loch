@@ -1,0 +1,93 @@
+// The variables of a call that has ended can be used again by another one: this
+// must not be visible.
+import "std/errors"
+import "std/time"
+
+fn sub(x, y int) int { return x - y }
+
+// A call among the arguments of another call to the same function.
+println(sub(sub(10, 1), sub(sub(5, 2), sub(4, 3)))) // expect: 7
+
+// Exceptions leave some calls incomplete.
+fn risky(x int) int {
+  var local = x * 10
+  if x == 2 { throw errors.new("no ${local}") }
+  return local
+}
+fn attempt(x int) int {
+  try {
+    return sub(risky(1), risky(x))
+  } catch e {
+    println(e.message())
+  }
+  return sub(risky(3), risky(4))
+}
+println(attempt(2), attempt(3)) // expect: no 20
+// expect: -10 -20
+
+// Without a value, the result is nil, also if a previous call has returned one.
+fn maybe(x) { if x > 0 { return x } }
+println(maybe(1), maybe(0), maybe(2), maybe(-1)) // expect: 1 nil 2 nil
+fn untouched(first bool) any {
+  var x
+  if first { x = "old" }
+  return x
+}
+println(untouched(true), untouched(false)) // expect: old nil
+
+// The results of a call are not changed by the next one.
+fn pair(x int) (int, []int) { return x, [x] }
+var a, b = pair(1)
+var c, d = pair(2)
+println(a, b, c, d) // expect: 1 [1] 2 [2]
+fn total(x int, others ...int) int {
+  for y in others { x += y }
+  others.push(x)
+  return x
+}
+var numbers = [1, 2, 3]
+println(total(4, numbers...), total(5, numbers...), numbers) // expect: 10 11 [1, 2, 3]
+
+// Methods change their own copy of the receiver.
+type Counter struct { n int }
+fn (c Counter) next(by int) Counter {
+  c = Counter{n: c.n + by}
+  return c
+}
+var counter = Counter{n: 1}
+var advance = counter.next // a function that remembers its receiver
+println(counter.next(1).next(counter.next(5).n), advance(2), counter)
+// expect: Counter{n: 8} Counter{n: 3} Counter{n: 1}
+fn (c Counter) sum(first int, others ...int) fn() int {
+  return fn () int { first++; return c.n + first + others.length }
+}
+var sum = counter.sum(10, 0, 0)
+sum()
+println(sum(), counter.sum(20)()) // expect: 15 22
+
+// Tasks and deferred calls start after their arguments have been evaluated.
+fn wait(x int) int {
+  time.sleep(0)
+  return sub(x, 1)
+}
+fn parallel() []int {
+  var ts = [spawn wait(10), spawn wait(20), spawn wait(wait(30))]
+  defer println("deferred", sub(1, 2), wait(3))
+  return [for_all(ts, 0), for_all(ts, 1), for_all(ts, 2)]
+}
+fn for_all(ts []task[int], i int) int { return ts[i].wait() }
+println(parallel()) // expect: deferred -1 2
+// expect: [9, 19, 28]
+
+// Iterators of the same function advance independently.
+fn count(from int) iter[int] {
+  var step = 1
+  for { yield from; from += step; step++ }
+}
+var i, j = count(0), count(100)
+for _ in 1..3 { print(next_of(i), next_of(j), "") }
+println() // expect: 0 100 1 101 3 103
+fn next_of(it iter[int]) int {
+  var x, _ = it.next()
+  return x ?? -1
+}

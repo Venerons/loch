@@ -3,7 +3,6 @@ package interp
 import (
 	"math"
 
-	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
@@ -24,22 +23,25 @@ type Array struct {
 }
 
 // Function is the object that function values refer to: either a function
-// written in Loch, with a literal, or one implemented in Go.
+// written in Loch, with its code, or one implemented in Go.
 type Function struct {
 	name string // empty for function literals
 	typ  *types.Type
 
-	receiver Value // for methods
+	// For methods, the value on which the method is called. If isMethod is true,
+	// the method is written in Loch, and the receiver is its first parameter.
+	isMethod bool
+	receiver Value
 
 	// instance contains the type arguments, if the function is generic, is a
 	// method of a generic type or was created by one of them.
 	instance *types.Instance
 
-	literal *ast.FunctionLit
+	code *code
 	// captured contains the variables that the function uses among those of the
 	// functions that enclose it: this makes it a closure. See
 	// ast.FunctionLit.Captured.
-	captured []*variable
+	captured []*Value
 	module   *namespace // the one that contains the function
 
 	native nativeFunction

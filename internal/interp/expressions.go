@@ -1,7 +1,6 @@
 package interp
 
 import (
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -10,131 +9,151 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
-// evaluate computes the value of an expression.
+// evaluator computes the value of an expression, during the call to which the
+// frame belongs.
+//
+// Each expression is translated only once into its evaluator, which is a Go
+// closure: it contains the evaluators of its operands, and all that can be found
+// out in advance, such as where a variable is. Executing it is much faster than
+// examining the syntax tree again each time.
+type evaluator func(f *frame) Value
+
+// listEvaluator computes the values of a list of expressions.
+type listEvaluator func(f *frame) []Value
+
+// evaluate computes the value of an expression that belongs to a statement.
 func (in *Interpreter) evaluate(expr ast.Expr, f *frame) Value {
+	return translated(in, expr, func() evaluator { return in.translate(expr) })(f)
+}
+
+// evaluateExactly computes the values of the list of expressions that belongs to
+// a statement, which must be as many as required.
+func (in *Interpreter) evaluateExactly(n ast.Stmt, count int, list []ast.Expr, f *frame) []Value {
+	return translated(in, n, func() listEvaluator { return in.translateExactly(count, n.Pos(), list) })(f)
+}
+
+// translated returns the translation of a part of a statement. The statements
+// are not translated yet, so they need someone who remembers it.
+func translated[T any](in *Interpreter, n ast.Node, translate func() T) T {
+	if translation, ok := in.translations[n]; ok {
+		return translation.(T)
+	}
+	translation := translate()
+	in.translations[n] = translation
+	return translation
+}
+
+// translate returns the evaluator of an expression, or nil if the expression is
+// missing.
+func (in *Interpreter) translate(expr ast.Expr) evaluator {
 	switch n := expr.(type) {
+	case nil:
+		return nil
 	case *ast.Ident:
-		return in.lookup(n, f).value
+		return in.translateName(n)
 	case *ast.IntLit:
-		if n.Static == types.IntType {
-			return intValue(n.Value) // the most common case
-		}
-		return in.numericLiteral(intValue(n.Value), n.Static)
+		return translateNumber(intValue(n.Value), n.Static)
 	case *ast.FloatLit:
-		return in.numericLiteral(floatValue(n.Value), n.Static)
+		return translateNumber(floatValue(n.Value), n.Static)
 	case *ast.StringLit:
-		return stringValue(n.Value)
+		return constant(stringValue(n.Value))
 	case *ast.Interpolation:
-		var text strings.Builder
-		for i, value := range n.Values {
-			text.WriteString(n.Texts[i])
-			text.WriteString(in.toString(value.Pos(), in.evaluate(value, f)))
-		}
-		text.WriteString(n.Texts[len(n.Texts)-1])
-		return stringValue(text.String())
+		return in.translateInterpolation(n)
 	case *ast.ArrayLit:
-		t := in.actual(n.Static)
-		elements := make([]Value, len(n.Elements))
-		for i, element := range n.Elements {
-			elements[i] = store(element.Pos(), in.evaluate(element, f), t.Element, "the array")
-		}
-		return arrayValue(t, elements)
+		return in.translateArray(n)
 	case *ast.MapLit:
-		m := mapValue(in.actual(n.Static), newMap())
-		for _, entry := range n.Entries {
-			key := in.evaluate(entry.Key, f)
-			in.setIndex(entry.Key.Pos(), m, key, in.evaluate(entry.Value, f))
-		}
-		return m
+		return in.translateMap(n)
 	case *ast.FunctionLit:
-		return functionValue(in.newFunction("", n, f))
+		return func(f *frame) Value { return functionValue(in.newFunction("", n, f)) }
 	case *ast.StructLit:
-		return in.evaluateStruct(n, f)
+		return in.translateStruct(n)
 	case *ast.TypeAssertion:
-		value, t := in.evaluate(n.Object, f), in.actual(n.Static)
-		if !hasType(value, t) {
-			throw(n.Pos(), types.TypeError, "the value is %s, not %v", value.typeName(), t)
+		pos, object, static := n.Pos(), in.translate(n.Object), n.Static
+		return func(f *frame) Value {
+			value, t := object(f), f.actual(static)
+			if !hasType(value, t) {
+				throw(pos, types.TypeError, "the value is %s, not %v", value.typeName(), t)
+			}
+			return value
 		}
-		return value
 	case *ast.TypeTest:
-		return boolValue(hasType(in.evaluate(n.Value, f), in.actual(n.Static)))
+		value, static := in.translate(n.Value), n.Static
+		return func(f *frame) Value { return boolValue(hasType(value(f), f.actual(static))) }
 	case *ast.Unary:
-		return in.unaryOperation(n.Pos(), n.Operator, in.evaluate(n.Operand, f))
+		pos, operator, operand := n.Pos(), n.Operator, in.translate(n.Operand)
+		return func(f *frame) Value { return in.unaryOperation(pos, operator, operand(f)) }
 	case *ast.Binary:
-		return in.evaluateBinary(n, f)
+		return in.translateBinary(n)
 	case *ast.IfExpr:
-		return in.evaluateIf(n, f)
+		return in.translateIf(n)
 	case *ast.Selector:
-		if n.Static != nil {
-			return numberValue(n.Static, n.Static.Enumerator(n.Name).Value)
-		}
-		if v := in.moduleMember(n, f); v != nil {
-			return v.value
-		}
-		return in.member(n.Pos(), in.evaluate(n.Object, f), n.Name)
+		return in.translateSelector(n)
 	case *ast.OptionalChain:
-		if !in.enterChain(n, f) {
-			return nilValue
+		object, rest := in.translateObject(n), in.translate(n.Rest)
+		return func(f *frame) Value {
+			if !object(f) {
+				return nilValue
+			}
+			return rest(f)
 		}
-		return in.evaluate(n.Rest, f)
 	case *ast.Present:
-		return in.variable(n.Location, f).value
+		index := n.Location.Index
+		return func(f *frame) Value { return f.locals[index] }
 	case *ast.Index:
-		if n.Instance != nil {
-			return in.instantiate(in.evaluate(n.Object, f), n.Instance)
-		}
-		object := in.evaluate(n.Object, f)
-		return in.getIndex(n.Pos(), object, in.evaluate(n.Key, f))
+		return in.translateIndex(n)
 	case *ast.Slice:
-		object := in.evaluate(n.Object, f)
-		return getSlice(n.Pos(), object, in.optional(n.Low, f), in.optional(n.High, f))
+		pos, object := n.Pos(), in.translate(n.Object)
+		low, high := in.translate(n.Low), in.translate(n.High)
+		return func(f *frame) Value {
+			x := object(f)
+			from := low.optional(f)
+			return getSlice(pos, x, from, high.optional(f))
+		}
 	case *ast.Spawn:
-		return in.spawn(n, false, f)
+		return in.translateSpawn(n, false)
 	default:
-		n = expr.(*ast.Call) // the only kind of expression left
-		return in.evaluateExactly(1, n.Pos(), []ast.Expr{n}, f)[0]
+		call := expr.(*ast.Call) // the only kind of expression left
+		return in.translateSingle(call, call.Pos())
 	}
 }
 
-// enterChain evaluates the object of a chain object?.rest, and puts it where the
-// rest expects it. If the object is nil, it returns false: the rest must not be
-// evaluated.
-func (in *Interpreter) enterChain(n *ast.OptionalChain, f *frame) bool {
-	object := in.evaluate(n.Object, f)
-	if object.isNil() {
-		return false
-	}
-	f.declare(n.Present.Location, types.AnyType, object)
-	return true
+// constant returns the evaluator of an expression whose value is always the same.
+func constant(value Value) evaluator {
+	return func(*frame) Value { return value }
 }
 
-func (in *Interpreter) evaluateIf(n *ast.IfExpr, f *frame) Value {
-	if n.Init != nil {
-		in.execute(n.Init, f)
+// optional evaluates an expression that may be missing.
+func (e evaluator) optional(f *frame) *Value {
+	if e == nil {
+		return nil
 	}
-	branch := n.Else
-	if in.condition(n.Condition, f) {
-		branch = n.Then
-	}
-	// The branches can have different types, such as int and float.
-	return store(branch.Pos(), in.evaluate(branch, f), in.actual(n.Static), "the result of the if expression")
+	value := e(f)
+	return &value
 }
 
-// numericLiteral returns the value of a numeric literal of the given type.
-func (in *Interpreter) numericLiteral(v Value, t *types.Type) Value {
-	if t = in.actual(t); t.IsNumeric() {
-		return convertNumber(v, t)
+func (in *Interpreter) translateName(n *ast.Ident) evaluator {
+	pos, name, location := n.Pos(), n.Name, n.Location
+	if location == nil {
+		return func(*frame) Value { failUndeclared(pos, name); return nilValue }
 	}
-	return v // a type parameter that stands for any
-}
-
-// lookup returns the variable that a name refers to.
-func (in *Interpreter) lookup(name *ast.Ident, f *frame) *variable {
-	v := in.variable(name.Location, f)
-	if v == nil {
-		failUndeclared(name.Pos(), name.Name)
+	index := location.Index
+	switch location.Kind {
+	case ast.Local:
+		return func(f *frame) Value { return f.locals[index] }
+	case ast.Cell:
+		return func(f *frame) Value { return *f.cells[index] }
+	case ast.Captured:
+		return func(f *frame) Value { return *f.function.captured[index] }
+	case ast.Predeclared:
+		return constant(in.predeclared.variables[index].value)
 	}
-	return v
+	return func(f *frame) Value {
+		v := f.function.module.variables[index]
+		if v == nil {
+			failUndeclared(pos, name)
+		}
+		return v.value
+	}
 }
 
 // failUndeclared reports the use of a variable of the module by a function that
@@ -144,68 +163,339 @@ func failUndeclared(pos token.Position, name string) {
 	fail(pos, "%s is used before its declaration is executed", name)
 }
 
-// moduleMember returns the variable that a selector refers to if it has the form
-// module.name, and nil otherwise.
-func (in *Interpreter) moduleMember(n *ast.Selector, f *frame) *variable {
-	name, ok := n.Object.(*ast.Ident)
-	if !ok {
-		return nil
+// translateNumber returns the evaluator of a numeric literal of the given type.
+func translateNumber(v Value, t *types.Type) evaluator {
+	convert := func(t *types.Type) Value {
+		if t.IsNumeric() {
+			return convertNumber(v, t)
+		}
+		return v // a type parameter that stands for any
 	}
-	if v := in.variable(name.Location, f); v != nil && v.module != nil {
+	if t.Kind == types.Parameter {
+		return func(f *frame) Value { return convert(f.actual(t)) }
+	}
+	return constant(convert(t))
+}
+
+func (in *Interpreter) translateInterpolation(n *ast.Interpolation) evaluator {
+	texts, positions, values := n.Texts, positionsOf(n.Values), in.translateEach(n.Values)
+	return func(f *frame) Value {
+		var text strings.Builder
+		for i, value := range values {
+			text.WriteString(texts[i])
+			text.WriteString(in.toString(positions[i], value(f)))
+		}
+		text.WriteString(texts[len(texts)-1])
+		return stringValue(text.String())
+	}
+}
+
+func (in *Interpreter) translateArray(n *ast.ArrayLit) evaluator {
+	static, positions, values := n.Static, positionsOf(n.Elements), in.translateEach(n.Elements)
+	return func(f *frame) Value {
+		t := f.actual(static)
+		elements := make([]Value, len(values))
+		for i, value := range values {
+			elements[i] = store(positions[i], value(f), t.Element, "the array")
+		}
+		return arrayValue(t, elements)
+	}
+}
+
+func (in *Interpreter) translateMap(n *ast.MapLit) evaluator {
+	type entry struct {
+		pos        token.Position
+		key, value evaluator
+	}
+	static, entries := n.Static, make([]entry, len(n.Entries))
+	for i, e := range n.Entries {
+		entries[i] = entry{e.Key.Pos(), in.translate(e.Key), in.translate(e.Value)}
+	}
+	return func(f *frame) Value {
+		m := mapValue(f.actual(static), newMap())
+		for _, e := range entries {
+			key := e.key(f)
+			in.setIndex(e.pos, m, key, e.value(f))
+		}
+		return m
+	}
+}
+
+func (in *Interpreter) translateStruct(n *ast.StructLit) evaluator {
+	type field struct {
+		pos   token.Position
+		index int
+		value evaluator
+		where string
+	}
+	static, given := n.Static, make([]field, len(n.Fields))
+	for i, f := range n.Fields {
+		given[i] = field{f.Pos(), fieldIndex(static, f.Name), in.translate(f.Value), "field " + f.Name}
+	}
+	return func(f *frame) Value {
+		t := f.actual(static)
+		fields := make([]Value, len(t.Fields)) // the fields that are not given are nil
+		for i := range given {
+			g := &given[i]
+			fields[g.index] = store(g.pos, g.value(f), t.Fields[g.index].Type, g.where)
+		}
+		return structValue(t, fields)
+	}
+}
+
+func (in *Interpreter) translateBinary(n *ast.Binary) evaluator {
+	pos, operator := n.Pos(), n.Operator
+	left, right := in.translate(n.Left), in.translate(n.Right)
+
+	// logical evaluates an operand of && or ||.
+	logical := func(operand evaluator, f *frame) bool {
+		value := operand(f)
+		if value.kind() != types.Bool {
+			throw(pos, types.TypeError, "the operands of %v must be bool, not %s", operator, value.typeName())
+		}
+		return value.asBool()
+	}
+	// These operators evaluate the right operand only if needed.
+	switch operator {
+	case token.AndAnd:
+		return func(f *frame) Value { return boolValue(logical(left, f) && logical(right, f)) }
+	case token.OrOr:
+		return func(f *frame) Value { return boolValue(logical(left, f) || logical(right, f)) }
+	case token.Coalesce:
+		rightPos, static := n.Right.Pos(), n.Static
+		return func(f *frame) Value {
+			if value := left(f); !value.isNil() {
+				return value
+			}
+			return store(rightPos, right(f), f.actual(static), "the result of ??")
+		}
+	}
+	return func(f *frame) Value {
+		x := left(f)
+		return in.binaryOperation(pos, operator, x, right(f))
+	}
+}
+
+func (in *Interpreter) translateIf(n *ast.IfExpr) evaluator {
+	// The branches can have different types, such as int and float.
+	branch := func(expr ast.Expr) evaluator {
+		pos, value, static := expr.Pos(), in.translate(expr), n.Static
+		return func(f *frame) Value {
+			return store(pos, value(f), f.actual(static), "the result of the if expression")
+		}
+	}
+	condition, then, otherwise := in.translateCondition(n.Condition), branch(n.Then), branch(n.Else)
+	return func(f *frame) Value {
+		if n.Init != nil {
+			in.execute(n.Init, f)
+		}
+		if condition(f) {
+			return then(f)
+		}
+		return otherwise(f)
+	}
+}
+
+// translateCondition translates an expression that must be a bool.
+func (in *Interpreter) translateCondition(expr ast.Expr) func(f *frame) bool {
+	pos, condition := expr.Pos(), in.translate(expr)
+	return func(f *frame) bool {
+		value := condition(f)
+		if value.kind() != types.Bool {
+			throw(pos, types.TypeError, "a condition must be a bool, not %s", value.typeName())
+		}
+		return value.asBool()
+	}
+}
+
+func (in *Interpreter) translateSelector(n *ast.Selector) evaluator {
+	if n.Static != nil {
+		return constant(numberValue(n.Static, n.Static.Enumerator(n.Name).Value))
+	}
+	pos, name, object := n.Pos(), n.Name, in.translate(n.Object)
+	if !mayBeModule(n.Object) {
+		return func(f *frame) Value { return in.member(pos, object(f), name) }
+	}
+	return func(f *frame) Value {
+		if v := moduleMember(n, f); v != nil {
+			return v.value
+		}
+		return in.member(pos, object(f), name)
+	}
+}
+
+// mayBeModule reports whether an expression can be the name of a module.
+func mayBeModule(expr ast.Expr) bool {
+	name, ok := expr.(*ast.Ident)
+	return ok && name.Location != nil && name.Location.Kind == ast.Global
+}
+
+// moduleMember returns the variable that a selector refers to if it has the form
+// module.name, and nil otherwise. The object must be a global name.
+func moduleMember(n *ast.Selector, f *frame) *variable {
+	v := f.function.module.variables[n.Object.(*ast.Ident).Location.Index]
+	if v != nil && v.module != nil {
 		return v.module.exports[n.Name]
 	}
 	return nil
 }
 
-// optional evaluates an expression that may be missing.
-func (in *Interpreter) optional(expr ast.Expr, f *frame) *Value {
-	if expr == nil {
-		return nil
+// translateObject returns a function that evaluates the object of a chain
+// object?.rest, and puts it where the rest expects it. If the object is nil, the
+// function returns false: the rest must not be evaluated.
+func (in *Interpreter) translateObject(n *ast.OptionalChain) func(f *frame) bool {
+	object, index := in.translate(n.Object), n.Present.Location.Index
+	return func(f *frame) bool {
+		value := object(f)
+		f.locals[index] = value
+		return !value.isNil()
 	}
-	value := in.evaluate(expr, f)
-	return &value
 }
 
-// evaluateList evaluates a list of expressions. If the list is a single call,
-// the result contains all the values returned by the function: this is how
-// "return f()" and "g(f())" pass them on.
-func (in *Interpreter) evaluateList(list []ast.Expr, f *frame) []Value {
+func (in *Interpreter) translateIndex(n *ast.Index) evaluator {
+	pos, object := n.Pos(), in.translate(n.Object)
+	if instance := n.Instance; instance != nil {
+		return func(f *frame) Value { return in.instantiate(object(f), instance, f) }
+	}
+	key := in.translate(n.Key)
+	return func(f *frame) Value {
+		x := object(f)
+		return in.getIndex(pos, x, key(f))
+	}
+}
+
+func (in *Interpreter) translateSpawn(n *ast.Spawn, detached bool) evaluator {
+	pos, call, static := n.Call.Pos(), in.translateCall(n.Call), n.Static
+	return func(f *frame) Value { return in.spawn(pos, call(f), f.actual(static), detached) }
+}
+
+// translateSingle translates a call whose only result is used as a value. The
+// position is that of the errors about the number of results.
+func (in *Interpreter) translateSingle(n *ast.Call, user token.Position) evaluator {
+	if n.Static != nil {
+		return in.translateConversion(n)
+	}
+	pos, call := n.Pos(), in.translateCall(n)
+	return func(f *frame) Value { return in.result(pos, call(f), user) }
+}
+
+// translateConversion translates T(...), which is a conversion or creates a
+// channel or a mutex.
+func (in *Interpreter) translateConversion(n *ast.Call) evaluator {
+	pos, static := n.Pos(), n.Static
+	var argument evaluator
+	if len(n.Arguments) > 0 {
+		argument = in.translate(n.Arguments[0])
+	}
+	return func(f *frame) Value {
+		t := f.actual(static)
+		switch t.Kind {
+		case types.Channel:
+			return newChannel(pos, t, argument.optional(f))
+		case types.Mutex:
+			return Value{typ: t, ref: &Mutex{}}
+		}
+		return convert(pos, argument(f), t)
+	}
+}
+
+func (in *Interpreter) translateEach(list []ast.Expr) []evaluator {
+	evaluators := make([]evaluator, len(list))
+	for i, expr := range list {
+		evaluators[i] = in.translate(expr)
+	}
+	return evaluators
+}
+
+func positionsOf(list []ast.Expr) []token.Position {
+	positions := make([]token.Position, len(list))
+	for i, expr := range list {
+		positions[i] = expr.Pos()
+	}
+	return positions
+}
+
+// translateArguments translates a list of expressions. The function it returns
+// appends their values to another list. If the expressions are a single call,
+// its results are all appended: this is how "return f()" and "g(f())" pass them
+// on.
+func (in *Interpreter) translateArguments(list []ast.Expr) func(f *frame, values []Value) []Value {
 	if len(list) == 1 {
-		if call, ok := list[0].(*ast.Call); ok {
-			values := in.call(call, f)
-			if len(values) == 0 {
-				throw(call.Pos(), types.TypeError, "the function does not return a value")
+		if n, ok := list[0].(*ast.Call); ok && n.Static == nil {
+			pos, call := n.Pos(), in.translateCall(n)
+			return func(f *frame, values []Value) []Value {
+				c := call(f)
+				if c.frame != nil && len(c.function.typ.Results) == 1 {
+					return append(values, in.result(pos, c, pos))
+				}
+				results := in.results(pos, c)
+				checkResults(pos, results)
+				return append(values, results...)
 			}
-			return values
 		}
 	}
-	values := make([]Value, len(list))
-	for i, expr := range list {
-		values[i] = in.evaluate(expr, f)
+	evaluators := in.translateEach(list)
+	return func(f *frame, values []Value) []Value {
+		for _, evaluate := range evaluators {
+			values = append(values, evaluate(f))
+		}
+		return values
 	}
-	return values
 }
 
-// evaluateExactly is like evaluateList, but requires a given number of values.
-func (in *Interpreter) evaluateExactly(count int, pos token.Position, list []ast.Expr, f *frame) []Value {
+// translateExactly translates a list of expressions that must give a certain
+// number of values. The position is that of the errors about their number.
+func (in *Interpreter) translateExactly(count int, pos token.Position, list []ast.Expr) listEvaluator {
 	if len(list) == 1 && count == 2 {
 		// The form "value, ok = x.(T)" does not throw.
 		if n, isAssertion := list[0].(*ast.TypeAssertion); isAssertion {
-			value := in.evaluate(n.Object, f)
-			if !hasType(value, in.actual(n.Static)) {
-				return []Value{nilValue, boolValue(false)}
+			object, static := in.translate(n.Object), n.Static
+			return func(f *frame) []Value {
+				value := object(f)
+				if !hasType(value, f.actual(static)) {
+					return []Value{nilValue, boolValue(false)}
+				}
+				return []Value{value, boolValue(true)}
 			}
-			return []Value{value, boolValue(true)}
 		}
 	}
-	values := in.evaluateList(list, f)
-	if len(values) == count {
-		return values
+	values := in.translateArguments(list)
+	return func(f *frame) []Value {
+		result := values(f, make([]Value, 0, count))
+		checkCount(pos, result, count)
+		return result
 	}
-	// The parser has already counted the expressions, so the problem is the
-	// number of values returned by a call.
-	throw(pos, types.TypeError, "the function returns %d values, but %d expected", len(values), count)
-	return nil
+}
+
+// translateStatement translates an expression used as a statement. The functions
+// that it calls can return any number of values.
+func (in *Interpreter) translateStatement(expr ast.Expr) listEvaluator {
+	switch n := expr.(type) {
+	case *ast.Spawn:
+		spawn := in.translateSpawn(n, true)
+		return func(f *frame) []Value { spawn(f); return nil }
+	case *ast.Call:
+		if n.Static == nil {
+			pos, call := n.Pos(), in.translateCall(n)
+			return func(f *frame) []Value { return in.results(pos, call(f)) }
+		}
+	case *ast.OptionalChain:
+		object, rest := in.translateObject(n), in.translateStatement(n.Rest)
+		return func(f *frame) []Value {
+			if !object(f) {
+				return []Value{nilValue}
+			}
+			return rest(f)
+		}
+	}
+	value := in.translate(expr)
+	return func(f *frame) []Value { return []Value{value(f)} }
+}
+
+// executeExpression executes an expression used as a statement, and returns its
+// values.
+func (in *Interpreter) executeExpression(n *ast.ExprStmt, f *frame) []Value {
+	return translated(in, n, func() listEvaluator { return in.translateStatement(n.Expr) })(f)
 }
 
 // evaluateRange returns the first and last integer of a range. If the range is
@@ -222,207 +512,17 @@ func (in *Interpreter) evaluateRange(r *ast.Range, f *frame) (low, high int64) {
 	return low, high
 }
 
-func (in *Interpreter) evaluateBinary(n *ast.Binary, f *frame) Value {
-	// These operators evaluate the right operand only if needed.
-	switch n.Operator {
-	case token.AndAnd:
-		return boolValue(in.logicalOperand(n, n.Left, f) && in.logicalOperand(n, n.Right, f))
-	case token.OrOr:
-		return boolValue(in.logicalOperand(n, n.Left, f) || in.logicalOperand(n, n.Right, f))
-	case token.Coalesce:
-		if left := in.evaluate(n.Left, f); !left.isNil() {
-			return left
-		}
-		return store(n.Right.Pos(), in.evaluate(n.Right, f), in.actual(n.Static), "the result of ??")
-	}
-	left := in.evaluate(n.Left, f)
-	return in.binaryOperation(n.Pos(), n.Operator, left, in.evaluate(n.Right, f))
-}
-
-// logicalOperand evaluates an operand of && or ||.
-func (in *Interpreter) logicalOperand(n *ast.Binary, operand ast.Expr, f *frame) bool {
-	value := in.evaluate(operand, f)
-	if value.kind() != types.Bool {
-		throw(n.Pos(), types.TypeError, "the operands of %v must be bool, not %s", n.Operator, value.typeName())
-	}
-	return value.asBool()
-}
-
 // newFunction creates a function, which remembers the variables it uses among
 // those of the function being executed.
 func (in *Interpreter) newFunction(name string, literal *ast.FunctionLit, f *frame) *Function {
-	captured := make([]*variable, len(literal.Captured))
+	captured := make([]*Value, len(literal.Captured))
 	for i, location := range literal.Captured {
 		captured[i] = in.variable(location, f)
 	}
 	return &Function{
-		name: name, typ: in.actual(literal.Static), instance: in.instance(),
-		literal: literal, captured: captured, module: f.module,
+		name: name, typ: f.actual(literal.Static), instance: f.function.instance,
+		code: in.codeOf(literal), captured: captured, module: f.function.module,
 	}
-}
-
-// call evaluates a function call and returns its results.
-func (in *Interpreter) call(n *ast.Call, f *frame) []Value {
-	if t := in.actual(n.Static); t != nil {
-		switch t.Kind {
-		case types.Channel:
-			var capacity *Value
-			if len(n.Arguments) > 0 {
-				capacity = in.optional(n.Arguments[0], f)
-			}
-			return []Value{newChannel(n.Pos(), t, capacity)}
-		case types.Mutex:
-			return []Value{{typ: t, ref: &Mutex{}}}
-		}
-		return []Value{convert(n.Pos(), in.evaluate(n.Arguments[0], f), t)}
-	}
-	function, arguments := in.prepareCall(n, f)
-	return in.invoke(n.Pos(), function, arguments)
-}
-
-// prepareCall evaluates the function and the arguments of a call, and verifies
-// that they are compatible.
-func (in *Interpreter) prepareCall(n *ast.Call, f *frame) (*Function, []Value) {
-	callee, receiver := in.evaluateCallee(n.Function, f)
-	// In x.f(...), if x is dynamic, the instance is that of the function f, but x
-	// may have a member f.
-	if n.Instance != nil && callee.kind() == types.Function && callee.asFunction().typ == n.Instance.Generic.Type {
-		callee = in.instantiate(callee, n.Instance)
-	}
-	arguments := in.evaluateList(n.Arguments, f)
-	if receiver != nil {
-		arguments = append([]Value{*receiver}, arguments...)
-	}
-
-	if callee.isNil() {
-		throw(n.Pos(), types.NilError, "cannot call nil")
-	}
-	if method := in.metamethod(callee, "__call"); method != nil {
-		callee = functionValue(method)
-	}
-	if callee.kind() != types.Function {
-		throw(n.Pos(), types.TypeError, "cannot call %s", callee.typeName())
-	}
-	function := callee.asFunction()
-	if n.Spread {
-		arguments = spread(n.Pos(), function, arguments)
-	}
-	checkArguments(n.Pos(), function, arguments)
-	return function, arguments
-}
-
-// evaluateCallee evaluates the function of a call. In a call x.f(...), if x has
-// no member f but there is a function f, the result is that function, and x is
-// returned as its first argument: this is uniform function call syntax.
-func (in *Interpreter) evaluateCallee(expr ast.Expr, f *frame) (callee Value, receiver *Value) {
-	selector, ok := expr.(*ast.Selector)
-	if !ok || in.moduleMember(selector, f) != nil {
-		return in.evaluate(expr, f), nil
-	}
-	object := in.evaluate(selector.Object, f)
-	if selector.Uniform {
-		// The actual type of x may have a member with the same name, if its
-		// static type is an interface or a union: it must be ignored.
-		v := in.variable(selector.Location, f)
-		if v == nil {
-			failUndeclared(selector.Pos(), selector.Name)
-		}
-		return v.value, &object
-	}
-	if value, found := in.findMember(selector.Pos(), object, selector.Name); found {
-		return value, nil
-	}
-	if v := in.variable(selector.Location, f); v != nil && v.value.kind() == types.Function {
-		return v.value, &object
-	}
-	return in.member(selector.Pos(), object, selector.Name), nil
-}
-
-func (in *Interpreter) invoke(pos token.Position, function *Function, arguments []Value) []Value {
-	if function.native != nil {
-		in.current.native = function
-		return function.native(pos, arguments)
-	}
-	return in.callLoch(pos, function, arguments)
-}
-
-// spread replaces the last argument, an array, with its elements.
-func spread(pos token.Position, function *Function, arguments []Value) []Value {
-	if !function.typ.Variadic || len(arguments) != len(function.typ.Parameters) {
-		throw(pos, types.TypeError, "... can only be used for the variadic parameter of a function")
-	}
-	last := arguments[len(arguments)-1]
-	if last.kind() != types.Array {
-		throw(pos, types.TypeError, "the argument followed by ... must be an array, not %s", last.typeName())
-	}
-	return slices.Concat(arguments[:len(arguments)-1], last.asArray().elements)
-}
-
-// checkArguments compares the arguments of a call with the parameters of the
-// function, and converts them if necessary.
-func checkArguments(pos token.Position, function *Function, arguments []Value) {
-	name := function.name
-	if name == "" {
-		name = "the function"
-	}
-	parameters := function.typ.Parameters
-	switch required, count := len(parameters), len(arguments); {
-	case function.typ.Variadic && count < required-1:
-		throw(pos, types.TypeError, "%s expects at least %d arguments, not %d", name, required-1, count)
-	case !function.typ.Variadic && count != required:
-		throw(pos, types.TypeError, "%s expects %d arguments, not %d", name, required, count)
-	}
-	for i, argument := range arguments {
-		// The extra arguments of a variadic function belong to the last
-		// parameter.
-		t := parameters[min(i, len(parameters)-1)]
-		if t != types.AnyType {
-			arguments[i] = store(pos, argument, t, "argument %d of %s", i+1, name)
-		}
-	}
-}
-
-// callLoch calls a function written in Loch.
-func (in *Interpreter) callLoch(pos token.Position, function *Function, arguments []Value) []Value {
-	if len(in.current.calls) == maxCallDepth {
-		throw(pos, types.StackOverflowError, "too many nested function calls")
-	}
-	name := function.name
-	if name == "" {
-		name = "fn"
-	}
-	in.current.calls = append(in.current.calls, call{
-		name: name, pos: pos, results: function.typ.Results, instance: function.instance,
-	})
-
-	literal := function.literal
-	f := newFrame(literal.Frame, function.captured, function.module)
-	f.declare(literal.Receiver, function.receiver.typ, function.receiver)
-	for i, parameter := range literal.Signature.Parameters {
-		t := function.typ.Parameters[i]
-		if parameter.Variadic {
-			t = types.ArrayOf(t)
-			f.declare(literal.Parameters[i], t, arrayValue(t, slices.Clone(arguments[i:])))
-		} else {
-			f.declare(literal.Parameters[i], t, arguments[i])
-		}
-	}
-	if literal.Yields > 0 {
-		iterator := in.newIterator(name, function, f)
-		in.current.calls = in.current.calls[:len(in.current.calls)-1]
-		return []Value{iterator}
-	}
-	result := in.executeBlock(literal.Body, f)
-
-	// If the body throws an exception this line is not reached: see attempt.
-	in.current.calls = in.current.calls[:len(in.current.calls)-1]
-
-	// A function without result types that returns a value somewhere always
-	// has one result, which is nil if no value is given.
-	if len(result.values) == 0 && len(function.typ.Results) > 0 {
-		return []Value{nilValue}
-	}
-	return result.values
 }
 
 // firstCharacter returns the first character of a string that is not empty. A
