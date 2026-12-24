@@ -29,3 +29,15 @@ println(cycle) // expect: [1, [...]]
 var twice = [[1]]
 twice.push(twice[0])
 println(twice) // expect: [[1], [1]]
+
+// The method get returns nil if there is no such element.
+var names = ["ada", "bob"]
+println(names.get(0), names.get(1), names.get(2), names.get(-1), names.get(9223372036854775807)) // expect: ada bob nil nil nil
+println(names.get(5) ?? "nobody", names.get(1)?.length, names.get(5)?.length)                    // expect: nobody 3 nil
+var nobody []string = []
+println(nobody.get(0), nobody.get(0) == "ada", names.get(0) == "ada") // expect: nil false true
+var mixed []?int = [nil, 1]
+println(mixed.get(0), mixed.get(1), typeof(mixed.get(1))) // expect: nil 1 int
+var dynamic any = {items: [{name: "x"}], none: []}
+println(dynamic?.items?.get(0)?.name, dynamic?.none?.get(0)?.name) // expect: x nil
+try { dynamic.items.get("0") } catch e { println(e) }              // expect: TypeError: cannot use string as int in argument 1 of get

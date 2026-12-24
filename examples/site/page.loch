@@ -38,7 +38,7 @@ export fn read_page(source string, path string) Page {
   var properties map[string]string = {}
   var date ?time.Date = nil
   var start = 0
-  if lines.length > 0 && lines[0] == "---" {
+  if lines.get(0) == "---" {
     var length = lines[1:].position("---")
     if length == nil { throw PageError{path, line: 1, reason: "the properties are not terminated by ---"} }
     for i, line in lines[1:length + 1] {

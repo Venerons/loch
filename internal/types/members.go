@@ -141,6 +141,8 @@ func (t *Type) newBuiltinMember(name string) *Type {
 		switch name {
 		case "length":
 			return IntType
+		case "get":
+			return FunctionOf([]*Type{IntType}, OptionalOf(t.Element))
 		case "push":
 			return VariadicOf([]*Type{t.Element})
 		case "pop":

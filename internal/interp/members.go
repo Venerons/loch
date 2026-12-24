@@ -109,6 +109,14 @@ func arrayMember(x Value, name string) (value Value, found bool) {
 	switch name {
 	case "length":
 		return intValue(int64(len(a.elements))), true
+	case "get":
+		return builtinMethod(x, name, func(_ token.Position, arguments []Value) []Value {
+			i := arguments[0].asInt()
+			if i < 0 || i >= int64(len(a.elements)) {
+				return []Value{nilValue}
+			}
+			return []Value{a.elements[i]}
+		})
 	case "push":
 		return builtinMethod(x, name, func(_ token.Position, values []Value) []Value {
 			a.elements = append(a.elements, values...)

@@ -23,3 +23,10 @@ println(find()?.(0))             // expect check error: cannot call User
 println(math?.pi)                // expect check error: math is a module, not a value
 println(User?.name)              // expect check error: User is a type, not a value
 println(find().name)             // expect check error: or use ?? or ?.
+
+// The method get of arrays.
+var numbers = [1, 2]
+println(numbers.get(0) + 1)     // expect check error: may be nil
+var number int = numbers.get(0) // expect check error: cannot use ?int as int
+numbers.get("0")                // expect check error: cannot use "0" (string) as int
+numbers.get()                   // expect check error: get expects 1 arguments, not 0

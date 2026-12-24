@@ -409,11 +409,12 @@ var empty []string = []
 var mixed = [1, "two", 3.0] // []any
 ```
 
-Indexing outside the valid range throws an `IndexError`. An array remembers its element type at run time: an array of type `[]int` only accepts `int` elements, even when it is used from dynamic code.
+Indexing outside the valid range throws an `IndexError`; to read an element that may be missing, use `get`, as in `names.get(0) ?? "nobody"`. An array remembers its element type at run time: an array of type `[]int` only accepts `int` elements, even when it is used from dynamic code.
 
 Member | Description
 --- | ---
 `a.length` | The number of elements, of type `int`.
+`a.get(i int) ?T` | The element at index `i`, or `nil` if the index is outside the valid range.
 `a.push(v ...T)` | Appends the values `v` at the end.
 `a.pop() T` | Removes and returns the last element; throws an `IndexError` if the array is empty.
 `a.insert(i int, v T)` | Inserts `v` at index `i`, shifting the following elements.
@@ -1442,7 +1443,7 @@ If `x` is `nil`, all that follows is skipped, up to the end of the chain of sele
 
 If `x` has type `?T`, the rest of the chain sees a value of type `T`. If the rest has type `R`, the chain has type `?R`, or `R` if it already includes `nil`. If `x` has static type `any`, whether it is `nil` is discovered at run time. If the type of `x` does not include `nil`, `?.` is the same as the ordinary operation.
 
-Only `nil` interrupts a chain. The other errors remain: a member that does not exist, or an index that is out of range, as in `x?.[0]` if `x` is an empty array.
+Only `nil` interrupts a chain. The other errors remain: a member that does not exist, or an index that is out of range, as in `x?.[0]` if `x` is an empty array: in this case, use `x?.get(0)`.
 
 A chain that ends with a call can be used as a [statement](#expression-statements), whatever the number of results. In an expression, instead, the call must return exactly one. A chain with `?.` cannot be assigned to, and cannot be the call of `spawn`, of `defer` or of a case of `select`: use an `if`. It does not [narrow](#narrowing) the type of `x`, not even in a condition such as `x?.f != nil`.
 
