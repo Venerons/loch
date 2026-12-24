@@ -14,6 +14,11 @@ import (
 //
 // The operands are computed by functions that return a Go value, such as an
 // int64, instead of a Value. In x*x + y*y, only the final result becomes a Value.
+//
+// Most operands are local variables and literals, as in i < 10. They are read by
+// the operation itself or by a function of their own, instead of calling the one
+// that computes any expression. There are no other combinations, because they do
+// not make programs faster enough to be worth their code.
 
 // direct is a function that computes an expression whose type is known.
 type direct[T any] func(f *frame) T
@@ -25,16 +30,47 @@ func (in *Interpreter) translateInt(expr ast.Expr) direct[int64] {
 			return operation
 		}
 	}
-	value := in.translate(expr)
-	return func(f *frame) int64 {
-		v := value(f)
-		// The other functions would notice a value of the wrong type, but the
-		// bits of a float, for example, would give a wrong result.
-		if v.typ != types.IntType && v.typ != types.ByteType {
-			panic("the checker has recorded a wrong type: " + v.typeName() + " instead of int")
-		}
-		return v.asInt()
+	if index, ok := localVariable(expr); ok {
+		return func(f *frame) int64 { return f.locals[index].verifiedInt() }
 	}
+	value := in.translate(expr)
+	return func(f *frame) int64 { v := value(f); return v.verifiedInt() }
+}
+
+// verifiedInt returns the value of an int or byte, and verifies that it is one.
+// The functions for the other types would notice a value of the wrong type, but
+// the bits of a float, for example, would give a wrong result. The receiver is a
+// pointer because this is faster than copying the value.
+func (v *Value) verifiedInt() int64 {
+	if v.typ != types.IntType && v.typ != types.ByteType {
+		panic("the checker has recorded a wrong type: " + v.typeName() + " instead of int")
+	}
+	return int64(v.bits)
+}
+
+// localVariable returns the index of the local variable denoted by an
+// expression. It returns false if the expression is something else.
+func localVariable(expr ast.Expr) (index int, ok bool) {
+	if n, isName := expr.(*ast.Ident); isName && n.Location != nil && n.Location.Kind == ast.Local {
+		return n.Location.Index, true
+	}
+	return 0, false
+}
+
+// literal returns the value of a numeric literal whose type is int or float. It
+// returns false if the expression is something else.
+func literal(expr ast.Expr) (value Value, ok bool) {
+	switch n := expr.(type) {
+	case *ast.IntLit:
+		if n.Static == types.IntType || n.Static == types.FloatType {
+			return convertNumber(intValue(n.Value), n.Static), true
+		}
+	case *ast.FloatLit:
+		if n.Static == types.FloatType {
+			return floatValue(n.Value), true
+		}
+	}
+	return nilValue, false
 }
 
 // translateFloat translates an expression whose type is one of the predeclared
@@ -44,6 +80,9 @@ func (in *Interpreter) translateFloat(expr ast.Expr) direct[float64] {
 		if operation := in.directFloat(n); operation != nil {
 			return operation
 		}
+	}
+	if index, ok := localVariable(expr); ok {
+		return func(f *frame) float64 { return f.locals[index].asFloat() }
 	}
 	value := in.translate(expr)
 	return func(f *frame) float64 { return value(f).asFloat() }
@@ -87,6 +126,18 @@ func (in *Interpreter) directInteger(n *ast.Binary) direct[int64] {
 	}
 	pos, operator := n.Pos(), n.Operator
 	left, right := in.translateInt(n.Left), in.translateInt(n.Right)
+	if value, ok := literal(n.Right); ok {
+		constant := value.verifiedInt()
+		if operation := arithmeticWithConstant(operator, left, constant); operation != nil {
+			return operation
+		}
+		switch {
+		case operator == token.Slash && constant != 0:
+			return func(f *frame) int64 { return left(f) / constant }
+		case operator == token.Percent && constant != 0:
+			return func(f *frame) int64 { return left(f) % constant }
+		}
+	}
 	if operation := directArithmetic(operator, left, right); operation != nil {
 		return operation
 	}
@@ -103,6 +154,13 @@ func (in *Interpreter) directFloat(n *ast.Binary) direct[float64] {
 		return nil
 	}
 	left, right := in.translateFloat(n.Left), in.translateFloat(n.Right)
+	if value, ok := literal(n.Right); ok {
+		constant := value.asFloat()
+		if n.Operator == token.Slash {
+			return func(f *frame) float64 { return left(f) / constant }
+		}
+		return arithmeticWithConstant(n.Operator, left, constant)
+	}
 	if n.Operator == token.Slash {
 		return func(f *frame) float64 { return left(f) / right(f) }
 	}
@@ -119,6 +177,19 @@ func directArithmetic[T int64 | float64](operator token.Kind, left, right direct
 		return func(f *frame) T { return left(f) - right(f) }
 	case token.Star:
 		return func(f *frame) T { return left(f) * right(f) }
+	}
+	return nil
+}
+
+// arithmeticWithConstant is directArithmetic for a constant right operand.
+func arithmeticWithConstant[T int64 | float64](operator token.Kind, left direct[T], right T) direct[T] {
+	switch operator {
+	case token.Plus:
+		return func(f *frame) T { return left(f) + right }
+	case token.Minus:
+		return func(f *frame) T { return left(f) - right }
+	case token.Star:
+		return func(f *frame) T { return left(f) * right }
 	}
 	return nil
 }
@@ -172,10 +243,17 @@ func (in *Interpreter) directBinaryCondition(n *ast.Binary) direct[bool] {
 	if !isComparison(n.Operator) {
 		return nil
 	}
+	constant, isConstant := literal(n.Right)
 	switch n.Operands {
 	case types.IntType, types.ByteType:
+		if isConstant {
+			return comparisonWithConstant(n.Operator, in.translateInt(n.Left), constant.verifiedInt())
+		}
 		return directComparison(n.Operator, in.translateInt(n.Left), in.translateInt(n.Right))
 	case types.FloatType:
+		if isConstant {
+			return comparisonWithConstant(n.Operator, in.translateFloat(n.Left), constant.asFloat())
+		}
 		return directComparison(n.Operator, in.translateFloat(n.Left), in.translateFloat(n.Right))
 	case types.StringType:
 		return directComparison(n.Operator, in.translateString(n.Left), in.translateString(n.Right))
@@ -198,6 +276,24 @@ func directComparison[T int64 | float64 | string](operator token.Kind, left, rig
 		return func(f *frame) bool { return left(f) > right(f) }
 	default:
 		return func(f *frame) bool { return left(f) >= right(f) }
+	}
+}
+
+// comparisonWithConstant is directComparison for a constant right operand.
+func comparisonWithConstant[T int64 | float64](operator token.Kind, left direct[T], right T) direct[bool] {
+	switch operator {
+	case token.Equal:
+		return func(f *frame) bool { return left(f) == right }
+	case token.NotEqual:
+		return func(f *frame) bool { return left(f) != right }
+	case token.Less:
+		return func(f *frame) bool { return left(f) < right }
+	case token.LessEqual:
+		return func(f *frame) bool { return left(f) <= right }
+	case token.Greater:
+		return func(f *frame) bool { return left(f) > right }
+	default:
+		return func(f *frame) bool { return left(f) >= right }
 	}
 }
 

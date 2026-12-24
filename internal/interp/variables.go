@@ -229,6 +229,11 @@ func (in *Interpreter) translateUpdate(n *ast.Update) executor {
 	if isName && n.Operands != nil {
 		// This is the same as "name = name op value".
 		operation := &ast.Binary{At: n.At, Operator: n.Operator, Left: name, Right: n.Value, Operands: n.Operands}
+		if index, isLocal := localVariable(name); isLocal && n.Operands == types.IntType && name.Location.Static == types.IntType {
+			// The most common case, as in i++: the result needs no conversion.
+			value := in.directInteger(operation)
+			return func(f *frame) outcome { f.locals[index] = intValue(value(f)); return outcome{} }
+		}
 		set, value := in.translateTarget(name), in.translateBinary(operation)
 		return func(f *frame) outcome { set(f, value(f)); return outcome{} }
 	}
