@@ -206,6 +206,7 @@ func (c *Checker) target(expr ast.Expr, s *scope) *types.Type {
 		return c.memberTarget(n, s)
 	case *ast.Index:
 		object := c.present(n.Object, c.expression(n.Object, s), s)
+		n.ObjectType = object
 		c.key(n, object, "__setindex", s)
 		switch object.Kind {
 		case types.Array, types.Map:
@@ -247,7 +248,8 @@ func (c *Checker) memberTarget(n *ast.Selector, s *scope) *types.Type {
 		c.fail(n.Pos(), "cannot assign to %s: it belongs to another module", n.Name)
 		return types.AnyType
 	}
-	return c.fieldOf(n, c.present(n.Object, c.expression(n.Object, s), s))
+	n.ObjectType = c.present(n.Object, c.expression(n.Object, s), s)
+	return c.fieldOf(n, n.ObjectType)
 }
 
 // fieldOf returns the type of the field of an object that a selector refers to,
@@ -317,6 +319,7 @@ func (c *Checker) update(n *ast.Update, s *scope) {
 		c.fail(n.Pos(), "++ and -- can only be applied to numbers, not to %v", current)
 		return
 	}
+	n.Operands = operandsType(current, value)
 	result := c.operation(n.Pos(), n.Operator, current, value)
 	if target != nil && !types.Assignable(result, target) {
 		c.fail(n.Pos(), "cannot use %v as %v", result, target)
@@ -407,7 +410,8 @@ func (c *Checker) caseItem(n *ast.Switch, item ast.Expr, value *types.Type, s *s
 	case value == nil:
 		return c.condition(item, s)
 	default:
-		return c.equality(item.Pos(), n.Value, item, s)
+		comparison := &ast.Binary{At: ast.At{Position: item.Pos()}, Operator: token.Equal, Left: n.Value, Right: item}
+		return c.equality(comparison, s)
 	}
 }
 

@@ -207,6 +207,7 @@ type (
 		At
 		Operator token.Kind
 		Operand  Expr
+		Static   *types.Type // of the operand
 	}
 
 	// Binary is an operator applied to two operands. It includes the operators
@@ -216,6 +217,10 @@ type (
 		Operator    token.Kind
 		Left, Right Expr
 		Static      *types.Type // of the result, only for ??
+		// Operands is the type in which the operation is performed, if both
+		// operands certainly have a predeclared type: it is float for an int
+		// and a float. Otherwise, it is nil.
+		Operands *types.Type
 	}
 
 	// TypeTest is "value is type".
@@ -244,6 +249,9 @@ type (
 		Object Expr
 		Name   string
 		Static *types.Type // of the enum, if this is one of its enumerators
+		// ObjectType is the type of x. It is nil if x is a module or a type, and
+		// for the function of a call.
+		ObjectType *types.Type
 
 		// Uniform is set by the checker, for the function of a call. It is true
 		// if x has no member with this name, so that x.name(...) is name(x, ...).
@@ -281,6 +289,8 @@ type (
 		Object Expr
 		Key    Expr
 		Others []Expr
+		// ObjectType is the type of x, if it is a value.
+		ObjectType *types.Type
 		// Instance is the function denoted by the expression, if x is a generic
 		// function.
 		Instance *types.Instance
@@ -447,7 +457,8 @@ type (
 		Operator token.Kind // the binary operator, such as token.Plus for +=
 		Target   Expr
 		Value    Expr
-		IsStep   bool // it is x++ or x--
+		IsStep   bool        // it is x++ or x--
+		Operands *types.Type // see Binary
 	}
 
 	Block struct {

@@ -17,6 +17,7 @@ func (c *Checker) unary(n *ast.Unary, s *scope) *types.Type {
 // operand.
 func (c *Checker) unaryResult(n *ast.Unary, t *types.Type, s *scope) *types.Type {
 	t = c.present(n.Operand, t, s)
+	n.Static = t
 	var valid bool
 	switch n.Operator {
 	case token.Not:
@@ -50,12 +51,26 @@ func (c *Checker) binary(n *ast.Binary, s *scope) *types.Type {
 		left = c.expressionFor(n.Left, m.Parameters[0], s)
 	}
 	left, right = c.adapt(n.Left, left, right), c.adapt(n.Right, right, left)
+	n.Operands = operandsType(left, right)
 	switch n.Operator {
 	case token.Less, token.LessEqual, token.Greater, token.GreaterEqual:
 		c.ordered(n.Pos(), n.Operator, left, right)
 		return types.BoolType
 	}
 	return c.operation(n.Pos(), n.Operator, left, right)
+}
+
+// operandsType returns the type in which an operation between values of types x
+// and y is performed, if they are predeclared types, and nil otherwise: see
+// ast.Binary.
+func operandsType(x, y *types.Type) *types.Type {
+	switch {
+	case x == y && (x == types.BoolType || x == types.StringType):
+		return x
+	case x.IsPredeclaredNumber() && y.IsPredeclaredNumber():
+		return types.Common(x, y)
+	}
+	return nil
 }
 
 // adapt returns the type of an operand of type t. If it is a numeric literal, and
@@ -72,6 +87,7 @@ func (c *Checker) adapt(expr ast.Expr, t, other *types.Type) *types.Type {
 
 // logicalOperands checks the types of the operands of && or ||.
 func (c *Checker) logicalOperands(n *ast.Binary, left, right *types.Type, s *scope) {
+	n.Operands = operandsType(left, right)
 	for _, t := range []*types.Type{c.present(n.Left, left, s), c.present(n.Right, right, s)} {
 		if t.Kind != types.Bool && t.Kind != types.Any {
 			c.fail(n.Pos(), "the operands of %v must be bool, not %v", n.Operator, t)

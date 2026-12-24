@@ -233,16 +233,17 @@ func (c *Checker) branches(expr ast.Expr, s *scope) (t *types.Type, yes, no flow
 		c.logicalOperands(n, left, right, s)
 		return types.BoolType, join(leftYes, rightYes), rightNo
 	}
-	yes, no = c.equality(n.Pos(), n.Left, n.Right, s)
+	yes, no = c.equality(n, s)
 	if n.Operator == token.NotEqual {
 		yes, no = no, yes
 	}
 	return types.BoolType, yes, no
 }
 
-// equality checks "left == right", and returns what is known when it is true and
-// when it is false.
-func (c *Checker) equality(pos token.Position, left, right ast.Expr, s *scope) (yes, no flow) {
+// equality checks the operands of == or !=, and returns what is known when they
+// are equal and when they are not.
+func (c *Checker) equality(n *ast.Binary, s *scope) (yes, no flow) {
+	left, right := n.Left, n.Right
 	x, y := c.expression(left, s), c.expression(right, s)
 	variable := findVariable(left, s)
 	if y.Kind != types.Nil {
@@ -252,10 +253,13 @@ func (c *Checker) equality(pos token.Position, left, right ast.Expr, s *scope) (
 		}
 	}
 	if variable == nil || variable.typ.Kind != types.Optional && c.flow.typeOf(variable).Kind != types.Optional {
-		c.comparison(pos, c.adapt(left, x, y), c.adapt(right, y, x))
+		x, y = c.adapt(left, x, y), c.adapt(right, y, x)
+		n.Operands = operandsType(x, y)
+		c.comparison(n.Pos(), x, y)
 		return c.flow, c.flow
 	}
 
+	n.Operands = nil
 	// Comparing with nil a variable that is already known not to be nil is
 	// useless, but it is not a mistake.
 	yes, no = c.flow, c.flow

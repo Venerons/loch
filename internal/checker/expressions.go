@@ -560,6 +560,7 @@ func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
 
 func (c *Checker) index(n *ast.Index, s *scope) *types.Type {
 	object := c.presentInChain(n.Object, c.expression(n.Object, s), s)
+	n.ObjectType = object
 	c.key(n, object, "__index", s)
 	switch object.Kind {
 	case types.String:

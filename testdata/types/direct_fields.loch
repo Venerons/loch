@@ -1,0 +1,86 @@
+// The interpreter knows in advance where the fields of a struct are, when it
+// knows the type of the struct.
+type Position struct { x, y int }
+
+fn (p Position) sum() int { return p.x + p.y }
+
+type Named struct {
+  name string
+  Position
+}
+
+type Item struct {
+  Named
+  weight float
+  next ?Item
+}
+
+var item = Item{Named: Named{name: "a", Position: Position{x: 1, y: 2}}, weight: 3}
+println(item.x + item.y, item.name, item.weight, item.sum()) // expect: 3 a 3 3
+
+// The fields of embedded structs are shared with them.
+item.x = 10
+item.y += 5
+item.name += "b"
+item.weight++
+println(item.Position, item.Named.name, item.weight) // expect: Position{x: 10, y: 7} ab 4
+
+// A number is converted to the type of the field.
+item.weight = item.x
+println(item.weight) // expect: 10
+item.next = item
+println(item.next?.next?.x, item.next?.name.length) // expect: 10 2
+if next := item.next; next != nil {
+  next.x -= 3
+  println(next.x * 2, item.x) // expect: 14 7
+}
+
+// In a generic type, the fields have different types in each instance.
+type Pair[A any, B any] struct {
+  first A
+  second B
+}
+
+fn (p Pair[A, B]) swapped() Pair[B, A] {
+  return Pair[B, A]{first: p.second, second: p.first}
+}
+
+fn replace_first[A any, B any](p Pair[A, B], value A) A {
+  var old = p.first
+  p.first = value
+  return old
+}
+
+var pair = Pair[int, string]{first: 1, second: "one"}
+println(replace_first(pair, 2) + pair.first, pair.swapped()) // expect: 3 Pair[string, int]{first: "one", second: 2}
+var floats = Pair[float, int]{first: 1, second: 1}
+println(replace_first(floats, 4), floats.first) // expect: 1 4
+
+// A member called length can be a field, a metamethod or the number of elements.
+type Rope struct { length float }
+type Playlist struct { songs []string }
+type Words []string
+
+fn (p Playlist) __length() int { return p.songs.length * 100 }
+
+var rope = Rope{length: 1.5}
+rope.length *= 2
+println(rope.length, Playlist{songs: ["a", "b"]}.length)              // expect: 3 200
+println(Words(["a", "b", "c"]).length + "four".length, [1, 2].length) // expect: 7 2
+
+// Elements of arrays.
+var numbers = [10, 20, 30]
+var index byte = 2
+println(numbers[index] + numbers[0], numbers[index - 1] > 15) // expect: 40 true
+numbers[index] -= 5
+println(numbers) // expect: [10, 20, 25]
+
+// The array is read after the evaluation of the index.
+var grow = fn () int { numbers.push(99); return 3 }
+println(numbers[grow()]) // expect: 99
+
+fn dynamic(value any) {
+  item.weight = value // expect runtime error: cannot use string as float in field weight
+}
+println(numbers[numbers.length - 1] - 1, item.next?.weight) // expect: 98 10
+dynamic("heavy")

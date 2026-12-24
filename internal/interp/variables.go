@@ -156,6 +156,17 @@ func (in *Interpreter) translatePlace(target ast.Expr) place {
 	switch n := target.(type) {
 	case *ast.Selector:
 		object, name := in.translate(n.Object), n.Name
+		if field := directField(n); field != nil {
+			where := "field " + name
+			return place{
+				operands: func(f *frame) (Value, Value) { return object(f), nilValue },
+				get:      func(_ *frame, object, _ Value) Value { value, _ := field(object); return *value },
+				set: func(_ *frame, object, _, value Value) {
+					old, t := field(object)
+					*old = store(pos, value, t, where)
+				},
+			}
+		}
 		return place{
 			operands: func(f *frame) (Value, Value) { return object(f), nilValue },
 			get:      func(_ *frame, object, _ Value) Value { return in.member(pos, object, name) },
@@ -214,6 +225,13 @@ func (in *Interpreter) translateAssignment(n *ast.Assignment) executor {
 }
 
 func (in *Interpreter) translateUpdate(n *ast.Update) executor {
+	name, isName := n.Target.(*ast.Ident)
+	if isName && n.Operands != nil {
+		// This is the same as "name = name op value".
+		operation := &ast.Binary{At: n.At, Operator: n.Operator, Left: name, Right: n.Value, Operands: n.Operands}
+		set, value := in.translateTarget(name), in.translateBinary(operation)
+		return func(f *frame) outcome { set(f, value(f)); return outcome{} }
+	}
 	pos, operator, isStep := n.Pos(), n.Operator, n.IsStep
 	value := in.translate(n.Value)
 	// update computes the new value of the target.
@@ -224,7 +242,7 @@ func (in *Interpreter) translateUpdate(n *ast.Update) executor {
 		}
 		return in.binaryOperation(pos, operator, current, v)
 	}
-	if name, ok := n.Target.(*ast.Ident); ok {
+	if isName {
 		get, set := in.translate(name), in.translateTarget(name)
 		return func(f *frame) outcome { set(f, update(f, get(f))); return outcome{} }
 	}

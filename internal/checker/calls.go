@@ -518,6 +518,7 @@ func (c *Checker) selector(n *ast.Selector, s *scope) *types.Type {
 		return c.enumerator(n, t)
 	}
 	object := c.expression(n.Object, s)
+	n.ObjectType = base(object)
 	if t := member(object, n.Name); t != nil {
 		c.presentInChain(n.Object, object, s)
 		return t

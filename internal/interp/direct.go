@@ -1,0 +1,249 @@
+package interp
+
+import (
+	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
+)
+
+// This file contains the operations that are direct, because the checker has
+// found out the types of the operands: nothing remains to be decided during the
+// execution. Between two int, for example, x + y is just an addition in Go,
+// while in general binaryOperation must examine both values to discover what to
+// do.
+//
+// The operands are computed by functions that return a Go value, such as an
+// int64, instead of a Value. In x*x + y*y, only the final result becomes a Value.
+
+// direct is a function that computes an expression whose type is known.
+type direct[T any] func(f *frame) T
+
+// translateInt translates an expression whose type is int or byte.
+func (in *Interpreter) translateInt(expr ast.Expr) direct[int64] {
+	if n, ok := expr.(*ast.Binary); ok && n.Operands == types.IntType {
+		if operation := in.directInteger(n); operation != nil {
+			return operation
+		}
+	}
+	value := in.translate(expr)
+	return func(f *frame) int64 {
+		v := value(f)
+		// The other functions would notice a value of the wrong type, but the
+		// bits of a float, for example, would give a wrong result.
+		if v.typ != types.IntType && v.typ != types.ByteType {
+			panic("the checker has recorded a wrong type: " + v.typeName() + " instead of int")
+		}
+		return v.asInt()
+	}
+}
+
+// translateFloat translates an expression whose type is one of the predeclared
+// numeric types, and converts its value to float.
+func (in *Interpreter) translateFloat(expr ast.Expr) direct[float64] {
+	if n, ok := expr.(*ast.Binary); ok && n.Operands == types.FloatType {
+		if operation := in.directFloat(n); operation != nil {
+			return operation
+		}
+	}
+	value := in.translate(expr)
+	return func(f *frame) float64 { return value(f).asFloat() }
+}
+
+// translateString translates an expression whose type is string.
+func (in *Interpreter) translateString(expr ast.Expr) direct[string] {
+	value := in.translate(expr)
+	return func(f *frame) string { return value(f).asString() }
+}
+
+// translateDirect translates a binary operation if it is direct. Otherwise, it
+// returns nil.
+func (in *Interpreter) translateDirect(n *ast.Binary) evaluator {
+	if condition := in.directCondition(n); condition != nil {
+		return conditionValue(condition)
+	}
+	switch n.Operands {
+	case types.IntType:
+		if operation := in.directInteger(n); operation != nil {
+			return func(f *frame) Value { return intValue(operation(f)) }
+		}
+	case types.FloatType:
+		if operation := in.directFloat(n); operation != nil {
+			return func(f *frame) Value { return floatValue(operation(f)) }
+		}
+	case types.StringType:
+		if n.Operator == token.Plus {
+			left, right := in.translateString(n.Left), in.translateString(n.Right)
+			return func(f *frame) Value { return stringValue(left(f) + right(f)) }
+		}
+	}
+	return nil
+}
+
+// directInteger translates an operation between two integers whose result is an
+// int. It returns nil for the comparisons.
+func (in *Interpreter) directInteger(n *ast.Binary) direct[int64] {
+	if isComparison(n.Operator) {
+		return nil
+	}
+	pos, operator := n.Pos(), n.Operator
+	left, right := in.translateInt(n.Left), in.translateInt(n.Right)
+	if operation := directArithmetic(operator, left, right); operation != nil {
+		return operation
+	}
+	return func(f *frame) int64 {
+		x := left(f)
+		return integerOperation(pos, operator, x, right(f))
+	}
+}
+
+// directFloat translates an operation between two numbers whose result is a
+// float. It returns nil for the comparisons.
+func (in *Interpreter) directFloat(n *ast.Binary) direct[float64] {
+	if isComparison(n.Operator) {
+		return nil
+	}
+	left, right := in.translateFloat(n.Left), in.translateFloat(n.Right)
+	if n.Operator == token.Slash {
+		return func(f *frame) float64 { return left(f) / right(f) }
+	}
+	return directArithmetic(n.Operator, left, right)
+}
+
+// directArithmetic returns the operations that are the same for int and float,
+// and nil for the others.
+func directArithmetic[T int64 | float64](operator token.Kind, left, right direct[T]) direct[T] {
+	switch operator {
+	case token.Plus:
+		return func(f *frame) T { return left(f) + right(f) }
+	case token.Minus:
+		return func(f *frame) T { return left(f) - right(f) }
+	case token.Star:
+		return func(f *frame) T { return left(f) * right(f) }
+	}
+	return nil
+}
+
+func isComparison(operator token.Kind) bool {
+	switch operator {
+	case token.Equal, token.NotEqual, token.Less, token.LessEqual, token.Greater, token.GreaterEqual:
+		return true
+	}
+	return false
+}
+
+// directCondition translates an expression whose value is certainly a bool, if
+// it can be computed directly. Otherwise, it returns nil.
+func (in *Interpreter) directCondition(expr ast.Expr) direct[bool] {
+	switch n := expr.(type) {
+	case *ast.TypeTest:
+		value, static := in.translate(n.Value), n.Static
+		return func(f *frame) bool { return hasType(value(f), f.actual(static)) }
+	case *ast.Unary:
+		if n.Operator == token.Not && n.Static == types.BoolType {
+			operand := in.translateCondition(n.Operand)
+			return func(f *frame) bool { return !operand(f) }
+		}
+	case *ast.Binary:
+		return in.directBinaryCondition(n)
+	}
+	return nil
+}
+
+// conditionValue returns the evaluator of a condition used as a value.
+func conditionValue(condition direct[bool]) evaluator {
+	return func(f *frame) Value { return boolValue(condition(f)) }
+}
+
+// directBinaryCondition is directCondition for the comparisons, && and ||.
+func (in *Interpreter) directBinaryCondition(n *ast.Binary) direct[bool] {
+	if n.Operands == types.BoolType {
+		left, right := in.translateCondition(n.Left), in.translateCondition(n.Right)
+		switch n.Operator {
+		case token.AndAnd:
+			return func(f *frame) bool { return left(f) && right(f) }
+		case token.OrOr:
+			return func(f *frame) bool { return left(f) || right(f) }
+		case token.Equal:
+			return func(f *frame) bool { return left(f) == right(f) }
+		case token.NotEqual:
+			return func(f *frame) bool { return left(f) != right(f) }
+		}
+	}
+	if !isComparison(n.Operator) {
+		return nil
+	}
+	switch n.Operands {
+	case types.IntType, types.ByteType:
+		return directComparison(n.Operator, in.translateInt(n.Left), in.translateInt(n.Right))
+	case types.FloatType:
+		return directComparison(n.Operator, in.translateFloat(n.Left), in.translateFloat(n.Right))
+	case types.StringType:
+		return directComparison(n.Operator, in.translateString(n.Left), in.translateString(n.Right))
+	}
+	return nil
+}
+
+// directComparison returns a comparison between two operands of the same type.
+func directComparison[T int64 | float64 | string](operator token.Kind, left, right direct[T]) direct[bool] {
+	switch operator {
+	case token.Equal:
+		return func(f *frame) bool { return left(f) == right(f) }
+	case token.NotEqual:
+		return func(f *frame) bool { return left(f) != right(f) }
+	case token.Less:
+		return func(f *frame) bool { return left(f) < right(f) }
+	case token.LessEqual:
+		return func(f *frame) bool { return left(f) <= right(f) }
+	case token.Greater:
+		return func(f *frame) bool { return left(f) > right(f) }
+	default:
+		return func(f *frame) bool { return left(f) >= right(f) }
+	}
+}
+
+// directField returns a function that finds the field x.name of a struct, and the
+// type of the values it can contain. The result is nil if the type of x is not
+// a struct with this field.
+func directField(n *ast.Selector) func(x Value) (*Value, *types.Type) {
+	t := n.ObjectType
+	if t == nil || t.Kind != types.Struct || t.Metamethod("__length") != nil && n.Name == "length" {
+		return nil
+	}
+	member := t.Member(n.Name)
+	if member == nil || !member.IsField {
+		return nil
+	}
+	// The field can belong to an embedded struct: see owner.
+	for _, index := range member.Path {
+		t = t.Fields[index].Type
+	}
+	index := fieldIndex(t, n.Name)
+	return func(x Value) (*Value, *types.Type) {
+		if len(member.Path) > 0 {
+			x = owner(x, member)
+		}
+		// In a generic function, the type of x is an instance of t: its fields
+		// have other types, but the same positions.
+		return &x.asStruct().fields[index], x.typ.Fields[index].Type
+	}
+}
+
+// directMember returns a function that computes x.name, given the value of x, if
+// it is a field of a struct or the length of a string or of an array. Otherwise,
+// it returns nil.
+func directMember(n *ast.Selector) func(x Value) Value {
+	if field := directField(n); field != nil {
+		return func(x Value) Value { value, _ := field(x); return *value }
+	}
+	t := n.ObjectType
+	if t == nil || n.Name != "length" || t.Member("length") != nil || t.Metamethod("__length") != nil {
+		return nil
+	}
+	switch t.Kind {
+	case types.String:
+		return func(x Value) Value { return intValue(int64(len(x.asString()))) }
+	case types.Array:
+		return func(x Value) Value { return intValue(int64(len(x.asArray().elements))) }
+	}
+	return nil
+}

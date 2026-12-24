@@ -46,6 +46,8 @@ Variables are never looked up by name at run time: the resolver, which the inter
 
 The syntax tree is not visited during the execution. The functions `translate...` turn each node into a Go closure that, given a frame, evaluates the expression (`evaluator`) or executes the statement (`executor`). What can be found out in advance must be done by the first, and not by the closure. The body of a function is translated when it is called for the first time, so that what a program does not use costs nothing. A call becomes an `invocation`, with the arguments already in the frame of the function.
 
+Where the checker knows the types, the operations are direct (`direct.go`). It records in `Binary.Operands` and `Update.Operands` the type of an operation between predeclared types, and in `ObjectType` the type of `x` in `x.name` and `x[key]`. The operands are then computed by functions that return an `int64`, a `float64`, a `string` or a `bool` instead of a `Value`, and the position of a field is found by the translation. The general operations, which examine the values, remain for the dynamic code, the generic functions and the declared types, and the results must be the same.
+
 Run-time values are a Go struct that carries the value's actual type and its data. A value entering a typed place (variable, parameter, result, field, element) goes through `store`, which checks it and widens numbers. Structs are slices of values in the order of the fields of their type; maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector.
 
 ## Implementation stages
@@ -70,7 +72,7 @@ Stage 7 translates each node of the syntax tree once into a Go function (a closu
 
 At the end of each part, run `loch run benchmarks/main.loch` and compare the times with the previous ones. The goal after part 3 was that `fib` and `loop` were at least 3 times as fast as before stage 7 (887 and 774 ms on the computer of the owner): they are 4 times as fast. The start of the interpreter must continue to take only a few milliseconds. Stage 7 is released as `v0.7.0` at the end of part 5.
 
-**Current status:** stages 1 to 6 completed, and the planned modules of the standard library: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays`, `std/os`, `std/io`, `std/json` and `std/fmt`. Parts 1 to 3 of stage 7 completed. Update this line as stages are completed.
+**Current status:** stages 1 to 6 completed, and the planned modules of the standard library: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays`, `std/os`, `std/io`, `std/json` and `std/fmt`. Parts 1 to 4 of stage 7 completed. Update this line as stages are completed.
 
 ## Key design decisions
 

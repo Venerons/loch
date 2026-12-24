@@ -1,0 +1,114 @@
+// The interpreter executes these operations directly, because it knows the types
+// of the operands: the results must be the same as those of the operations on
+// dynamic values, which the function "same" compares.
+fn same(static any, dynamic any) string {
+  if static == dynamic && "${static}" == "${dynamic}" { return "${static}" }
+  return "different: ${static} and ${dynamic}"
+}
+
+// Integers.
+fn integers(a int, b int, x any, y any) {
+  println(same(a + b, x + y), same(a - b, x - y), same(a * b, x * y))
+  println(same(a / b, x / y), same(a % b, x % y))
+  println(same(a & b, x & y), same(a | b, x | y), same(a ^ b, x ^ y))
+  println(same(a << 3, x << 3), same(a >> 1, x >> 1))
+  println(a == b, a != b, a < b, a <= b, a > b, a >= b)
+  println(x == y, x != y, x < y, x <= y, x > y, x >= y)
+}
+integers(17, 5, 17, 5)
+// expect: 22 12 85
+// expect: 3 2
+// expect: 1 21 20
+// expect: 136 8
+// expect: false true false false true true
+// expect: false true false false true true
+integers(-7, -7, -7, -7)
+// expect: -14 0 49
+// expect: 1 0
+// expect: -7 -7 0
+// expect: -56 -4
+// expect: true false false true false true
+// expect: true false false true false true
+
+var largest = 9223372036854775807
+println(largest + 1, largest * 2) // expect: -9223372036854775808 -2
+
+// Floats, also mixed with integers.
+fn floats(a float, n int, b byte) {
+  println(a + n, n - a, a * b, a / n, n / a)
+  println(a < n, a > b, n >= a, a == n, a != b)
+  println((n + 1) * a, n / 2 + a)
+}
+floats(2.5, 7, 3)
+// expect: 9.5 4.5 7.5 0.35714285714285715 2.8
+// expect: true false true false true
+// expect: 20 5.5
+
+var not_a_number = 0.0 / 0.0
+println(not_a_number == not_a_number, not_a_number != not_a_number, not_a_number < 1) // expect: false true false
+
+// Bytes wrap around, unless the other operand is an int.
+fn is_byte(x any) bool { return x is byte }
+fn bytes(a byte, b byte, n int) {
+  println(a + b, a + n, a - b, b - a, a > b, a == b, a < n)
+  a += b
+  println(a, is_byte(a))
+  a++
+  println(a)
+}
+bytes(200, 100, 100)
+// expect: 44 300 100 156 true false false
+// expect: 44 true
+// expect: 45
+
+// Strings and booleans.
+fn others(s string, t string, yes bool, no bool) {
+  println(s + t, s == t, s != t, s < t, s >= t, s.length)
+  println(yes && no, yes || no, !yes, yes == no, yes != no, !(yes && !no))
+  s += "!"
+  println(s)
+}
+others("ab", "b", true, false)
+// expect: abb false true true false 2
+// expect: false true false false true false
+// expect: ab!
+
+// The operands are evaluated from left to right, and the second only if needed.
+fn ordered_calls() {
+  var n = 1
+  var next = fn () int { n *= 10; return n }
+  println(n + next(), next() - n, n < next()) // expect: 11 0 true
+  var called = fn (result bool) bool { print("called "); return result }
+  println(called(false) && called(true)) // expect: called false
+  println(called(true) || called(false)) // expect: called true
+}
+ordered_calls()
+
+// The type can be known thanks to a comparison or a test.
+fn narrowed(n ?int, x any, u int | string) {
+  if n != nil { println(n + 1, n > 1) }
+  if x is float { println(x / 2) }
+  if u is int { println(u * 2) } else { println(u + u) }
+}
+narrowed(1, 3.0, 4)
+// expect: 2 false
+// expect: 1.5
+// expect: 8
+narrowed(nil, 3, "a") // expect: aa
+
+// A number has the type required by the context.
+var literal float = -1
+var chosen float = if literal < 0 { 1 } else { -2 }
+println(literal, chosen, -chosen, chosen + 1 / 2) // expect: -1 1 -1 1
+
+// Generic functions do not know the types.
+fn total[T number](a T, b T) T { return a + b * 2 }
+println(total(1, 2), total(1.5, 2), total(byte(100), byte(100))) // expect: 5 5.5 44
+
+// Declared types keep their name.
+type Meters float
+fn is_meters(x any) bool { return x is Meters }
+var distance Meters = 3
+distance += 2
+var longer = distance * 2 > 9
+println(distance, is_meters(distance), longer) // expect: 5 true true

@@ -55,9 +55,11 @@ func (in *Interpreter) translate(expr ast.Expr) evaluator {
 			return value
 		}
 	case *ast.TypeTest:
-		value, static := in.translate(n.Value), n.Static
-		return func(f *frame) Value { return boolValue(hasType(value(f), f.actual(static))) }
+		return conditionValue(in.directCondition(n))
 	case *ast.Unary:
+		if condition := in.directCondition(n); condition != nil {
+			return conditionValue(condition)
+		}
 		pos, operator, operand := n.Pos(), n.Operator, in.translate(n.Operand)
 		return func(f *frame) Value { return in.unaryOperation(pos, operator, operand(f)) }
 	case *ast.Binary:
@@ -222,6 +224,9 @@ func (in *Interpreter) translateStruct(n *ast.StructLit) evaluator {
 }
 
 func (in *Interpreter) translateBinary(n *ast.Binary) evaluator {
+	if operation := in.translateDirect(n); operation != nil {
+		return operation
+	}
 	pos, operator := n.Pos(), n.Operator
 	left, right := in.translate(n.Left), in.translate(n.Right)
 
@@ -275,6 +280,9 @@ func (in *Interpreter) translateIfExpr(n *ast.IfExpr) evaluator {
 
 // translateCondition translates an expression that must be a bool.
 func (in *Interpreter) translateCondition(expr ast.Expr) func(f *frame) bool {
+	if condition := in.directCondition(expr); condition != nil {
+		return condition
+	}
 	pos, condition := expr.Pos(), in.translate(expr)
 	return func(f *frame) bool {
 		value := condition(f)
@@ -290,6 +298,9 @@ func (in *Interpreter) translateSelector(n *ast.Selector) evaluator {
 		return constant(numberValue(n.Static, n.Static.Enumerator(n.Name).Value))
 	}
 	pos, name, object := n.Pos(), n.Name, in.translate(n.Object)
+	if member := directMember(n); member != nil {
+		return func(f *frame) Value { return member(object(f)) }
+	}
 	if !mayBeModule(n.Object) {
 		return func(f *frame) Value { return in.member(pos, object(f), name) }
 	}
@@ -335,6 +346,13 @@ func (in *Interpreter) translateIndex(n *ast.Index) evaluator {
 		return func(f *frame) Value { return in.instantiate(object(f), instance, f) }
 	}
 	key := in.translate(n.Key)
+	if n.ObjectType != nil && n.ObjectType.Kind == types.Array {
+		return func(f *frame) Value {
+			array := object(f).asArray()
+			i := key(f)
+			return array.elements[checkIndex(pos, i, len(array.elements))]
+		}
+	}
 	return func(f *frame) Value {
 		x := object(f)
 		return in.getIndex(pos, x, key(f))
