@@ -1,0 +1,116 @@
+// Measures the speed of the interpreter with some small programs, each of which
+// puts a different part of it to the test.
+//
+//   loch run benchmarks/main.loch [--short] [NAME...]
+//
+// Without names, all the programs are executed. Each one is repeated some times,
+// and the result is the best time, which is the one least disturbed by the rest
+// of the computer. With --short, they are executed only once with little work, to
+// verify that they work.
+import . "std/arrays"
+import . "std/fmt"
+import "std/io"
+import "std/os"
+import . "std/strings"
+import "std/time"
+
+// Function calls, and arithmetic with parameters.
+fn fib(n int) int {
+  if n < 2 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+
+// A loop with a condition, which has new variables at each iteration.
+fn loop(n int) int {
+  var total = 0
+  for i := 0; i < n; i++ {
+    if i % 3 == 0 { total += i }
+  }
+  return total
+}
+
+// The same loop on a range.
+fn range(n int) int {
+  var total = 0
+  for i in 0..<n {
+    if i % 3 == 0 { total += i }
+  }
+  return total
+}
+
+type Point struct { x, y float }
+
+fn (p Point) add(q Point) Point {
+  return Point{x: p.x + q.x, y: p.y + q.y}
+}
+
+// Methods, fields and the creation of structs.
+fn structs(n int) int {
+  var p = Point{x: 0, y: 0}
+  var step = Point{x: 0.5, y: 0.25}
+  for i in 0..<n { p = p.add(step) }
+  return int(p.x)
+}
+
+// Interpolated strings and maps.
+fn text(n int) int {
+  var counts map[string]int = {}
+  for i in 0..<n {
+    var key = "k${i % 1000}"
+    counts[key] = (counts[key] ?? 0) + 1
+  }
+  return counts.length
+}
+
+// Functions called by the standard library, and arrays.
+fn closures(n int) int {
+  var xs []int = []
+  for i in 0..<n { xs.push(i) }
+  return xs
+    .map_all(fn (x) int { return x * 2 })
+    .filter(fn (x) bool { return x % 3 == 0 })
+    .reduce(0, fn (a, b) int { return a + b })
+}
+
+type Benchmark struct {
+  name string
+  run fn(int) int
+  size int
+  short_size int
+}
+
+var benchmarks = [
+  Benchmark{name: "fib", run: fib, size: 30, short_size: 10},
+  Benchmark{name: "loop", run: loop, size: 2000000, short_size: 1000},
+  Benchmark{name: "range", run: range, size: 2000000, short_size: 1000},
+  Benchmark{name: "structs", run: structs, size: 500000, short_size: 1000},
+  Benchmark{name: "text", run: text, size: 500000, short_size: 1000},
+  Benchmark{name: "closures", run: closures, size: 500000, short_size: 1000},
+]
+
+// Returns the best time in milliseconds.
+fn measure(b Benchmark, short bool) float {
+  var size = if short { b.short_size } else { b.size }
+  var best ?float = nil
+  for i in 1..(if short { 1 } else { 5 }) {
+    var start = time.clock()
+    b.run(size)
+    var elapsed = time.clock() - start
+    best = min(best ?? elapsed, elapsed)
+  }
+  return (best ?? 0) * 1000
+}
+
+var short = os.args().has("--short")
+var names = os.args().filter(fn (arg) bool { return arg != "--short" })
+for name in names {
+  if !benchmarks.some(fn (b) bool { return b.name == name }) {
+    io.print_error("unknown benchmark ${name}")
+    os.exit(2)
+  }
+}
+for b in benchmarks {
+  if names.length == 0 || names.has(b.name) {
+    println(b.name.pad_end(10, " "), measure(b, short).fixed(1).pad_start(8, " "), "ms")
+  }
+}

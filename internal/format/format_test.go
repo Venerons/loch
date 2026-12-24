@@ -693,7 +693,7 @@ func comments(t *testing.T, source string) []string {
 // scripts calls test for all the scripts in testdata that are syntactically
 // valid, and for the programs in examples.
 func scripts(t *testing.T, test func(t *testing.T, source string)) {
-	for _, directory := range []string{"testdata", "examples"} {
+	for _, directory := range []string{"testdata", "examples", "benchmarks"} {
 		scriptsIn(t, filepath.Join("..", "..", directory), test)
 	}
 }

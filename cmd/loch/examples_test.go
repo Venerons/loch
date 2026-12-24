@@ -277,6 +277,28 @@ func TestTiny(t *testing.T) {
 	}
 }
 
+// TestBenchmarks verifies that the program that measures the speed of the
+// interpreter works. It does not consider the times.
+func TestBenchmarks(t *testing.T) {
+	const path = "../benchmarks/main.loch"
+	names := func(output string) string {
+		var names []string
+		for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+			names = append(names, strings.Fields(line)[0])
+		}
+		return strings.Join(names, " ")
+	}
+	if output, status := runExample(t, path, "--short"); status != 0 || names(output) != "fib loop range structs text closures" {
+		t.Errorf("got status %d and output\n%s", status, output)
+	}
+	if output, status := runExample(t, path, "loop", "--short", "fib"); status != 0 || names(output) != "fib loop" {
+		t.Errorf("got status %d and output\n%s", status, output)
+	}
+	if output, status := runExample(t, path, "fibs"); status != 2 || output != "unknown benchmark fibs\n" {
+		t.Errorf("got status %d and output\n%s", status, output)
+	}
+}
+
 const testIssues = `[
 	{"number": 1, "title": "Crash on empty files", "state": "open", "labels": [{"name": "bug"}, {"name": "parser"}],
 		"assignee": {"login": "grace"}, "milestone": {"title": "1.0", "due_on": "2027-01-31T08:00:00Z"},

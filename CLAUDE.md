@@ -36,6 +36,7 @@ internal/format/   canonical format of the source code, for loch fmt
 internal/stdlib/   standard library modules, as .loch files that declare the functions implemented in internal/interp
 testdata/          Loch test scripts with expected output
 examples/          real programs written in Loch, one for each directory
+benchmarks/        a Loch program that measures the speed of the interpreter
 ```
 
 The checker records the types that it finds in the fields `Static` of the syntax tree, and the interpreter relies on them: a program must always be checked before it is executed. Both use the types of `internal/types`.
@@ -97,6 +98,7 @@ var x int = "a"  // expect check error: cannot use
   `// expect: TEXT` matches one line of standard output, in order. `// expect runtime error: TEXT` and `// expect check error: TEXT` match a substring of the error message, and the error must occur on that line. A script can expect several check errors, one for each line, and must then expect all of them. Modules that are only imported by other scripts go in directories named `lib`, which the test does not execute. Scripts in directories named `strict` are checked in strict mode. Each script receives as its argument, `os.args()[0]`, the path of an empty temporary directory, for those that create files. The comments `// input: TEXT` are the lines of its standard input, and what it writes to standard error is part of the output to compare.
 - Every new language feature comes with test scripts, including the error cases. A Go test verifies that all the scripts are in the canonical format: run `loch fmt` on them. The standard library is tested by the scripts in `testdata/library`.
 - The programs in `examples` show how Loch is meant to be written, and put it to the test. `cmd/loch/examples_test.go` runs them in strict mode. When something in the language makes them awkward, do not hide it with a workaround: tell the owner.
+- `cmd/loch/examples_test.go` also verifies that the benchmarks work, but not their times.
 - New syntax must also be formatted correctly: add it to the tests of `internal/format`.
 
 ## Error messages
