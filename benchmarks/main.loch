@@ -38,6 +38,39 @@ fn range(n int) int {
   return total
 }
 
+// Arithmetic with floats: the points of the Mandelbrot set in a grid.
+fn floats(n int) int {
+  var inside = 0
+  for i in 0..<n {
+    var a = float(i % 100) / 40 - 2
+    var b = float(i / 100 % 100) / 50 - 1
+    var x, y = 0.0, 0.0
+    var steps = 0
+    for steps < 50 && x * x + y * y <= 4 {
+      var next = x * x - y * y + a
+      y = 2 * x * y + b
+      x = next
+      steps++
+    }
+    if steps == 50 { inside++ }
+  }
+  return inside
+}
+
+// Reading and writing the elements of an array: the prime numbers less than n.
+fn arrays(n int) int {
+  var composite []bool = []
+  for i in 0..<n { composite.push(false) }
+  var count = 0
+  for i in 2..<n {
+    if !composite[i] {
+      count++
+      for j := i * i; j < n; j += i { composite[j] = true }
+    }
+  }
+  return count
+}
+
 type Point struct { x, y float }
 
 fn (p Point) add(q Point) Point {
@@ -83,6 +116,8 @@ var benchmarks = [
   Benchmark{name: "fib", run: fib, size: 30, short_size: 10},
   Benchmark{name: "loop", run: loop, size: 2000000, short_size: 1000},
   Benchmark{name: "range", run: range, size: 2000000, short_size: 1000},
+  Benchmark{name: "floats", run: floats, size: 50000, short_size: 100},
+  Benchmark{name: "arrays", run: arrays, size: 300000, short_size: 1000},
   Benchmark{name: "structs", run: structs, size: 500000, short_size: 1000},
   Benchmark{name: "text", run: text, size: 500000, short_size: 1000},
   Benchmark{name: "closures", run: closures, size: 500000, short_size: 1000},
