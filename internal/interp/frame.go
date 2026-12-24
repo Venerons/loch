@@ -110,19 +110,3 @@ func (in *Interpreter) variable(location *ast.Location, f *frame) *Value {
 	}
 	return nil
 }
-
-// declare creates a variable of the current function or of the module. The
-// location is nil for the blank identifier, which is ignored.
-func (f *frame) declare(location *ast.Location, value Value) {
-	if location == nil {
-		return
-	}
-	switch location.Kind {
-	case ast.Local:
-		f.locals[location.Index] = value
-	case ast.Cell:
-		f.cells[location.Index] = &value
-	default: // the other kinds are not declared by the function
-		f.function.module.variables[location.Index] = &variable{value: value, typ: location.Static}
-	}
-}

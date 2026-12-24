@@ -25,7 +25,7 @@ func (in *Interpreter) executeModule(module *loader.Module, variables *namespace
 	f := newFrame(file.Frame, &Function{module: variables})
 	in.declareAll(file.Statements, f)
 	if file.HasDefer {
-		in.withDeferred(f, func() outcome { in.executeTopLevel(file, variables, f); return outcome{} })
+		in.withDeferred(f, func(f *frame) outcome { in.executeTopLevel(file, variables, f); return outcome{} })
 	} else {
 		in.executeTopLevel(file, variables, f)
 	}
@@ -38,7 +38,7 @@ func (in *Interpreter) executeTopLevel(file *ast.File, variables *namespace, f *
 		switch n := statement.(type) {
 		case *ast.FunctionDecl: // already declared by declareAll
 		case *ast.ExprStmt:
-			values := in.executeExpression(n, f)
+			values := in.translateAll(n.Expr)(f)
 			if variables != in.session {
 				continue
 			}
@@ -46,7 +46,7 @@ func (in *Interpreter) executeTopLevel(file *ast.File, variables *namespace, f *
 				fmt.Fprintln(in.output, in.toLiteral(n.Pos(), value))
 			}
 		default:
-			in.execute(statement, f)
+			in.translateStatement(statement)(f)
 		}
 	}
 }

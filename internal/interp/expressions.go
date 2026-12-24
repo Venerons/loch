@@ -21,28 +21,6 @@ type evaluator func(f *frame) Value
 // listEvaluator computes the values of a list of expressions.
 type listEvaluator func(f *frame) []Value
 
-// evaluate computes the value of an expression that belongs to a statement.
-func (in *Interpreter) evaluate(expr ast.Expr, f *frame) Value {
-	return translated(in, expr, func() evaluator { return in.translate(expr) })(f)
-}
-
-// evaluateExactly computes the values of the list of expressions that belongs to
-// a statement, which must be as many as required.
-func (in *Interpreter) evaluateExactly(n ast.Stmt, count int, list []ast.Expr, f *frame) []Value {
-	return translated(in, n, func() listEvaluator { return in.translateExactly(count, n.Pos(), list) })(f)
-}
-
-// translated returns the translation of a part of a statement. The statements
-// are not translated yet, so they need someone who remembers it.
-func translated[T any](in *Interpreter, n ast.Node, translate func() T) T {
-	if translation, ok := in.translations[n]; ok {
-		return translation.(T)
-	}
-	translation := translate()
-	in.translations[n] = translation
-	return translation
-}
-
 // translate returns the evaluator of an expression, or nil if the expression is
 // missing.
 func (in *Interpreter) translate(expr ast.Expr) evaluator {
@@ -85,7 +63,7 @@ func (in *Interpreter) translate(expr ast.Expr) evaluator {
 	case *ast.Binary:
 		return in.translateBinary(n)
 	case *ast.IfExpr:
-		return in.translateIf(n)
+		return in.translateIfExpr(n)
 	case *ast.Selector:
 		return in.translateSelector(n)
 	case *ast.OptionalChain:
@@ -276,7 +254,7 @@ func (in *Interpreter) translateBinary(n *ast.Binary) evaluator {
 	}
 }
 
-func (in *Interpreter) translateIf(n *ast.IfExpr) evaluator {
+func (in *Interpreter) translateIfExpr(n *ast.IfExpr) evaluator {
 	// The branches can have different types, such as int and float.
 	branch := func(expr ast.Expr) evaluator {
 		pos, value, static := expr.Pos(), in.translate(expr), n.Static
@@ -284,11 +262,10 @@ func (in *Interpreter) translateIf(n *ast.IfExpr) evaluator {
 			return store(pos, value(f), f.actual(static), "the result of the if expression")
 		}
 	}
+	init := in.translateInit(n.Init)
 	condition, then, otherwise := in.translateCondition(n.Condition), branch(n.Then), branch(n.Else)
 	return func(f *frame) Value {
-		if n.Init != nil {
-			in.execute(n.Init, f)
-		}
+		init(f)
 		if condition(f) {
 			return then(f)
 		}
@@ -367,6 +344,15 @@ func (in *Interpreter) translateIndex(n *ast.Index) evaluator {
 func (in *Interpreter) translateSpawn(n *ast.Spawn, detached bool) evaluator {
 	pos, call, static := n.Call.Pos(), in.translateCall(n.Call), n.Static
 	return func(f *frame) Value { return in.spawn(pos, call(f), f.actual(static), detached) }
+}
+
+// translateValue translates an expression that must have exactly one value. The
+// position is that of the errors about the number of results, if it is a call.
+func (in *Interpreter) translateValue(expr ast.Expr, user token.Position) evaluator {
+	if call, ok := expr.(*ast.Call); ok {
+		return in.translateSingle(call, user)
+	}
+	return in.translate(expr)
 }
 
 // translateSingle translates a call whose only result is used as a value. The
@@ -467,9 +453,9 @@ func (in *Interpreter) translateExactly(count int, pos token.Position, list []as
 	}
 }
 
-// translateStatement translates an expression used as a statement. The functions
-// that it calls can return any number of values.
-func (in *Interpreter) translateStatement(expr ast.Expr) listEvaluator {
+// translateAll translates an expression used as a statement. The functions that
+// it calls can return any number of values.
+func (in *Interpreter) translateAll(expr ast.Expr) listEvaluator {
 	switch n := expr.(type) {
 	case *ast.Spawn:
 		spawn := in.translateSpawn(n, true)
@@ -480,7 +466,7 @@ func (in *Interpreter) translateStatement(expr ast.Expr) listEvaluator {
 			return func(f *frame) []Value { return in.results(pos, call(f)) }
 		}
 	case *ast.OptionalChain:
-		object, rest := in.translateObject(n), in.translateStatement(n.Rest)
+		object, rest := in.translateObject(n), in.translateAll(n.Rest)
 		return func(f *frame) []Value {
 			if !object(f) {
 				return []Value{nilValue}
@@ -492,24 +478,32 @@ func (in *Interpreter) translateStatement(expr ast.Expr) listEvaluator {
 	return func(f *frame) []Value { return []Value{value(f)} }
 }
 
-// executeExpression executes an expression used as a statement, and returns its
-// values.
-func (in *Interpreter) executeExpression(n *ast.ExprStmt, f *frame) []Value {
-	return translated(in, n, func() listEvaluator { return in.translateStatement(n.Expr) })(f)
+// translateExpression translates an expression used as a statement, whose values
+// are ignored.
+func (in *Interpreter) translateExpression(expr ast.Expr) executor {
+	if n, ok := expr.(*ast.Call); ok && n.Static == nil {
+		pos, call := n.Pos(), in.translateCall(n)
+		return func(f *frame) outcome { in.execute(pos, call(f)); return outcome{} }
+	}
+	values := in.translateAll(expr)
+	return func(f *frame) outcome { values(f); return outcome{} }
 }
 
-// evaluateRange returns the first and last integer of a range. If the range is
-// empty, high is less than low.
-func (in *Interpreter) evaluateRange(r *ast.Range, f *frame) (low, high int64) {
-	low = checkInteger(r.Pos(), in.evaluate(r.Low, f), "the start of a range")
-	high = checkInteger(r.Pos(), in.evaluate(r.High, f), "the end of a range")
-	if r.HalfOpen {
-		if high <= low {
-			return 0, -1 // empty; high - 1 could wrap around
+// translateRange returns a function that computes the first and last integer of
+// a range. If the range is empty, high is less than low.
+func (in *Interpreter) translateRange(n *ast.Range) func(f *frame) (low, high int64) {
+	pos, halfOpen, start, end := n.Pos(), n.HalfOpen, in.translate(n.Low), in.translate(n.High)
+	return func(f *frame) (low, high int64) {
+		low = checkInteger(pos, start(f), "the start of a range")
+		high = checkInteger(pos, end(f), "the end of a range")
+		if halfOpen {
+			if high <= low {
+				return 0, -1 // empty; high - 1 could wrap around
+			}
+			high--
 		}
-		high--
+		return low, high
 	}
-	return low, high
 }
 
 // newFunction creates a function, which remembers the variables it uses among

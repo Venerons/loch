@@ -4,7 +4,6 @@ import (
 	"math/rand/v2"
 	"slices"
 
-	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
@@ -204,43 +203,4 @@ func (in *Interpreter) channelMember(x Value, name string) (value Value, found b
 		})
 	}
 	return nilValue, false
-}
-
-func (in *Interpreter) executeSelect(n *ast.Select, f *frame) outcome {
-	var operations []operation
-	var clauses []*ast.SelectCase // those of the operations
-	var chosen *ast.SelectCase    // the default clause, unless there is a better one
-	for _, clause := range n.Cases {
-		if clause.Default {
-			chosen = clause
-			continue
-		}
-		channel := in.evaluate(clause.Channel, f)
-		switch channel.kind() {
-		case types.Channel:
-		case types.Nil:
-			throw(clause.Channel.Pos(), types.NilError, "a case of select requires a channel, not nil")
-		default:
-			throw(clause.Channel.Pos(), types.TypeError, "a case of select requires a channel, not %s", channel.typeName())
-		}
-		o := operation{channel: channel.asChannel()}
-		if clause.Value != nil {
-			o.isSend = true
-			o.value = store(clause.Value.Pos(), in.evaluate(clause.Value, f), channel.typ.Element, "the channel")
-		}
-		operations = append(operations, o)
-		clauses = append(clauses, clause)
-	}
-
-	index, value, ok := in.choose(n.Pos(), operations, chosen == nil)
-	if index >= 0 {
-		chosen = clauses[index]
-		if operations[index].isSend && !ok {
-			throw(chosen.Channel.Pos(), types.ChannelError, "cannot send on a closed channel")
-		}
-	}
-	if chosen.Location != nil {
-		f.declare(chosen.Location, value)
-	}
-	return in.executeClause(chosen.Body, n.Label, f)
 }

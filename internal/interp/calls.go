@@ -13,6 +13,7 @@ import (
 // common.
 type code struct {
 	literal *ast.FunctionLit
+	body    executor // nil until the first call: see bodyOf
 	// cells contains the parameters that are used by inner functions, and must
 	// be moved to a cell.
 	cells []int
@@ -36,6 +37,14 @@ func (in *Interpreter) codeOf(literal *ast.FunctionLit) *code {
 		in.codes[literal] = c
 	}
 	return c
+}
+
+// bodyOf returns the executor of the body of a function.
+func (in *Interpreter) bodyOf(c *code) executor {
+	if c.body == nil {
+		c.body = in.translateBlock(c.literal.Body)
+	}
+	return c.body
 }
 
 // newFrame returns the frame for a call to a function that has this code. Its
@@ -269,6 +278,16 @@ func (in *Interpreter) results(pos token.Position, call invocation) []Value {
 	return results
 }
 
+// execute executes a call, ignoring its results.
+func (in *Interpreter) execute(pos token.Position, call invocation) {
+	if call.frame == nil {
+		in.results(pos, call)
+		return
+	}
+	in.run(pos, call.frame)
+	call.frame.release()
+}
+
 // result executes a call that must have exactly one result, and returns it. The
 // position called user is that of what requires a single result.
 func (in *Interpreter) result(pos token.Position, call invocation, user token.Position) Value {
@@ -363,13 +382,12 @@ func (in *Interpreter) run(pos token.Position, f *frame) {
 	if name == "" {
 		name = "fn"
 	}
-	literal := function.code.literal
-	if literal.Yields > 0 {
+	if function.code.literal.Yields > 0 {
 		f.result = in.newIterator(name, f)
 		return
 	}
 	in.current.calls = append(in.current.calls, call{name: name, pos: pos})
-	in.executeBlock(literal.Body, f)
+	in.bodyOf(function.code)(f)
 	// If the body throws an exception this line is not reached: see attempt.
 	in.current.calls = in.current.calls[:len(in.current.calls)-1]
 }

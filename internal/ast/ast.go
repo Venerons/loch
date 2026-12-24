@@ -538,12 +538,14 @@ type (
 	Return struct {
 		At
 		Values []Expr
+		Count  int // the number of results of the function, set by the resolver
 	}
 
 	// Yield produces the next value, or pair of values, of an iterator.
 	Yield struct {
 		At
 		Values []Expr
+		Count  int // the number of values that the iterator gives, set by the resolver
 	}
 
 	Throw struct {

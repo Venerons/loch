@@ -64,8 +64,9 @@ type resolver struct {
 // level of the module counts as a function too.
 type function struct {
 	enclosing *function // nil for the top level of the module
-	scope     *scope    // the innermost block being examined
-	next      int       // the first free index
+	literal   *ast.FunctionLit
+	scope     *scope // the innermost block being examined
+	next      int    // the first free index
 	frame     ast.Frame
 
 	// captured is the future FunctionLit.Captured, and captures contains the
@@ -217,7 +218,7 @@ func (r *resolver) functionLiteral(n *ast.FunctionLit, method *ast.MethodDecl) {
 	if n.Body == nil {
 		return
 	}
-	r.function = &function{enclosing: r.function, scope: &scope{}}
+	r.function = &function{enclosing: r.function, literal: n, scope: &scope{}}
 	n.Parameters = nil
 	addParameter := func(name string, t *types.Type) {
 		location := r.declare(name, t)
@@ -339,8 +340,10 @@ func (r *resolver) statement(statement ast.Stmt) {
 		})
 	case *ast.Break, *ast.Continue:
 	case *ast.Return:
+		n.Count = len(r.function.literal.Static.Results)
 		r.expressions(n.Values)
 	case *ast.Yield:
+		n.Count = len(r.function.literal.Iterator.Results)
 		r.expressions(n.Values)
 	case *ast.Throw:
 		r.expression(n.Value)

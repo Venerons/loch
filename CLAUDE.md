@@ -44,7 +44,7 @@ The checker records the types that it finds in the fields `Static` of the syntax
 
 Variables are never looked up by name at run time: the resolver, which the interpreter calls before executing each module, records an `ast.Location` for each name. A call has a `frame` with its variables, by index. The frame of a call that has ended is used again by the next calls of the same function, so nothing can refer to it afterwards: the variables that an inner function uses are in cells of their own, which are created again whenever the declaration is executed, and at each iteration of a `for` with three parts; a function carries the cells it uses. The variables of a module are in its `namespace`, where they are missing until their declaration is executed.
 
-Expressions are translated, the first time that they are needed, into Go closures: the functions `translate...` return an `evaluator`, which computes the value given a frame. What can be found out in advance must be done by the first, and not by the second. A call becomes an `invocation`, with the arguments already in the frame of the function. Statements are still executed by visiting the syntax tree, and find the translations of their expressions in the table `translations`, until part 3 of stage 7.
+The syntax tree is not visited during the execution. The functions `translate...` turn each node into a Go closure that, given a frame, evaluates the expression (`evaluator`) or executes the statement (`executor`). What can be found out in advance must be done by the first, and not by the closure. The body of a function is translated when it is called for the first time, so that what a program does not use costs nothing. A call becomes an `invocation`, with the arguments already in the frame of the function.
 
 Run-time values are a Go struct that carries the value's actual type and its data. A value entering a typed place (variable, parameter, result, field, element) goes through `store`, which checks it and widens numbers. Structs are slices of values in the order of the fields of their type; maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector.
 
@@ -68,9 +68,9 @@ Stage 7 translates each node of the syntax tree once into a Go function (a closu
 4. direct operations where the checker knows the types, such as two `int` operands;
 5. combined operations, only where the benchmarks show a benefit.
 
-At the end of each part, run `loch run benchmarks/main.loch` and compare the times with the previous ones. After part 3, `fib` and `loop` must be at least 3 times as fast as before stage 7 (887 and 774 ms on the computer of the owner); otherwise, stop and discuss it. The start of the interpreter must continue to take only a few milliseconds. Stage 7 is released as `v0.7.0` at the end of part 5.
+At the end of each part, run `loch run benchmarks/main.loch` and compare the times with the previous ones. The goal after part 3 was that `fib` and `loop` were at least 3 times as fast as before stage 7 (887 and 774 ms on the computer of the owner): they are 4 times as fast. The start of the interpreter must continue to take only a few milliseconds. Stage 7 is released as `v0.7.0` at the end of part 5.
 
-**Current status:** stages 1 to 6 completed, and the planned modules of the standard library: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays`, `std/os`, `std/io`, `std/json` and `std/fmt`. Parts 1 and 2 of stage 7 completed. Update this line as stages are completed.
+**Current status:** stages 1 to 6 completed, and the planned modules of the standard library: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/strings`, `std/arrays`, `std/os`, `std/io`, `std/json` and `std/fmt`. Parts 1 to 3 of stage 7 completed. Update this line as stages are completed.
 
 ## Key design decisions
 

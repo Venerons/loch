@@ -1,0 +1,63 @@
+// break, continue and return cross all the statements between them and the one
+// they refer to. A deferred call is executed at the end of its block, so at
+// each iteration.
+import "std/errors"
+
+fn jumps(x any) string {
+  var ch = channel[any](1)
+  outer: for i := 0; i < 4; i++ {
+    defer print("post", i, "")
+    for c in "ab" {
+      ch.send(x)
+      select {
+        case v := ch.receive():
+          switch y := v.(type) {
+            case int:
+              try {
+                defer print("deferred", c, "")
+                switch {
+                  case y == i: continue outer
+                  case i == 2: break outer
+                  case y > 9: return "returned ${i}${c}"
+                  default: break
+                }
+                print("tried", c, "")
+              } catch e { println("never") }
+            case string: throw errors.new("${y} ${i}${c}")
+            default: break
+          }
+          print("next", c, "")
+      }
+    }
+  }
+  return "end"
+}
+println(jumps(0))
+// expect: deferred a post 0 tried a deferred a next a tried b deferred b next b post 1 deferred a post 2 end
+println(jumps(10))                                     // expect: deferred a post 0 returned 0a
+println(jumps(1.5))                                    // expect: next a next b post 0 next a next b post 1 next a next b post 2 next a next b post 3 end
+try { jumps("text") } catch e { println(e.message()) } // expect: post 0 text 0a
+
+// The value of a return statement is computed before the deferred calls, and is
+// replaced only by another return.
+fn last() any {
+  var n = 1
+  for {
+    defer fn () { n = 10 }()
+    try {
+      if n == 1 { throw errors.new("one") }
+    } catch e {
+      n++
+      return [n, e.message()]
+    }
+  }
+}
+println(last()) // expect: [2, "one"]
+
+// The operands of a target are evaluated once, before the values.
+var log = []
+fn note(x int) int { log.push(x); return x }
+var grid = [[1, 2], [3, 4]]
+grid[note(1)][note(0)] += note(5)
+grid[note(0)][note(1)], grid[note(1)][note(1)] = note(7), note(8)
+println(grid, log) // expect: [[1, 7], [8, 8]] [1, 0, 5, 0, 1, 1, 1, 7, 8]
