@@ -60,7 +60,7 @@ Follow SPEC.md, Appendix B. Each stage must leave a working interpreter with pas
 4. **Checker**: static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
 5. **Concurrency**: tasks (`spawn`, `wait`) with cooperative scheduling, channels, `select`, `std/sync`, `std/time`.
 6. **Advanced features**: union types (before generics, whose constraints use them), iterator functions, metamethods, generics, `loch fmt`.
-7. **Beyond**: a faster interpreter, based on closures, and then optional experiments such as true parallelism.
+7. **Speed**: a faster interpreter, based on closures.
 
 Stage 7 translates each node of the syntax tree once into a Go function (a closure) that executes it, instead of examining the node each time. The owner chose closures over a bytecode VM: the prototypes had the same speed, because the gain comes from knowing positions and types in advance, and closures need less code, with exceptions, `defer` and iterators still based on those of Go. There is only one interpreter, which was transformed a part at a time without changing the language:
 
@@ -72,7 +72,7 @@ Stage 7 translates each node of the syntax tree once into a Go function (a closu
 
 The result is that `fib` is 6 times as fast as before, and `loop` more than 30 times. After a change to the interpreter, run `loch run benchmarks/main.loch` and compare the times with those of the previous version, on the same computer. The start of the interpreter must continue to take only a few milliseconds. These optimizations were tried and rejected, because they gained too little for the code they need: remembering the last method found by each call, a separate path for the calls of a plain name, and an `if` without `else` as a special case.
 
-**Current status:** stages 1 to 6 completed, and the planned modules of the standard library: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/random`, `std/strings`, `std/arrays`, `std/os`, `std/io`, `std/json`, `std/fmt` and `std/cli`. The faster interpreter of stage 7 completed; its optional experiments have not been started. Update this line as stages are completed.
+**Current status:** all the stages completed, and the planned modules of the standard library: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/random`, `std/strings`, `std/arrays`, `std/os`, `std/io`, `std/json`, `std/fmt` and `std/cli`. Update this line when something is added.
 
 ## Key design decisions
 
@@ -99,7 +99,7 @@ The result is that `fib` is 6 times as fast as before, and `loop` more than 30 t
 - **Syntax**: braces with automatic semicolon insertion, as in Go, except that a line beginning with `?.`, or with a period and a name or `(`, continues the previous one; one keyword per concept (`fn`, `bool`, `string`): `type A T` creates a new type, `alias A = T` gives another name to a type. Keywords can be the names of fields and map entries. In struct and map literals, `{x, y}` stands for `{x: x, y: y}`.
 - **Formatting**: Loch code (examples, test scripts, `loch fmt` output) is indented with two spaces, and `case` clauses are indented inside `switch` and `select`. `loch fmt` works on tokens, not on the syntax tree: it only changes white space and redundant semicolons, never splits or joins lines, and never changes comments and literals. The format has no options; `--check` only lists the files to format. This does not apply to the Go sources, which follow `gofmt`.
 
-Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, `WaitGroup` (an array of tasks is enough), methods with their own type parameters (use a function), generic declarations inside functions, `__lt` and `__le`, the method `sort` of arrays (algorithms belong to the standard library), the built-in functions `make` and `close`, truthiness, `when`, the ternary operator `a ? b : c` (use an if expression).
+Rejected alternatives, not to be reintroduced: fallible functions (`!T`, `try` expressions, `fail`), `panic`/`recover`, `finally`, `pub`, `const`, pointers, fixed-size arrays, multiple integer widths, significant whitespace, `async`/`await`, the `go` keyword and the term "goroutine" for Loch tasks, the `<-` operator, the `chan` keyword, `WaitGroup` (an array of tasks is enough), tasks that run in parallel (cooperative scheduling excludes data races), methods with their own type parameters (use a function), generic declarations inside functions, `__lt` and `__le`, the method `sort` of arrays (algorithms belong to the standard library), the built-in functions `make` and `close`, truthiness, `when`, the ternary operator `a ? b : c` (use an if expression).
 
 ## Testing
 

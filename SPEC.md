@@ -2782,4 +2782,4 @@ Stage | Content
 4. Checker | Static types, inference, optional types and narrowing, run-time checks at boundaries, definite assignment, strict mode.
 5. Concurrency | Tasks with cooperative scheduling, `wait`, channels, `select`, `std/sync`, `std/time`.
 6. Advanced features | Union types, iterator functions, metamethods, generics, `loch fmt`.
-7. Beyond | A faster interpreter, which translates the syntax tree of a program into functions of the implementation language (closures) before executing it. Optional experiments: true parallelism.
+7. Speed | A faster interpreter, which translates the syntax tree of a program into functions of the implementation language (closures) before executing it.
