@@ -2480,7 +2480,7 @@ Command | Description
 --- | ---
 `loch run file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
 `loch check file.loch` | Checks a program without running it.
-`loch fmt [--check] file.loch…` | Rewrites source files in the [canonical format](#formatting).
+`loch fmt [--check] path…` | Rewrites source files in the [canonical format](#formatting). For a directory, it considers all the `.loch` files that it contains.
 `loch version` | Prints the version of Loch, such as `loch v0.1.0`.
 `loch` | Starts an interactive session (REPL).
 
@@ -2548,7 +2548,7 @@ fn area(w int, h int) int {
 
 `loch fmt` never changes the text of comments, except for the spaces at their end, and that of literals. In particular, the lines of a raw string literal are left as they are, because their white space is part of the value.
 
-`loch fmt` rewrites the files that are not in the canonical format and prints their names. With the option `--check` it only prints the names, without changing the files. It does not check types, but a file that contains a syntax error is reported and left as it is, while the others are formatted. The exit status is `2` if there were errors; otherwise it is `1` if `--check` found files to format, and `0` in all the other cases.
+`loch fmt` rewrites the files that are not in the canonical format and prints their names. Its arguments are files or directories: for a directory, it considers all the files with extension `.loch` in it and in its subdirectories, except those whose name, or that of a subdirectory that contains them, begins with a period. With the option `--check` it only prints the names, without changing the files. It does not check types, but a file that contains a syntax error is reported and left as it is, while the others are formatted. The exit status is `2` if there were errors; otherwise it is `1` if `--check` found files to format, and `0` in all the other cases.
 
 ## Interactive session
 

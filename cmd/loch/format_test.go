@@ -2,6 +2,8 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -24,6 +26,9 @@ func TestFormatFiles(t *testing.T) {
 		{"syntax error", []string{"wrong.loch", "messy.loch"}, 2, formatted},
 		{"check with a syntax error", []string{"--check", "wrong.loch", "messy.loch"}, 2, unformatted},
 		{"missing file", []string{"none.loch", "messy.loch"}, 2, formatted},
+		{"directory", []string{"."}, 2, formatted}, // it also contains wrong.loch
+		{"check a directory", []string{"--check", "."}, 2, unformatted},
+		{"missing directory", []string{"none/", "messy.loch"}, 2, formatted},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -50,5 +55,34 @@ func TestFormatFiles(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSourceFiles(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, name := range []string{
+		"main.loch", "notes.txt", ".hidden.loch", "lib/a.loch", "lib/deep/b.loch", "lib/.git/c.loch", ".cache/d.loch",
+	} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct{ paths, want []string }{
+		{[]string{"."}, []string{"lib/a.loch", "lib/deep/b.loch", "main.loch"}},
+		{[]string{"main.loch", "lib"}, []string{"main.loch", "lib/a.loch", "lib/deep/b.loch"}},
+		// What is explicitly requested is never ignored.
+		{[]string{"notes.txt", ".hidden.loch", ".cache"}, []string{"notes.txt", ".hidden.loch", ".cache/d.loch"}},
+	}
+	for _, test := range tests {
+		files, errs := sourceFiles(test.paths)
+		if !slices.Equal(files, test.want) || len(errs) > 0 {
+			t.Errorf("sourceFiles(%q) = %q, %v, want %q", test.paths, files, errs, test.want)
+		}
+	}
+	if files, errs := sourceFiles([]string{"none", "lib"}); len(files) != 2 || len(errs) != 1 {
+		t.Errorf("with a missing directory: got %q, %v", files, errs)
 	}
 }

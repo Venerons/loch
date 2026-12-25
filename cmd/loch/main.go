@@ -7,8 +7,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime/debug"
+	"strings"
 
 	"github.com/venerons/loch/internal/checker"
 	"github.com/venerons/loch/internal/format"
@@ -24,7 +27,8 @@ Usage:
 	loch                                 start an interactive session
 	loch run [--strict] FILE [ARGS...]   check and run a program
 	loch check [--strict] FILE           check a program without running it
-	loch fmt [--check] FILE...           format source files, or only list those to format
+	loch fmt [--check] PATH...           format source files, or only list those to format;
+	                                     for a directory, all the .loch files in it
 	loch version                         show the version of Loch
 	loch help                            show this help
 `
@@ -132,7 +136,12 @@ func formatFiles(arguments []string) int {
 	}
 
 	status := 0
-	for _, file := range flags.Args() {
+	files, errs := sourceFiles(flags.Args())
+	for _, err := range errs {
+		fmt.Fprintln(os.Stderr, err)
+		status = 2
+	}
+	for _, file := range files {
 		changed, err := formatFile(file, !*onlyCheck)
 		switch {
 		case err != nil:
@@ -146,6 +155,29 @@ func formatFiles(arguments []string) int {
 		}
 	}
 	return status
+}
+
+// sourceFiles replaces each directory in a list of paths with the source files
+// that it and its subdirectories contain, except the hidden ones. It also returns
+// the errors about the paths that cannot be read.
+func sourceFiles(paths []string) (files []string, errs []error) {
+	for _, root := range paths {
+		filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			isHidden := path != root && strings.HasPrefix(entry.Name(), ".")
+			switch {
+			case err != nil:
+				errs = append(errs, err)
+			case entry.IsDir():
+				if isHidden {
+					return filepath.SkipDir
+				}
+			case path == root, filepath.Ext(path) == ".loch" && !isHidden:
+				files = append(files, path)
+			}
+			return nil
+		})
+	}
+	return files, errs
 }
 
 // formatFile formats a file, and rewrites it if write is true. It reports
