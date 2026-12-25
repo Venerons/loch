@@ -1,0 +1,61 @@
+import . "std/arrays"
+import "std/random"
+import . "./maze"
+
+// Creates a maze with the given number of rooms in each row and in each column.
+//
+// The rooms are the cells whose coordinates are both odd, and at first a wall
+// surrounds each of them. We walk at random from a room to one never seen before,
+// opening the wall between them, and go back when there are none nearby. At the end,
+// every room can be reached from all the others.
+export fn generate(columns int, rows int) Maze {
+  var costs [][]?int = []
+  for _ in 0..2 * rows { costs.push(filled[?int](2 * columns + 1, nil)) }
+  var start = Position{x: 1, y: 1}
+  costs[start.y][start.x] = 1
+
+  var path = [start]
+  for path.length > 0 {
+    var room = path[path.length - 1]
+    var closed = closed_rooms(costs, room)
+    if closed.length == 0 {
+      path.pop()
+      continue
+    }
+    var next = closed.random_item()
+    costs[(room.y + next.y) / 2][(room.x + next.x) / 2] = 1
+    costs[next.y][next.x] = 1
+    path.push(next)
+  }
+
+  add_variety(costs)
+  var end = Position{x: 2 * columns - 1, y: 2 * rows - 1}
+  for p in [start, end] { costs[p.y][p.x] = 1 }
+  return Maze{costs, start, end}
+}
+
+// Returns the rooms near another one that are still surrounded by walls.
+fn closed_rooms(costs [][]?int, p Position) []Position {
+  var rooms = [
+    Position{x: p.x, y: p.y - 2},
+    Position{x: p.x + 2, y: p.y},
+    Position{x: p.x, y: p.y + 2},
+    Position{x: p.x - 2, y: p.y},
+  ]
+  return rooms.filter(fn (room) bool {
+    var is_inside = 0 < room.y && room.y < costs.length && 0 < room.x && room.x < costs[0].length
+    return is_inside && costs[room.y][room.x] == nil
+  })
+}
+
+// Opens some other walls, so that there are several paths, and makes some cells
+// harder to cross, so that the shortest is not always the best.
+fn add_variety(costs [][]?int) {
+  for y in 1..costs.length - 2 {
+    for x in 1..costs[y].length - 2 {
+      // A wall between two rooms has only one odd coordinate.
+      if costs[y][x] == nil && (x + y) % 2 == 1 && random.fraction() < 0.1 { costs[y][x] = 1 }
+      if costs[y][x] != nil && random.fraction() < 0.1 { costs[y][x] = random.between(2, 9) }
+    }
+  }
+}

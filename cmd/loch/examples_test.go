@@ -321,8 +321,43 @@ func TestMaze(t *testing.T) {
 	if output, status := runExample(t, "maze/main.loch", filepath.Join(directory, "none.txt")); status != 1 || !strings.HasPrefix(output, "maze: ") {
 		t.Errorf("missing file: got status %d and output\n%s", status, output)
 	}
-	if _, status := runExample(t, "maze/main.loch"); status != 2 {
-		t.Errorf("without arguments: got status %d", status)
+
+	// A new maze can always be solved, and depends only on the seed.
+	generate := func(size, seed string) string {
+		output, status := runExample(t, "maze/main.loch", "--generate", size, "--seed", seed)
+		if status != 0 {
+			t.Fatalf("size %s, seed %s: got status %d and output\n%s", size, seed, status, output)
+		}
+		return output
+	}
+	for _, size := range []string{"2x2", "2x9", "20x10"} {
+		for _, seed := range []string{"1", "2", "-3"} {
+			maze := generate(size, seed)
+			writeFiles(t, directory, map[string]string{"maze.txt": maze})
+			if output, status := runExample(t, "maze/main.loch", filepath.Join(directory, "maze.txt")); status != 0 {
+				t.Errorf("size %s, seed %s: got status %d and output\n%s\nfor the maze\n%s", size, seed, status, output, maze)
+			}
+		}
+	}
+	if generate("20x10", "1") != generate("20x10", "1") || generate("20x10", "1") == generate("20x10", "2") {
+		t.Error("the new maze does not depend only on the seed")
+	}
+
+	mistakes := []struct{ arguments, message string }{
+		{"", "wrong arguments"},
+		{"a b", "wrong arguments"},
+		{"--generate", "wrong arguments"},
+		{"--generate 20", "the size must be written as 20x10"},
+		{"--generate 1x5", "a maze must have from 2 to 100 columns and rows"},
+		{"--generate 5x101", "a maze must have from 2 to 100 columns and rows"},
+		{"--generate ax5", "cannot convert \"a\" to int"},
+		{"--generate 5x5 --seed one", "cannot convert \"one\" to int"},
+	}
+	for _, mistake := range mistakes {
+		output, status := runExample(t, "maze/main.loch", strings.Fields(mistake.arguments)...)
+		if status != 2 || !strings.HasPrefix(output, "maze: "+mistake.message+"\nusage: ") {
+			t.Errorf("maze %s: got status %d and output\n%s", mistake.arguments, status, output)
+		}
 	}
 }
 
