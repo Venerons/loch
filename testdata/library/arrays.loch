@@ -68,7 +68,19 @@ println(rows) // expect: [[0, 1], [0, 1]]
 var copy = xs.concat()
 copy.push(9)
 xs.filter(odd).push(9)
-println(xs.length, copy.length) // expect: 3 4
+
+// The array returned by without_nil cannot contain nil.
+var optional []?int = [1, nil, 3, nil]
+var total = 0
+for x in optional.without_nil() { total += x }
+println(total, optional.without_nil(), typeof(optional.without_nil()), optional)     // expect: 4 [1, 3] []int [1, nil, 3, nil]
+println(["a", "bc"].map_all(fn (s) ?string { return s.get_second() }).without_nil()) // expect: ["c"]
+fn get_second(s string) ?string { return if s.length > 1 { s[1:] } else { nil } }
+var nothing []?string = [nil]
+println(nothing.without_nil()) // expect: []
+var anything []any = [nil, 1, "a"]
+println(anything.without_nil(), typeof(anything.without_nil())) // expect: [1, "a"] []any
+println(xs.length, copy.length)                                 // expect: 3 4
 
 // Inside generic functions.
 fn repetitions[T hashable](items []T) map[T]int {

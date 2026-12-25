@@ -2212,6 +2212,7 @@ Name | Description
 `count[T any](items []T, test fn(T) bool) int` | The number of elements for which `test` returns `true`.
 `some[T any](items []T, test fn(T) bool) bool`, `every[T any](items []T, test fn(T) bool) bool` | Report whether `test` returns `true` for at least one element, or for all of them. If the array is empty, `some` returns `false` and `every` returns `true`.
 `filter[T any](items []T, test fn(T) bool) []T` | The elements for which `test` returns `true`.
+`without_nil[T any](items []?T) []T` | The elements that are not `nil`. Unlike the result of `filter`, the new array has a type that excludes `nil`.
 `map_all[T, U any](items []T, change fn(T) U) []U` | The results of `change` for each element.
 `reduce[T, U any](items []T, start U, combine fn(U, T) U) U` | The elements combined in one value: `combine` is called with `start` and the first element, then with its result and the second element, and so on. The result is the last one, or `start` if the array is empty.
 `unique[T hashable](items []T) []T` | The elements without repetitions, in the order in which they first appear.

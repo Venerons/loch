@@ -64,6 +64,10 @@ export fn every[T any](items []T, test fn(T) bool) bool
 // Returns the elements for which test returns true.
 export fn filter[T any](items []T, test fn(T) bool) []T
 
+// Returns the elements that are not nil. Unlike the result of filter, the new
+// array has a type that excludes nil.
+export fn without_nil[T any](items []?T) []T
+
 // Returns the results of change for each element.
 export fn map_all[T, U any](items []T, change fn(T) U) []U
 

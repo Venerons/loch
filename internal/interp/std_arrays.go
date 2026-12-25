@@ -104,6 +104,9 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			}
 			return kept
 		}),
+		"without_nil": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
+			return slices.DeleteFunc(slices.Clone(arguments[0].asArray().elements), Value.isNil)
+		}),
 		"map_all": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
 			var changed []Value
 			for x := range elementsOf(arguments[0]) {

@@ -51,11 +51,7 @@ fn days(count int) string {
 
 fn show_totals(issues []Issue) {
   var open = issues.count(fn (issue) bool { return issue.is_open() })
-  var durations []float = []
-  for issue in issues {
-    var duration = issue.duration()
-    if duration != nil { durations.push(duration) }
-  }
+  var durations = issues.map_all(fn (issue) ?float { return issue.duration() }).without_nil()
   var average = ""
   if durations.length > 0 {
     var total = durations.reduce(0.0, fn (sum, duration) float { return sum + duration })
