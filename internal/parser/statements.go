@@ -488,12 +488,19 @@ func (p *parser) initAndExpression() (init ast.Stmt, expr ast.Expr) {
 
 // headerStartsWithStatement reports whether the header that begins at the
 // current token contains a semicolon, looking for it before the "{" of the
-// block. What is inside parentheses, brackets or interpolated strings is not
-// considered: a function literal, for example, contains semicolons and blocks.
+// block. What is inside parentheses, brackets, braces or interpolated strings is
+// not considered: a function literal, for example, contains semicolons and
+// blocks.
+//
+// The "{" of the block is the first one that is neither that of an interface
+// type nor that of the body of a function literal.
 func (p *parser) headerStartsWithStatement() bool {
 	depth := 0
+	inFunction := false // a function literal has begun, but not yet its body
+	previous := token.EOF
 	for n := 0; ; n++ {
-		switch p.peek(n).Kind {
+		kind := p.peek(n).Kind
+		switch kind {
 		case token.EOF:
 			return false
 		case token.Semicolon:
@@ -504,15 +511,35 @@ func (p *parser) headerStartsWithStatement() bool {
 			depth++
 		case token.RightParen, token.RightBracket, token.StringTail:
 			depth--
+		case token.Fn:
+			if depth == 0 && !precedesType(previous) {
+				inFunction = true
+			}
 		case token.LeftBrace:
-			if depth == 0 {
-				return false
+			if depth == 0 && previous != token.Interface {
+				if !inFunction {
+					return false
+				}
+				inFunction = false
 			}
 			depth++
 		case token.RightBrace:
 			depth--
 		}
+		previous = kind
 	}
+}
+
+// precedesType reports whether a "fn" that follows the given token, outside
+// parentheses and brackets, begins a function type and not a function literal, as
+// in "x is fn()", "x is ?fn()", "x is int | fn()", "x is []fn()" and in the result
+// of "fn (a int) fn()".
+func precedesType(kind token.Kind) bool {
+	switch kind {
+	case token.Is, token.Question, token.Pipe, token.RightBracket, token.RightParen:
+		return true
+	}
+	return false
 }
 
 func (p *parser) switchStatement(label string) ast.Stmt {

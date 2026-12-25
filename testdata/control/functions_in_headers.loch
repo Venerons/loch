@@ -1,0 +1,59 @@
+import "std/errors"
+
+// A function literal can appear in a header: the block of the statement begins
+// after its body.
+if f := fn () bool { return true }; f() { println("if") } // expect: if
+if f, n := fn (x int) int { return x * 2 }, 4; f(n) > 7 {
+  println(f(n)) // expect: 8
+}
+
+for f := fn (x int) int { var y = x; return y + 1 }; f(1) == 2; {
+  println("for") // expect: for
+  break
+}
+for i, next := 0, fn (x int) int { return x + 2 }; i < 4; i = next(i) { println(i) }
+// expect: 0
+// expect: 2
+
+switch f := fn () int { return 3 }; f() {
+  case 3: println("switch") // expect: switch
+}
+switch f := fn () any { return "text" }; value := f().(type) {
+  case string: println("type switch", value) // expect: type switch text
+}
+println(if f := fn () int { return 1 }; f() == 1 { "yes" } else { "no" }) // expect: yes
+
+// The body can contain other statements with a header, on several lines.
+if classify := fn (n int) string {
+  if half := n / 2; half * 2 == n { return "even" }
+  return "odd"
+}; classify(3) == "odd" {
+  println(classify(4)) // expect: even
+}
+
+// Without a statement before the condition, the function is called at once.
+if fn () bool { return true }() { println("called") } // expect: called
+for x in fn () []int { return [5, 6] }() { print(x, "") }
+println() // expect: 5 6
+
+// The types of the results can contain braces, or be functions.
+if f := fn () interface { message() string } { return errors.new("no") }; f().message() == "no" {
+  println("interface") // expect: interface
+}
+if f := fn (n int) fn() int { return fn () int { return n } }; f(7)() == 7 { println("function") } // expect: function
+
+// After "is", the type of a function has no body.
+fn test(x any) {
+  if x is fn() int { println("fn() int") }
+  if x is ?fn() int { println("?fn() int") }
+  if x is int | fn() int { println("union") }
+  if n := 1; x is fn() int && n == 1 { println("with a statement") }
+  if x is []fn() int { println("array") }
+}
+test(fn () int { return 1 })
+// expect: fn() int
+// expect: ?fn() int
+// expect: union
+// expect: with a statement
+var list []fn() int = []
+test(list) // expect: array

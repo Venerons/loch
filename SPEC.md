@@ -1268,7 +1268,7 @@ var field = "email"
 var entry = {[field]: "ada@example.com"} // { email: … }
 ```
 
-An expression statement cannot begin with `{`. In the header of an `if`, `for` or `switch`, map literals and [struct literals](#struct-literals) must be enclosed in parentheses, because the brace would otherwise start the block.
+An expression statement cannot begin with `{`. In the header of an `if`, `for` or `switch`, map literals and [struct literals](#struct-literals) must be enclosed in parentheses, because the brace would otherwise start the block. [Function literals](#function-literals) do not need them: `if f := fn () bool { return true }; f() { … }` is valid.
 
 ### Struct literals
 
