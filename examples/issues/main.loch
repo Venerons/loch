@@ -139,7 +139,7 @@ try {
 } catch e UsageError {
   io.print_error("issues: ${e.message()}\n${usage}")
   os.exit(2)
-} catch e errors.Error | errors.ConversionError | errors.NotFoundError | errors.IOError {
+} catch e errors.Failure {
   io.print_error("issues: ${e.message()}")
   os.exit(1)
 }

@@ -1902,7 +1902,8 @@ The standard module `std/errors` provides:
 - `errors.wrap(cause error, message string) error`, which creates a generic error that adds context to another one: its message is `message`, followed by a colon and the message of the original error;
 - `errors.cause(e error) ?error`, which returns the original error of an error created by `errors.wrap`, or `nil` for the other errors;
 - `errors.stack(e error) string`, which returns the stack trace of an error, with one line for each call. It is empty if the error has not been thrown, or if it was thrown at the top level of a module;
-- the error types thrown by the runtime and by the standard library, listed below.
+- the error types thrown by the runtime and by the standard library, listed below;
+- `errors.Failure`, which stands for the types of the errors that do not depend on a mistake in the program: see [Failures](#failures).
 
 Programs can define their own error types, as structs with a `message` method:
 
@@ -1938,6 +1939,27 @@ Error | Thrown when
 `ArgumentError` | A function of the [standard library](#standard-library) receives a value that it cannot accept, although its type is right.
 
 The standard library throws further error types, such as `errors.NotFoundError` when a file does not exist, documented with each module.
+
+## Failures
+
+Some errors can also happen in a correct program, because they depend on something outside it: a file that does not exist, a text that is not valid, a time limit that expires. The others, such as `IndexError`, usually reveal a mistake in the program. `std/errors` gives a name to the [union](#union-types) of the first ones:
+
+```
+alias Failure = Error | NotFoundError | IOError | ParseError | ConversionError | TimeoutError
+```
+
+A program can catch them to show only their message, and let the others end it with a stack trace, which tells where the mistake is:
+
+```
+try {
+  run(os.args())
+} catch e errors.Failure {
+  io.print_error(e.message())
+  os.exit(1)
+}
+```
+
+`Error`, the type of the errors created with `errors.new` and `errors.wrap`, is included, while the types declared by the program are not: they can be added, as in `catch e UsageError | errors.Failure { … }`. To catch every error, omit the type.
 
 # Concurrency
 

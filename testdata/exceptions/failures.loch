@@ -1,0 +1,54 @@
+// errors.Failure stands for the errors that can also happen in a correct program.
+import "std/errors"
+import "std/json"
+import "std/os"
+import "std/time"
+
+type UsageError struct { reason string }
+fn (e UsageError) message() string { return e.reason }
+
+fn classify(action fn()) string {
+  try {
+    action()
+    return "no error"
+  } catch e errors.Failure {
+    return "failure: ${e.message()}"
+  } catch e {
+    return "mistake: ${e.message()}"
+  }
+}
+
+println(classify(fn () { throw errors.new("generic") }))                            // expect: failure: generic
+println(classify(fn () { throw errors.wrap(errors.new("cause"), "context") }))      // expect: failure: context: cause
+println(classify(fn () { int("x") }))                                               // expect: failure: cannot convert "x" to int
+println(classify(fn () { json.decode("") }).starts("failure"))                      // expect: true
+println(classify(fn () { os.read_file(os.args()[0] + "/none") }).starts("failure")) // expect: true
+println(classify(fn () { os.read_file(os.args()[0]) }).starts("failure"))           // expect: true
+println(classify(fn () { (spawn time.sleep(10)).wait(0) }).starts("failure"))       // expect: true
+
+println(classify(fn () { println([1][2]) }))                   // expect: mistake: index 2 out of range
+println(classify(fn () { assert(false, "impossible") }))       // expect: mistake: impossible
+println(classify(fn () { throw UsageError{reason: "usage"} })) // expect: mistake: usage
+
+fn starts(text string, start string) bool { return text.length >= start.length && text[:start.length] == start }
+
+// It is a union like the others.
+fn show(problem UsageError | errors.Failure) {
+  switch e := problem.(type) {
+    case UsageError: println("usage", e.reason)
+    case errors.Failure: println("failure", e.message())
+  }
+}
+show(UsageError{reason: "a"}) // expect: usage a
+var e error = errors.new("b")
+if e is errors.Failure { show(e) } // expect: failure b
+
+fn run(position int) {
+  try {
+    println([1][position]) // expect runtime error: IndexError
+  } catch e UsageError | errors.Failure {
+    println(e.message())
+  }
+}
+run(0) // expect: 1
+run(5)

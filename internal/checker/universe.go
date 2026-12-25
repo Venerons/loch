@@ -50,6 +50,7 @@ func newErrorsModule() *module {
 	for _, t := range types.ErrorTypes {
 		exports[t.Name] = &symbol{kind: typeSymbol, typ: t}
 	}
+	exports["Failure"] = &symbol{kind: typeSymbol, typ: types.Failure}
 	for name, t := range types.ErrorFunctions {
 		exports[name] = &symbol{kind: constantSymbol, typ: t}
 	}

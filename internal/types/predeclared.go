@@ -25,6 +25,11 @@ var (
 	}
 )
 
+// Failure is the union of the errors that can also happen in a correct program,
+// because they depend on something outside it. The others reveal a mistake in the
+// program.
+var Failure = UnionOf(GenericError, NotFoundError, IOError, ParseError, ConversionError, TimeoutError)
+
 func newErrorType(name string) *Type {
 	return &Type{Kind: Error, Name: name, Methods: ErrorType.Methods}
 }
