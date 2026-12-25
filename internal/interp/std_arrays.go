@@ -52,6 +52,23 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			return elements
 		}),
 
+		"shuffle": func(_ token.Position, arguments []Value) []Value {
+			in.shuffle(arguments[0].asArray().elements)
+			return nil
+		},
+		"shuffled": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
+			elements := slices.Clone(arguments[0].asArray().elements)
+			in.shuffle(elements)
+			return elements
+		}),
+		"random_item": func(pos token.Position, arguments []Value) []Value {
+			elements := arguments[0].asArray().elements
+			if len(elements) == 0 {
+				throw(pos, types.ArgumentError, "cannot choose an item of an empty array")
+			}
+			return []Value{elements[in.random.IntN(len(elements))]}
+		},
+
 		"has": func(pos token.Position, arguments []Value) []Value {
 			return []Value{boolValue(in.position(pos, arguments) >= 0)}
 		},
@@ -222,6 +239,13 @@ func concatenate(arrays []Value) []Value {
 		elements = append(elements, array.asArray().elements...)
 	}
 	return elements
+}
+
+// shuffle puts some elements in a random order.
+func (in *Interpreter) shuffle(elements []Value) {
+	in.random.Shuffle(len(elements), func(i, j int) {
+		elements[i], elements[j] = elements[j], elements[i]
+	})
 }
 
 // sorted returns a sorted copy of some elements.

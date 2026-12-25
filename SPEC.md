@@ -2154,6 +2154,27 @@ math.abs(-3)                     // 3, an int
 ["a", "b", "c"][math.floor(1.9)] // "b"
 ```
 
+## std/random
+
+Name | Description
+--- | ---
+`between(low int, high int) int` | An integer from `low` to `high`, both included. Throws an `ArgumentError` if `low` is greater than `high`.
+`fraction() float` | A number from 0, included, to 1, excluded.
+`seed(value int)` | Determines all the numbers that follow: after calls with the same value, they are the same.
+
+The program has only one generator of random numbers, also used by the functions `shuffle`, `shuffled` and `random_item` of [`std/arrays`](#stdarrays). At each execution it gives different numbers, unless the program calls `seed`. The numbers that follow a call to `seed` may change with the version of Loch. The choices of [`select`](#select-statements) do not depend on it.
+
+The numbers are suitable for games, simulations and tests, but not for passwords and other secrets, because they can be predicted.
+
+```
+import . "std/arrays"
+import "std/random"
+
+random.between(1, 6)          // a roll of a die
+random.fraction() < 0.1       // true once in ten
+["Ada", "Alan"].random_item() // one of the names
+```
+
 ## std/strings
 
 As in the rest of the language, indexes count bytes, while a character is a Unicode code point. The width of a string, in `pad_start` and `pad_end`, is its number of characters.
@@ -2206,6 +2227,9 @@ Name | Description
 `sorted[T ordered](items []T) []T`, `sorted_by[T any, K ordered](items []T, key fn(T) K) []T`, `sorted_with[T any](items []T, compare fn(T, T) int) []T` | Like `sort`, `sort_by` and `sort_with`, but return a sorted copy.
 `reverse[T any](items []T)` | Reverses the order of the elements.
 `reversed[T any](items []T) []T` | Like `reverse`, but returns a reversed copy.
+`shuffle[T any](items []T)` | Puts the elements in a random order.
+`shuffled[T any](items []T) []T` | Like `shuffle`, but returns a shuffled copy.
+`random_item[T any](items []T) T` | An element chosen at random. Throws an `ArgumentError` if there are none.
 `has[T comparable](items []T, item T) bool` | Reports whether `item` is in the array.
 `position[T comparable](items []T, item T) ?int` | The index of the first element equal to `item`, or `nil` if there is none.
 `find[T any](items []T, test fn(T) bool) ?T` | The first element for which `test` returns `true`, or `nil` if there is none.
@@ -2240,6 +2264,8 @@ words.group_by(fn (w) int { return w.length })     // {4: ["pear", "kiwi"], 3: [
 var i = words.position("fig")
 if i != nil { words.remove(i) }
 ```
+
+The random choices of `shuffle`, `shuffled` and `random_item` can be repeated with the function `seed` of [`std/random`](#stdrandom).
 
 There are no functions for the sum, the smallest and the largest element, because the language already offers what is needed. The last two calls throw an `IndexError` if the array is empty:
 

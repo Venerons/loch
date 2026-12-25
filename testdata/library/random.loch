@@ -1,0 +1,46 @@
+import . "std/arrays"
+import "std/errors"
+import "std/random"
+
+// Every value can come out, and none outside the limits.
+var rolls map[int]int = {}
+for _ in 0..<1000 {
+  var roll = random.between(1, 6)
+  rolls[roll] = (rolls[roll] ?? 0) + 1
+}
+println(rolls.keys().sorted())                        // expect: [1, 2, 3, 4, 5, 6]
+println(random.between(3, 3), random.between(-2, -2)) // expect: 3 -2
+var largest = 9223372036854775807
+println(random.between(largest, largest) == largest) // expect: true
+var signs = filled(100, 0).map_all(fn (_) bool { return random.between(-largest - 1, largest) < 0 }).unique()
+println(signs.length)                                                    // expect: 2
+try { random.between(2, 1) } catch e errors.ArgumentError { println(e) } // expect: ArgumentError: the lower limit 2 is greater than the upper limit 1
+
+var fractions = filled(1000, 0).map_all(fn (_) float { return random.fraction() })
+println(fractions.every(fn (x) bool { return 0 <= x && x < 1 }))                                        // expect: true
+println(fractions.some(fn (x) bool { return x < 0.1 }), fractions.some(fn (x) bool { return x > 0.9 })) // expect: true true
+println(fractions.unique().length > 990)                                                                // expect: true
+
+// The same seed gives the same numbers, also to std/arrays.
+fn sample(value int) string {
+  random.seed(value)
+  var items = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  items.shuffle()
+  return "${random.between(1, 1000)} ${random.fraction()} ${items} ${items.shuffled()} ${items.random_item()}"
+}
+println(sample(7) == sample(7), sample(7) == sample(8), sample(-1) == sample(-1)) // expect: true false true
+
+// Arrays.
+var numbers = [3, 1, 2, 3]
+var mixed = numbers.shuffled()
+println(numbers, mixed.sorted(), typeof(mixed)) // expect: [3, 1, 2, 3] [1, 2, 3, 3] []int
+numbers.shuffle()
+println(numbers.sorted()) // expect: [1, 2, 3, 3]
+var orders = filled(200, 0).map_all(fn (_) string { return "${[1, 2, 3].shuffled()}" })
+println(orders.unique().length) // expect: 6
+var names = filled(100, 0).map_all(fn (_) string { return ["a", "b", "c"].random_item() })
+println(names.unique().sorted()) // expect: ["a", "b", "c"]
+var none []int = []
+none.shuffle()
+println(none.shuffled())                          // expect: []
+try { none.random_item() } catch e { println(e) } // expect: ArgumentError: cannot choose an item of an empty array

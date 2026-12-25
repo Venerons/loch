@@ -38,6 +38,17 @@ export fn reverse[T any](items []T)
 // Like reverse, but returns a reversed copy.
 export fn reversed[T any](items []T) []T
 
+// Random choices. The function seed of std/random makes them repeatable.
+
+// Puts the elements in a random order.
+export fn shuffle[T any](items []T)
+
+// Like shuffle, but returns a shuffled copy.
+export fn shuffled[T any](items []T) []T
+
+// Returns an element chosen at random. Throws an ArgumentError if there are none.
+export fn random_item[T any](items []T) T
+
 // Searching.
 
 // Reports whether item is in the array.

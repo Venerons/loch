@@ -17,6 +17,7 @@ func (in *Interpreter) library() map[string]map[string]nativeFunction {
 		"std/json":    in.jsonFunctions(),
 		"std/math":    in.mathFunctions(),
 		"std/os":      in.osFunctions(),
+		"std/random":  in.randomFunctions(),
 		"std/strings": in.stringFunctions(),
 		"std/time":    in.timeFunctions(),
 	}

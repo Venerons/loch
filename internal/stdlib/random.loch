@@ -1,0 +1,18 @@
+// The module std/random: numbers chosen at random.
+//
+// The numbers are different at each execution of the program, unless it calls
+// seed. They are suitable for games, simulations and tests, but not for passwords
+// and other secrets, because they can be predicted.
+//
+// The functions of std/arrays that use random numbers are shuffle, shuffled and
+// random_item.
+
+// Returns an integer from low to high, both included.
+export fn between(low int, high int) int
+
+// Returns a number from 0, included, to 1, excluded.
+export fn fraction() float
+
+// Determines all the numbers that follow, including those used by std/arrays:
+// after calls with the same value, they are the same.
+export fn seed(value int)

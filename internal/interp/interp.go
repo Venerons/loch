@@ -12,6 +12,7 @@ package interp
 import (
 	"errors"
 	"io"
+	"math/rand/v2"
 	"strings"
 	"time"
 
@@ -38,6 +39,8 @@ type Interpreter struct {
 	output      io.Writer
 	predeclared *namespace
 	session     *namespace // the module of the interactive session, if there is one
+
+	random *rand.Rand // used by std/random and std/arrays
 
 	scheduler
 	failed []*Task // the tasks ended with an exception that can be waited for
@@ -70,6 +73,7 @@ func New(output io.Writer) *Interpreter {
 
 		started:   time.Now(),
 		output:    output,
+		random:    newRandom(rand.Uint64()),
 		scheduler: newScheduler(),
 		methods:   make(map[*types.Type]map[string]*Function),
 		modules:   make(map[*loader.Module]*Module),
