@@ -174,8 +174,8 @@ func TestSite(t *testing.T) {
 	if text, status := runExample(t, "site/main.loch", filepath.Join(source, "none"), output); status != 1 || !strings.Contains(text, "no such file") {
 		t.Errorf("got status %d and output\n%s", status, text)
 	}
-	if _, status := runExample(t, "site/main.loch"); status != 2 {
-		t.Errorf("without arguments: got status %d", status)
+	if output, status := runExample(t, "site/main.loch"); status != 2 || !strings.HasPrefix(output, "site: the argument SOURCE is missing\n\n") {
+		t.Errorf("without arguments: got status %d and output\n%s", status, output)
 	}
 }
 
@@ -272,8 +272,8 @@ func TestTiny(t *testing.T) {
 	if output, status := run(strings.Repeat("(", 5000)); status != 1 || output != "tiny: the program contains too many nested expressions or blocks\n" {
 		t.Errorf("nested expressions: got status %d and output\n%s", status, output)
 	}
-	if _, status := runExample(t, "tiny/main.loch"); status != 2 {
-		t.Errorf("without arguments: got status %d", status)
+	if output, status := runExample(t, "tiny/main.loch"); status != 2 || !strings.HasPrefix(output, "tiny: the argument PROGRAM is missing\n\n") {
+		t.Errorf("without arguments: got status %d and output\n%s", status, output)
 	}
 }
 

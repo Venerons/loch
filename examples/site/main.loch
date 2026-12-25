@@ -5,6 +5,7 @@
 // Each file x.md becomes a page x.html, and the other files are copied. If there
 // is no index.md, the main page contains the links to all the others. The file
 // template.html, if there is one, contains what surrounds the text of each page.
+import "std/cli"
 import "std/errors"
 import "std/io"
 import "std/os"
@@ -83,14 +84,19 @@ fn build(source string, output string) int {
   return mistakes
 }
 
-var args = os.args()
-if args.length != 2 {
-  io.print_error("usage: site SOURCE OUTPUT")
-  os.exit(2)
+var program = cli.Command{
+  name: "site",
+  summary: "Creates a web site from a directory of Markdown files.",
+  arguments: [
+    cli.Argument{name: "source", summary: "the directory of the Markdown files"},
+    cli.Argument{name: "output", summary: "the directory of the site, created if it does not exist"},
+  ],
+  run: fn (args) {
+    try {
+      if build(args.source, args.output) > 0 { os.exit(1) }
+    } catch e PageError {
+      throw errors.new(e.message())
+    }
+  },
 }
-try {
-  if build(args[0], args[1]) > 0 { os.exit(1) }
-} catch e PageError | errors.NotFoundError | errors.IOError {
-  io.print_error("site:", e.message())
-  os.exit(1)
-}
+cli.run(program, os.args())
