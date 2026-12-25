@@ -1,0 +1,54 @@
+import . "std/arrays"
+import . "./maze"
+import . "./queue"
+
+// A path from the start to the end of a maze, both included.
+export type Path struct {
+  positions []Position
+  cost int
+}
+
+// What is known about a cell: the lowest cost to reach it found until now, and
+// the cell that comes before it on that path, which is nil for the start.
+type Visit struct {
+  cost int
+  previous ?Position
+}
+
+// Finds the path with the lowest cost, or returns nil if there is none.
+//
+// This is Dijkstra's algorithm: the cells are examined in the order of their
+// distance from the start, so when it is the turn of the end, no better path to it
+// can exist.
+export fn find_path(maze Maze) ?Path {
+  var visits = maze.costs.map_all(fn (row) []?Visit { return filled[?Visit](row.length, nil) })
+  visits[maze.start.y][maze.start.x] = Visit{cost: 0}
+  var queue = new_queue[Position]()
+  queue.push(maze.start, 0)
+
+  for current := queue.pop(); current != nil; current = queue.pop() {
+    var visit = visits[current.y][current.x]
+    if visit == nil { continue }
+    if current == maze.end { return Path{positions: trace(visits, current), cost: visit.cost} }
+    for next, step in maze.neighbors(current) {
+      var cost = visit.cost + step
+      var known = visits[next.y][next.x]
+      if known == nil || cost < known.cost {
+        visits[next.y][next.x] = Visit{cost, previous: current}
+        queue.push(next, cost)
+      }
+    }
+  }
+  return nil
+}
+
+// Returns the positions from the start to the given one, going backwards.
+fn trace(visits [][]?Visit, end Position) []Position {
+  var positions []Position = []
+  var p ?Position = end
+  for p != nil {
+    positions.push(p)
+    p = visits[p.y][p.x]?.previous
+  }
+  return positions.reversed()
+}

@@ -277,6 +277,55 @@ func TestTiny(t *testing.T) {
 	}
 }
 
+func TestMaze(t *testing.T) {
+	directory := t.TempDir()
+	tests := []struct {
+		maze   string
+		status int
+		output string
+	}{
+		{"SE", 0, "SE\n1 step, cost 1\n"},
+		{"S.\n.E\n", 0, "S*\n.E\n2 steps, cost 2\n"},
+		// The shortest path is not always the best one.
+		{"S9E\n...", 0, "S9E\n***\n4 steps, cost 4\n"},
+		{"S2E\n...", 0, "S*E\n...\n2 steps, cost 3\n"},
+		// The rows can have different lengths.
+		{"S\n1.\n#5E", 0, "S\n**\n#*E\n4 steps, cost 8\n"},
+		{"S.\n\n.E", 1, "maze: there is no path from S to E\n"},
+		{"S#E", 1, "maze: there is no path from S to E\n"},
+		{"S..", 1, "maze: the maze has no E\n"},
+		{"", 1, "maze: the maze has no S\n"},
+		{"SE\n.S", 1, "maze: line 2, column 2: the maze has more than one S\n"},
+		{"SE\n.0", 1, "maze: line 2, column 2: unexpected character \"0\"\n"},
+		{"S E", 1, "maze: line 1, column 2: unexpected character \" \"\n"},
+	}
+	for _, test := range tests {
+		writeFiles(t, directory, map[string]string{"maze.txt": test.maze})
+		output, status := runExample(t, "maze/main.loch", filepath.Join(directory, "maze.txt"))
+		if status != test.status || output != test.output {
+			t.Errorf("maze %q: got status %d and output\n%s\nwant status %d and output\n%s",
+				test.maze, status, output, test.status, test.output)
+		}
+	}
+
+	files := []struct{ name, last string }{
+		{"small.txt", "12 steps, cost 12"},
+		{"swamp.txt", "16 steps, cost 16"},
+	}
+	for _, file := range files {
+		output, status := runExample(t, "maze/main.loch", filepath.Join("..", "..", "examples", "maze", file.name))
+		if status != 0 || !strings.HasSuffix(output, "\n"+file.last+"\n") {
+			t.Errorf("%s: got status %d and output\n%s", file.name, status, output)
+		}
+	}
+	if output, status := runExample(t, "maze/main.loch", filepath.Join(directory, "none.txt")); status != 1 || !strings.HasPrefix(output, "maze: ") {
+		t.Errorf("missing file: got status %d and output\n%s", status, output)
+	}
+	if _, status := runExample(t, "maze/main.loch"); status != 2 {
+		t.Errorf("without arguments: got status %d", status)
+	}
+}
+
 // TestBenchmarks verifies that the program that measures the speed of the
 // interpreter works. It does not consider the times.
 func TestBenchmarks(t *testing.T) {

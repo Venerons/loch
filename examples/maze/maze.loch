@@ -1,0 +1,89 @@
+import . "std/arrays"
+import "std/errors"
+import . "std/strings"
+
+// A position in the maze. The first row and the first column have number 0.
+export type Position struct { x, y int }
+
+fn (p Position) __eq(other Position) bool { return p.x == other.x && p.y == other.y }
+
+// Positions are shown as in a text editor, where numbers start from 1.
+fn (p Position) __tostring() string { return "line ${p.y + 1}, column ${p.x + 1}" }
+
+// A maze, as a grid of cells. The rows can have different lengths: what is
+// outside them is a wall.
+export type Maze struct {
+  // The cost of entering each cell, or nil for the walls.
+  costs [][]?int
+  start Position
+  end Position
+}
+
+// Reads a maze from its text, which has a character for each cell:
+//
+//   #         a wall
+//   . or 1    a free cell
+//   2 to 9    a cell that is harder to cross, with its cost
+//   S and E   the start and the end, which are free cells
+export fn parse(text string) Maze {
+  var starts, ends []Position = [], []
+  var costs [][]?int = []
+  for y, line in text.trim_end().lines() {
+    var row []?int = []
+    for x, cell in line.trim_end().chars() {
+      switch cell {
+        case "S": starts.push(Position{x, y})
+        case "E": ends.push(Position{x, y})
+      }
+      row.push(cost_of(cell, Position{x, y}))
+    }
+    costs.push(row)
+  }
+  return Maze{costs, start: only(starts, "S"), end: only(ends, "E")}
+}
+
+fn cost_of(cell string, position Position) ?int {
+  switch cell {
+    case "#": return nil
+    case ".", "S", "E": return 1
+    case "1", "2", "3", "4", "5", "6", "7", "8", "9": return int(cell)
+  }
+  throw errors.new("${position}: unexpected character \"${cell}\"")
+}
+
+// Returns the only position of a character that must appear exactly once.
+fn only(positions []Position, name string) Position {
+  if positions.length == 0 { throw errors.new("the maze has no ${name}") }
+  if positions.length > 1 { throw errors.new("${positions[1]}: the maze has more than one ${name}") }
+  return positions[0]
+}
+
+// Returns the cost of entering a cell, or nil if it is a wall or it is outside
+// the maze.
+fn (m Maze) cost(p Position) ?int { return m.costs.get(p.y)?.get(p.x) }
+
+// Yields the cells that can be reached from another in one step, with their cost.
+fn (m Maze) neighbors(p Position) iter[Position, int] {
+  for next in [
+    Position{x: p.x, y: p.y - 1},
+    Position{x: p.x + 1, y: p.y},
+    Position{x: p.x, y: p.y + 1},
+    Position{x: p.x - 1, y: p.y},
+  ] {
+    var cost = m.cost(next)
+    if cost != nil { yield next, cost }
+  }
+}
+
+// Returns the text of the maze, with an asterisk in the cells of a path.
+fn (m Maze) draw(path []Position) string {
+  var rows = m.costs.map_all(fn (row) []string {
+    return row.map_all(fn (cost) string {
+      return if cost == nil { "#" } else if cost == 1 { "." } else { "${cost}" }
+    })
+  })
+  for p in path { rows[p.y][p.x] = "*" }
+  rows[m.start.y][m.start.x] = "S"
+  rows[m.end.y][m.end.x] = "E"
+  return rows.map_all(fn (row) string { return row.join("") }).join("\n")
+}

@@ -1,0 +1,32 @@
+// Finds the path with the lowest cost through a maze, and draws it.
+//
+//   loch run examples/maze/main.loch FILE
+//
+// The format of the file is described in maze.loch. Cells with a higher cost can
+// make a longer path preferable.
+import "std/errors"
+import "std/io"
+import "std/os"
+import . "./maze"
+import . "./search"
+
+fn run(file string) {
+  var maze = parse(os.read_file(file))
+  var path = maze.find_path()
+  if path == nil { throw errors.new("there is no path from S to E") }
+  println(maze.draw(path.positions))
+  var steps = path.positions.length - 1
+  println("${steps} ${if steps == 1 { "step" } else { "steps" }}, cost ${path.cost}")
+}
+
+var args = os.args()
+if args.length != 1 {
+  io.print_error("usage: loch run main.loch FILE")
+  os.exit(2)
+}
+try {
+  run(args[0])
+} catch e errors.Error | errors.NotFoundError | errors.IOError {
+  io.print_error("maze: ${e.message()}")
+  os.exit(1)
+}

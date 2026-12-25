@@ -1,0 +1,51 @@
+type Entry[T any] struct {
+  value T
+  priority int
+}
+
+// A queue from which the values come out in order of priority, beginning with the
+// lowest number.
+//
+// It is a binary heap: a tree in an array, where the children of the entry i are
+// 2i + 1 and 2i + 2. No entry has a lower number than its parent, so the first one
+// has the lowest of all. The entries are not completely sorted, which would take
+// more time.
+export type Queue[T any] struct { entries []Entry[T] }
+
+export fn new_queue[T any]() Queue[T] { return Queue[T]{entries: []} }
+
+fn (q Queue[T]) push(value T, priority int) {
+  q.entries.push(Entry[T]{value, priority})
+  // The new entry goes up, until its parent has a lower number.
+  var i = q.entries.length - 1
+  for i > 0 {
+    var parent = (i - 1) / 2
+    if q.entries[parent].priority <= q.entries[i].priority { break }
+    q.exchange(i, parent)
+    i = parent
+  }
+}
+
+// Removes the value with the lowest number and returns it, or nil if the queue is
+// empty.
+fn (q Queue[T]) pop() ?T {
+  if q.entries.length == 0 { return nil }
+  // The last entry takes the place of the first, then it goes down until both its
+  // children have a higher number.
+  q.exchange(0, q.entries.length - 1)
+  var first = q.entries.pop()
+  var i = 0
+  for {
+    var lowest = i
+    for child in 2 * i + 1..2 * i + 2 {
+      if child < q.entries.length && q.entries[child].priority < q.entries[lowest].priority { lowest = child }
+    }
+    if lowest == i { return first.value }
+    q.exchange(i, lowest)
+    i = lowest
+  }
+}
+
+fn (q Queue[T]) exchange(i int, j int) {
+  q.entries[i], q.entries[j] = q.entries[j], q.entries[i]
+}
