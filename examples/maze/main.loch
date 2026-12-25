@@ -1,74 +1,57 @@
 // Finds the path with the lowest cost through a maze, and draws it. It can also
 // create a maze.
 //
-//   loch run main.loch FILE
-//   loch run main.loch --generate COLUMNSxROWS [--seed NUMBER] > FILE
+//   loch run main.loch solve small.txt
+//   loch run main.loch generate 20 10 --seed 7 > new.txt
 //
 // The format of the file is described in maze.loch. Cells with a higher cost can
 // make a longer path preferable. With the same seed, the new maze is always the
 // same.
+import "std/cli"
 import "std/errors"
-import "std/io"
 import "std/os"
 import "std/random"
-import . "std/strings"
 import . "./generate"
 import . "./maze"
 import . "./search"
 
-var usage = "usage: maze FILE\n       maze --generate COLUMNSxROWS [--seed NUMBER]"
-
-// UsageError is a mistake in the arguments of the program.
-type UsageError struct { reason string }
-fn (e UsageError) message() string { return e.reason }
-
-fn solve(file string) {
-  var maze = parse(os.read_file(file))
-  var path = maze.find_path()
-  if path == nil { throw errors.new("there is no path from S to E") }
-  println(maze.draw(path.positions))
-  var steps = path.positions.length - 1
-  println("${steps} ${if steps == 1 { "step" } else { "steps" }}, cost ${path.cost}")
+var solve = cli.Command{
+  name: "solve",
+  summary: "find the best path and draw it",
+  arguments: [cli.Argument{name: "file"}],
+  run: fn (args) {
+    var maze = parse(os.read_file(args.file))
+    var path = maze.find_path()
+    if path == nil { throw errors.new("there is no path from S to E") }
+    println(maze.draw(path.positions))
+    var steps = path.positions.length - 1
+    println("${steps} ${if steps == 1 { "step" } else { "steps" }}, cost ${path.cost}")
+  },
 }
 
-// Creates a maze, given a size such as "20x10".
-fn create(size string) {
-  var numbers = size.split("x")
-  if numbers.length != 2 { throw UsageError{reason: "the size must be written as 20x10"} }
-  var columns, rows = parse_int(numbers[0]), parse_int(numbers[1])
-  if min(columns, rows) < 2 || max(columns, rows) > 100 {
-    throw UsageError{reason: "a maze must have from 2 to 100 columns and rows"}
-  }
-  println(generate(columns, rows).draw([]))
+var create = cli.Command{
+  name: "generate",
+  summary: "create a maze",
+  arguments: [
+    cli.Argument{name: "columns", type: cli.Type.int},
+    cli.Argument{name: "rows", type: cli.Type.int},
+  ],
+  options: [
+    cli.Option{long: "seed", short: "s", type: cli.Type.int, summary: "always create the same maze"},
+  ],
+  run: fn (args) {
+    var columns, rows int = args.columns, args.rows
+    if min(columns, rows) < 2 || max(columns, rows) > 100 {
+      throw cli.UsageError{reason: "a maze must have from 2 to 100 columns and rows"}
+    }
+    if args.seed != nil { random.seed(args.seed) }
+    println(generate(columns, rows).draw([]))
+  },
 }
 
-fn parse_int(text string) int {
-  try {
-    return int(text)
-  } catch e errors.ConversionError {
-    throw UsageError{reason: e.message()}
-  }
+var program = cli.Command{
+  name: "maze",
+  summary: "Creates mazes, and finds the path with the lowest cost.",
+  commands: [solve, create],
 }
-
-fn run(args []string) {
-  if args.length == 1 && !args[0].starts_with("--") {
-    solve(args[0])
-  } else if args.length == 2 && args[0] == "--generate" {
-    create(args[1])
-  } else if args.length == 4 && args[0] == "--generate" && args[2] == "--seed" {
-    random.seed(parse_int(args[3]))
-    create(args[1])
-  } else {
-    throw UsageError{reason: "wrong arguments"}
-  }
-}
-
-try {
-  run(os.args())
-} catch e UsageError {
-  io.print_error("maze: ${e.message()}\n${usage}")
-  os.exit(2)
-} catch e errors.Failure {
-  io.print_error("maze: ${e.message()}")
-  os.exit(1)
-}
+cli.run(program, os.args())

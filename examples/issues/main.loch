@@ -3,6 +3,7 @@
 //
 //   curl "https://api.github.com/repos/OWNER/REPO/issues?state=all" > issues.json
 //   loch run main.loch issues.json
+import "std/cli"
 import "std/errors"
 import "std/io"
 import "std/os"
@@ -11,39 +12,6 @@ import . "std/arrays"
 import . "std/fmt"
 import . "std/strings"
 import . "./issue"
-
-var usage = "usage: issues [--today YYYY-MM-DD] [FILE]"
-
-// UsageError is a mistake in the arguments of the program.
-type UsageError struct { reason string }
-fn (e UsageError) message() string { return e.reason }
-
-type Options struct {
-  path ?string // nil for the standard input
-  today time.Date
-}
-
-fn parse(args []string) Options {
-  var options = Options{today: time.today()}
-  for i := 0; i < args.length; i++ {
-    if args[i] == "--today" {
-      i++
-      if i == args.length { throw UsageError{reason: "--today requires a date, such as 2027-01-31"} }
-      try {
-        options.today = time.parse_date(args[i])
-      } catch e errors.ConversionError {
-        throw UsageError{reason: e.message()}
-      }
-    } else if args[i].starts_with("--") {
-      throw UsageError{reason: "unknown option ${args[i]}"}
-    } else if options.path != nil {
-      throw UsageError{reason: "there can be only one file"}
-    } else {
-      options.path = args[i]
-    }
-  }
-  return options
-}
 
 fn days(count int) string {
   return if count == 1 { "1 day" } else { "${count} days" }
@@ -121,8 +89,7 @@ fn longest(texts []string) int {
   return texts.reduce(0, fn (length, text) int { return max(length, text.chars().length) })
 }
 
-fn run(options Options) {
-  var path = options.path
+fn summarize(path ?string, today time.Date) {
   var issues []Issue = []
   try {
     issues = parse_issues(if path != nil { os.read_file(path) } else { io.read_all() })
@@ -130,16 +97,22 @@ fn run(options Options) {
     throw errors.wrap(e, "${path ?? "the input"} is not a valid list of issues")
   }
   show_totals(issues)
-  show_milestones(issues, options.today)
+  show_milestones(issues, today)
   show_open(issues)
 }
 
-try {
-  run(parse(os.args()))
-} catch e UsageError {
-  io.print_error("issues: ${e.message()}\n${usage}")
-  os.exit(2)
-} catch e errors.Failure {
-  io.print_error("issues: ${e.message()}")
-  os.exit(1)
+var program = cli.Command{
+  name: "issues",
+  summary: "Summarizes the issues of a project on GitHub.",
+  arguments: [cli.Argument{name: "file", optional: true, summary: "the issues, instead of the standard input"}],
+  options: [
+    cli.Option{
+      long: "today",
+      type: cli.Type.date,
+      default: time.today(),
+      summary: "the date to consider as the current one",
+    },
+  ],
+  run: fn (args) { summarize(args.file, args.today) },
 }
+cli.run(program, os.args())

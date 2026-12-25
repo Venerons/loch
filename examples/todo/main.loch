@@ -4,67 +4,11 @@
 //   loch run main.loch add buy the milk --due 2027-01-31
 //   loch run main.loch list
 //   loch run main.loch done 1
-import "std/errors"
-import "std/io"
+import "std/cli"
 import "std/os"
-import "std/time"
 import . "std/arrays"
 import . "std/strings"
 import . "./store"
-
-var usage = `Usage:
-
-  todo add TITLE... [--due YYYY-MM-DD]   add an item
-  todo list [--all]                      show the items to do, or all of them
-  todo done NUMBER                       mark an item as done
-  todo remove NUMBER                     delete an item`
-
-// UsageError is a mistake in the arguments of the program.
-type UsageError struct { reason string }
-fn (e UsageError) message() string { return e.reason }
-
-// Command contains the arguments, divided into words and options.
-type Command struct {
-  name string
-  words []string
-  due ?time.Date
-  all bool
-}
-
-fn parse(args []string) Command {
-  if args.length == 0 { throw UsageError{reason: "no command given"} }
-  var command = Command{name: args[0], words: [], all: false}
-  for i := 1; i < args.length; i++ {
-    switch args[i] {
-      case "--all":
-        command.all = true
-      case "--due":
-        i++
-        if i == args.length { throw UsageError{reason: "--due requires a date, such as 2027-01-31"} }
-        command.due = parse_date(args[i])
-      default:
-        if args[i].starts_with("--") { throw UsageError{reason: "unknown option ${args[i]}"} }
-        command.words.push(args[i])
-    }
-  }
-  return command
-}
-
-fn parse_date(text string) time.Date {
-  try {
-    return time.parse_date(text)
-  } catch e errors.ConversionError {
-    throw UsageError{reason: e.message()}
-  }
-}
-
-// Returns the number of the item that a command is about.
-fn (c Command) number() int {
-  if c.words.length != 1 || !c.words[0].is_digit() {
-    throw UsageError{reason: "${c.name} requires the number of an item"}
-  }
-  return int(c.words[0])
-}
 
 fn show(items []Item, all bool) {
   var visible = items.filter(fn (item) bool { return all || item.state == State.open })
@@ -78,36 +22,61 @@ fn show(items []Item, all bool) {
   println("${items.count(fn (item) bool { return item.state == State.open })} to do")
 }
 
-fn run(command Command) {
-  var store = load(os.env("TODO_FILE") ?? "todo.json")
-  switch command.name {
-    case "add":
-      if command.words.length == 0 { throw UsageError{reason: "add requires a title"} }
-      var item = store.add(command.words.join(" "), command.due)
-      store.save()
-      println("added ${item.id}: ${item.title}")
-    case "list":
-      show(store.sorted_items(), command.all)
-    case "done":
-      var item = store.item(command.number())
-      item.state = State.done
-      store.save()
-      println("done: ${item.title}")
-    case "remove":
-      var item = store.remove(command.number())
-      store.save()
-      println("removed: ${item.title}")
-    default:
-      throw UsageError{reason: "unknown command ${command.name}"}
-  }
+fn open_store() Store { return load(os.env("TODO_FILE") ?? "todo.json") }
+
+var add = cli.Command{
+  name: "add",
+  aliases: ["new"],
+  summary: "add an item",
+  arguments: [cli.Argument{name: "title", repeated: true}],
+  options: [
+    cli.Option{long: "due", short: "d", type: cli.Type.date, summary: "the day by which it must be done"},
+  ],
+  run: fn (args) {
+    var title []string = args.title
+    var store = open_store()
+    var item = store.add(title.join(" "), args.due)
+    store.save()
+    println("added ${item.id}: ${item.title}")
+  },
 }
 
-try {
-  run(parse(os.args()))
-} catch e UsageError {
-  io.print_error("todo: ${e.message()}\n\n${usage}")
-  os.exit(2)
-} catch e errors.Failure {
-  io.print_error("todo: ${e.message()}")
-  os.exit(1)
+var list = cli.Command{
+  name: "list",
+  summary: "show the items to do, or all of them",
+  options: [cli.Option{long: "all", short: "a", summary: "show also the items already done"}],
+  run: fn (args) { show(open_store().sorted_items(), args.all) },
 }
+
+var done = cli.Command{
+  name: "done",
+  summary: "mark an item as done",
+  arguments: [cli.Argument{name: "number", type: cli.Type.int}],
+  run: fn (args) {
+    var store = open_store()
+    var item = store.item(args.number)
+    item.state = State.done
+    store.save()
+    println("done: ${item.title}")
+  },
+}
+
+var remove = cli.Command{
+  name: "remove",
+  aliases: ["rm"],
+  summary: "delete an item",
+  arguments: [cli.Argument{name: "number", type: cli.Type.int}],
+  run: fn (args) {
+    var store = open_store()
+    var item = store.remove(args.number)
+    store.save()
+    println("removed: ${item.title}")
+  },
+}
+
+var todo = cli.Command{
+  name: "todo",
+  summary: "A list of things to do.",
+  commands: [add, list, done, remove],
+}
+cli.run(todo, os.args())

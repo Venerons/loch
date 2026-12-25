@@ -52,7 +52,7 @@ func runExampleWithInput(t *testing.T, path, input string, arguments ...string) 
 func TestTodo(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "list.json")
 	t.Setenv("TODO_FILE", file)
-	usage := func(reason string) string { return "todo: " + reason + "\n\nUsage:\n" }
+	usage := func(command, reason string) string { return command + ": " + reason + "\n\n" }
 
 	// Each step continues from the list left by the previous ones. For the
 	// mistakes, the output must only begin with the given text.
@@ -71,16 +71,16 @@ func TestTodo(t *testing.T) {
 		{"remove 2", 0, "removed: read\n"},
 		{"remove 4", 0, "removed: sleep\n"},
 		{"list --all", 0, "  3 [ ] call Ada      2020-01-05 (late)\n  1 [x] buy the milk  2020-01-31\n1 to do\n"},
-		{"done 2", 1, "todo: there is no item 2\n"},
-		{"done 99999999999999999999", 1, "todo: cannot convert"},
-		{"", 2, usage("no command given")},
-		{"sing", 2, usage("unknown command sing")},
-		{"add", 2, usage("add requires a title")},
-		{"add x --due 2027-1-31", 2, usage("cannot convert \"2027-1-31\" to a date: it must be written as 2027-01-31")},
-		{"add x --due 2027-02-30", 2, usage("cannot convert \"2027-02-30\" to a date: this day does not exist")},
-		{"add x --due", 2, usage("--due requires a date, such as 2027-01-31")},
-		{"list --full", 2, usage("unknown option --full")},
-		{"done milk", 2, usage("done requires the number of an item")},
+		{"new -d 2027-01-31 dance", 0, "added 4: dance\n"},
+		{"rm 4", 0, "removed: dance\n"},
+		{"done 2", 1, "todo done: there is no item 2\n"},
+		{"", 2, usage("todo", "no command given")},
+		{"sing", 2, usage("todo", "unknown command sing")},
+		{"add", 2, usage("todo add", "the argument TITLE is missing")},
+		{"add x --due 2027-02-30", 2, usage("todo add", "--due: cannot convert \"2027-02-30\" to a date: this day does not exist")},
+		{"list --full", 2, usage("todo list", "unknown option --full")},
+		{"done milk", 2, usage("todo done", "NUMBER: cannot convert \"milk\" to int")},
+		{"done 1 --due 2027-01-31", 2, usage("todo done", "unknown option --due")},
 	}
 	for _, step := range steps {
 		output, status := runExample(t, "todo/main.loch", strings.Fields(step.arguments)...)
@@ -291,17 +291,17 @@ func TestMaze(t *testing.T) {
 		{"S2E\n...", 0, "S*E\n...\n2 steps, cost 3\n"},
 		// The rows can have different lengths.
 		{"S\n1.\n#5E", 0, "S\n**\n#*E\n4 steps, cost 8\n"},
-		{"S.\n\n.E", 1, "maze: there is no path from S to E\n"},
-		{"S#E", 1, "maze: there is no path from S to E\n"},
-		{"S..", 1, "maze: the maze has no E\n"},
-		{"", 1, "maze: the maze has no S\n"},
-		{"SE\n.S", 1, "maze: line 2, column 2: the maze has more than one S\n"},
-		{"SE\n.0", 1, "maze: line 2, column 2: unexpected character \"0\"\n"},
-		{"S E", 1, "maze: line 1, column 2: unexpected character \" \"\n"},
+		{"S.\n\n.E", 1, "maze solve: there is no path from S to E\n"},
+		{"S#E", 1, "maze solve: there is no path from S to E\n"},
+		{"S..", 1, "maze solve: the maze has no E\n"},
+		{"", 1, "maze solve: the maze has no S\n"},
+		{"SE\n.S", 1, "maze solve: line 2, column 2: the maze has more than one S\n"},
+		{"SE\n.0", 1, "maze solve: line 2, column 2: unexpected character \"0\"\n"},
+		{"S E", 1, "maze solve: line 1, column 2: unexpected character \" \"\n"},
 	}
 	for _, test := range tests {
 		writeFiles(t, directory, map[string]string{"maze.txt": test.maze})
-		output, status := runExample(t, "maze/main.loch", filepath.Join(directory, "maze.txt"))
+		output, status := runExample(t, "maze/main.loch", "solve", filepath.Join(directory, "maze.txt"))
 		if status != test.status || output != test.output {
 			t.Errorf("maze %q: got status %d and output\n%s\nwant status %d and output\n%s",
 				test.maze, status, output, test.status, test.output)
@@ -313,49 +313,48 @@ func TestMaze(t *testing.T) {
 		{"swamp.txt", "16 steps, cost 16"},
 	}
 	for _, file := range files {
-		output, status := runExample(t, "maze/main.loch", filepath.Join("..", "..", "examples", "maze", file.name))
+		output, status := runExample(t, "maze/main.loch", "solve", filepath.Join("..", "..", "examples", "maze", file.name))
 		if status != 0 || !strings.HasSuffix(output, "\n"+file.last+"\n") {
 			t.Errorf("%s: got status %d and output\n%s", file.name, status, output)
 		}
 	}
-	if output, status := runExample(t, "maze/main.loch", filepath.Join(directory, "none.txt")); status != 1 || !strings.HasPrefix(output, "maze: ") {
+	if output, status := runExample(t, "maze/main.loch", "solve", filepath.Join(directory, "none.txt")); status != 1 || !strings.HasPrefix(output, "maze solve: ") {
 		t.Errorf("missing file: got status %d and output\n%s", status, output)
 	}
 
 	// A new maze can always be solved, and depends only on the seed.
 	generate := func(size, seed string) string {
-		output, status := runExample(t, "maze/main.loch", "--generate", size, "--seed", seed)
+		arguments := append([]string{"generate", "--seed", seed}, strings.Fields(size)...)
+		output, status := runExample(t, "maze/main.loch", arguments...)
 		if status != 0 {
 			t.Fatalf("size %s, seed %s: got status %d and output\n%s", size, seed, status, output)
 		}
 		return output
 	}
-	for _, size := range []string{"2x2", "2x9", "20x10"} {
+	for _, size := range []string{"2 2", "2 9", "20 10"} {
 		for _, seed := range []string{"1", "2", "-3"} {
 			maze := generate(size, seed)
 			writeFiles(t, directory, map[string]string{"maze.txt": maze})
-			if output, status := runExample(t, "maze/main.loch", filepath.Join(directory, "maze.txt")); status != 0 {
+			if output, status := runExample(t, "maze/main.loch", "solve", filepath.Join(directory, "maze.txt")); status != 0 {
 				t.Errorf("size %s, seed %s: got status %d and output\n%s\nfor the maze\n%s", size, seed, status, output, maze)
 			}
 		}
 	}
-	if generate("20x10", "1") != generate("20x10", "1") || generate("20x10", "1") == generate("20x10", "2") {
+	if generate("20 10", "1") != generate("20 10", "1") || generate("20 10", "1") == generate("20 10", "2") {
 		t.Error("the new maze does not depend only on the seed")
 	}
 
-	mistakes := []struct{ arguments, message string }{
-		{"", "wrong arguments"},
-		{"a b", "wrong arguments"},
-		{"--generate", "wrong arguments"},
-		{"--generate 20", "the size must be written as 20x10"},
-		{"--generate 1x5", "a maze must have from 2 to 100 columns and rows"},
-		{"--generate 5x101", "a maze must have from 2 to 100 columns and rows"},
-		{"--generate ax5", "cannot convert \"a\" to int"},
-		{"--generate 5x5 --seed one", "cannot convert \"one\" to int"},
+	mistakes := []struct{ arguments, output string }{
+		{"", "maze: no command given"},
+		{"solve", "maze solve: the argument FILE is missing"},
+		{"generate 20", "maze generate: the argument ROWS is missing"},
+		{"generate 1 5", "maze generate: a maze must have from 2 to 100 columns and rows"},
+		{"generate 5 101", "maze generate: a maze must have from 2 to 100 columns and rows"},
+		{"generate 5 5 --seed one", "maze generate: --seed: cannot convert \"one\" to int"},
 	}
 	for _, mistake := range mistakes {
 		output, status := runExample(t, "maze/main.loch", strings.Fields(mistake.arguments)...)
-		if status != 2 || !strings.HasPrefix(output, "maze: "+mistake.message+"\nusage: ") {
+		if status != 2 || !strings.HasPrefix(output, mistake.output+"\n\n") {
 			t.Errorf("maze %s: got status %d and output\n%s", mistake.arguments, status, output)
 		}
 	}
@@ -437,17 +436,14 @@ Assigned to
 		t.Errorf("no issues: got status %d and output\n%s", status, output)
 	}
 
-	usage := "\nusage: issues [--today YYYY-MM-DD] [FILE]\n"
 	mistakes := []struct {
 		arguments string
 		input     string
 		status    int
-		output    string // or its beginning, if the status is 1
+		output    string // or its beginning
 	}{
-		{"--today", "", 2, "issues: --today requires a date, such as 2027-01-31" + usage},
-		{"--today 2027-02-30", "", 2, "issues: cannot convert \"2027-02-30\" to a date: this day does not exist" + usage},
-		{"--all", "", 2, "issues: unknown option --all" + usage},
-		{"a.json b.json", "", 2, "issues: there can be only one file" + usage},
+		{"--today 2027-02-30", "", 2, "issues: --today: cannot convert \"2027-02-30\" to a date: this day does not exist\n\n"},
+		{"a.json b.json", "", 2, "issues: unexpected argument b.json\n\n"},
 		{filepath.Join(directory, "none.json"), "", 1, "issues: "},
 		{"", "", 1, "issues: the input is not a valid list of issues: "},
 		{"", `{"message": "Not Found"}`, 1, "issues: the input is not a valid list of issues: "},
@@ -458,7 +454,7 @@ Assigned to
 	}
 	for _, test := range mistakes {
 		output, status := runExampleWithInput(t, "issues/main.loch", test.input, strings.Fields(test.arguments)...)
-		if status != test.status || output != test.output && (status != 1 || !strings.HasPrefix(output, test.output)) {
+		if status != test.status || !strings.HasPrefix(output, test.output) {
 			t.Errorf("issues %s: got status %d and output\n%s\nwant status %d and output\n%s",
 				test.arguments, status, output, test.status, test.output)
 		}
