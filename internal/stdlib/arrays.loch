@@ -29,6 +29,9 @@ export fn sorted[T ordered](items []T) []T
 // Like sort_by, but returns a sorted copy.
 export fn sorted_by[T any, K ordered](items []T, key fn(T) K) []T
 
+// Like sort_with, but returns a sorted copy.
+export fn sorted_with[T any](items []T, compare fn(T, T) int) []T
+
 // Reverses the order of the elements.
 export fn reverse[T any](items []T)
 

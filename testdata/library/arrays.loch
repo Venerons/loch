@@ -21,7 +21,8 @@ println(fruits.sorted_by(fn (w) int { return w.length })) // expect: ["fig", "pe
 fruits.sort_by(fn (w) string { return w[1:] })
 println(fruits) // expect: ["date", "pear", "fig", "kiwi", "apple"]
 fruits.sort_with(fn (a, b) int { return b.length - a.length })
-println(fruits) // expect: ["apple", "date", "pear", "kiwi", "fig"]
+println(fruits)                                                                      // expect: ["apple", "date", "pear", "kiwi", "fig"]
+println(fruits.sorted_with(fn (a, b) int { return a.length - b.length }), fruits[0]) // expect: ["fig", "date", "pear", "kiwi", "apple"] apple
 var calls = 0
 fruits.sort_by(fn (w) int { calls++; return -w.length })
 println(calls) // expect: 5

@@ -85,6 +85,7 @@ for length in 0..<60 {
   var ordered = records[:]
   ordered.sort_with(fn (a, b) int { return a.number - b.number })
   check("sort_with", ordered, merge_sorted(records))
+  check("sorted_with", records.sorted_with(fn (a, b) int { return a.number - b.number }), merge_sorted(records))
 
   var positive = fn (x int) bool { return x > 0 }
   check("filter", numbers.filter(positive), select_all(numbers, positive))

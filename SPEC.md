@@ -2203,7 +2203,7 @@ Name | Description
 `sort[T ordered](items []T)` | Sorts the array.
 `sort_by[T any, K ordered](items []T, key fn(T) K)` | Sorts the array by the key of each element. `key` is called once for each one.
 `sort_with[T any](items []T, compare fn(T, T) int)` | Sorts the array with a function that compares two elements. Its result is negative if the first one comes before the second, positive if it comes after, and zero if their order is not important.
-`sorted[T ordered](items []T) []T`, `sorted_by[T any, K ordered](items []T, key fn(T) K) []T` | Like `sort` and `sort_by`, but return a sorted copy.
+`sorted[T ordered](items []T) []T`, `sorted_by[T any, K ordered](items []T, key fn(T) K) []T`, `sorted_with[T any](items []T, compare fn(T, T) int) []T` | Like `sort`, `sort_by` and `sort_with`, but return a sorted copy.
 `reverse[T any](items []T)` | Reverses the order of the elements.
 `reversed[T any](items []T) []T` | Like `reverse`, but returns a reversed copy.
 `has[T comparable](items []T, item T) bool` | Reports whether `item` is in the array.

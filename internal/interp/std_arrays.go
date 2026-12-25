@@ -30,11 +30,7 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 		},
 		"sort_with": func(pos token.Position, arguments []Value) []Value {
 			array := arguments[0].asArray()
-			elements := slices.Clone(array.elements)
-			slices.SortStableFunc(elements, func(x, y Value) int {
-				return cmp.Compare(in.callback(pos, arguments[1], x, y).asInt(), 0)
-			})
-			array.elements = elements
+			array.elements = in.sortedWith(pos, array.elements, arguments[1])
 			return nil
 		},
 		"sorted": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
@@ -42,6 +38,9 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 		}),
 		"sorted_by": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
 			return in.sortedBy(pos, arguments[0], arguments[1])
+		}),
+		"sorted_with": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
+			return in.sortedWith(pos, arguments[0].asArray().elements, arguments[1])
 		}),
 		"reverse": func(_ token.Position, arguments []Value) []Value {
 			slices.Reverse(arguments[0].asArray().elements)
@@ -242,6 +241,16 @@ func (in *Interpreter) sortedBy(pos token.Position, array, key Value) []Value {
 	for i, item := range items {
 		elements[i] = item.element
 	}
+	return elements
+}
+
+// sortedWith returns a copy of some elements, sorted with a function that compares
+// two of them.
+func (in *Interpreter) sortedWith(pos token.Position, elements []Value, function Value) []Value {
+	elements = slices.Clone(elements)
+	slices.SortStableFunc(elements, func(x, y Value) int {
+		return cmp.Compare(in.callback(pos, function, x, y).asInt(), 0)
+	})
 	return elements
 }
 
