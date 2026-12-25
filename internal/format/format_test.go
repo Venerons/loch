@@ -786,7 +786,7 @@ func TestSpaces(t *testing.T) {
 func TestRandomLayout(t *testing.T) {
 	random := rand.New(rand.NewPCG(3, 4))
 	pick := func(list ...string) string { return list[random.IntN(len(list))] }
-	scramble := func(t *testing.T, source string) string {
+	scramble := func(t *testing.T, source string, emptyStatements bool) string {
 		interpolations := 0 // where line breaks are not allowed
 		return rewrite(t, source, func(before, after item) string {
 			switch before.Kind {
@@ -798,6 +798,8 @@ func TestRandomLayout(t *testing.T) {
 			switch {
 			case interpolations > 0:
 				return pick(" ", " ", "  ", " /* c */ ")
+			case before.isAutomatic() && !emptyStatements:
+				return pick("", "", "", "  ", "\n\n", "// c\n", "    // c\n  // d\n", "/* c */", "/* c\nd */")
 			case before.isAutomatic():
 				return pick("", "", "", "  ", "\n\n", "// c\n", "    // c\n  // d\n", "/* c */", "/* c\nd */", ";", ";;\n")
 			case after.isAutomatic():
@@ -808,18 +810,24 @@ func TestRandomLayout(t *testing.T) {
 				before.Kind == token.Return || before.Kind == token.Increment || before.Kind == token.Decrement:
 				return pick(" ", " ", "  ", " /* c */ ") // a line break would end the statement
 			}
-			return pick(" ", " ", " ", " ", "  ", " /* c */ ", " /* c\n */ ", "\n", " // c\n", "\n\n\n", "\n  // c\n", "// c\n    // d\n")
+			space := pick(" ", " ", " ", " ", "  ", " /* c */ ", " /* c\n */ ", "\n", " // c\n", "\n\n\n", "\n  // c\n", "// c\n    // d\n")
+			if before.Kind == token.Slash {
+				return " " + space // otherwise, the operator would become part of the comment
+			}
+			return space
 		})
 	}
 	scripts(t, func(t *testing.T, source string) {
 		// Empty statements are not allowed everywhere, for instance not among
-		// the fields of a struct: in that case, try again.
-		changed := scramble(t, source)
-		for range 1000 {
+		// the fields of a struct: in that case, try again. In a program with many
+		// structs it is almost impossible to avoid them by chance, so the last
+		// attempts have none.
+		var changed string
+		for attempts := 50; attempts > 0; attempts-- {
+			changed = scramble(t, source, attempts > 10)
 			if _, err := parser.Parse("test.loch", changed); err == nil {
 				break
 			}
-			changed = scramble(t, source)
 		}
 		formatted, err := Source("test.loch", changed)
 		if err != nil {
