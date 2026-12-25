@@ -1,0 +1,91 @@
+// The module std/cli: programs with commands, arguments and options.
+//
+// A program is described by a Command, which can contain others. The function
+// run finds out what the user asked for, checks it and executes it. It also
+// writes the instructions, for those who add --help or make a mistake.
+import "std/errors"
+import "std/io"
+import "std/os"
+import "std/time"
+
+// Command is a program, or one of its commands. It must have a function to run,
+// or other commands, or both: in this case, the function is for when none of the
+// commands is given.
+export type Command struct {
+  name string
+  aliases ?[]string   // other names
+  summary string      // a line, for the list of the commands
+  description ?string // a longer text for its own instructions, instead of summary
+  arguments ?[]Argument
+  options ?[]Option // also accepted by the commands that it contains
+  commands ?[]Command
+  run ?fn(object) // receives the arguments and the options, by name
+}
+
+// Argument is a value that the user gives by position. Only the last ones can be
+// optional, and only the last one can be repeated: its value is an array.
+export type Argument struct {
+  name string
+  type ?Type // Type.string if omitted
+  optional ?bool
+  repeated ?bool
+  default any // the value if it is not given, which makes it optional
+  summary ?string
+}
+
+// Option is a value that the user gives by name, in any position. Without a type
+// it is a flag, which has no value: it is true if it is given, and false if not.
+export type Option struct {
+  long string   // the name after --, as in --due
+  short ?string // a letter after -, as in -d
+  type ?Type
+  required ?bool
+  default any // the value if it is not given, otherwise nil
+  summary string
+}
+
+// Type is the type of an argument or of an option. A date is a time.Date.
+export type Type enum { string, int, float, date }
+
+// UsageError is a mistake in the arguments of a program. A command can throw it
+// for those that only it can find.
+export type UsageError struct { reason string }
+fn (e UsageError) message() string { return e.reason }
+
+// Executes the command that the arguments of a program, usually os.args(), ask
+// for.
+//
+// If there is a mistake in the arguments, or the command throws a UsageError, it
+// prints the message and the instructions on the standard error, and ends the
+// program with the status 2. If the command throws an errors.Failure, it prints
+// only the message, and the status is 1. The other errors reveal a mistake in the
+// program, and are not caught.
+export fn run(program Command, args []string) {
+  var request = read(program, args, time.parse_date)
+  try {
+    if mistake := request.mistake; mistake != nil { throw UsageError{reason: mistake} }
+    if action := request.run; action != nil {
+      action(request.args)
+    } else {
+      println(request.help)
+    }
+  } catch e UsageError {
+    io.print_error("${request.name}: ${e.message()}\n\n${request.help}")
+    os.exit(2)
+  } catch e errors.Failure {
+    io.print_error("${request.name}: ${e.message()}")
+    os.exit(1)
+  }
+}
+
+// Request is what the arguments of a program ask for.
+type Request struct {
+  name string     // of the command, after those that contain it
+  help string     // its instructions
+  mistake ?string // what is wrong in the arguments
+  run ?fn(object) // the function to execute, or nil to show the instructions
+  args object     // for the function
+}
+
+// Checks the description of a program, and reads its arguments.
+fn read(program Command, args []string, parse_date fn(string) time.Date) Request

@@ -12,6 +12,7 @@ import (
 func (in *Interpreter) library() map[string]map[string]nativeFunction {
 	return map[string]map[string]nativeFunction{
 		"std/arrays":  in.arrayFunctions(),
+		"std/cli":     in.cliFunctions(),
 		"std/fmt":     in.formatFunctions(),
 		"std/io":      in.ioFunctions(),
 		"std/json":    in.jsonFunctions(),

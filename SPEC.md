@@ -2383,6 +2383,95 @@ for line in os.file_lines("server.log") {
 }
 ```
 
+## std/cli
+
+Programs with commands, arguments and options. A program is described by a struct of type `Command`, from which the module also obtains the instructions.
+
+```
+import "std/cli"
+import "std/os"
+
+var add = cli.Command{
+  name: "add",
+  aliases: ["new"],
+  summary: "add an item",
+  arguments: [cli.Argument{name: "title", repeated: true}],
+  options: [
+    cli.Option{long: "due", short: "d", type: cli.Type.date, summary: "the last day to do it"},
+    cli.Option{long: "copies", type: cli.Type.int, default: 1, summary: "how many items to add"},
+  ],
+  run: fn (args) {
+    var title []string = args.title
+    println(title, args.due, args.copies)
+  },
+}
+var program = cli.Command{name: "todo", summary: "A list of things to do.", commands: [add]}
+cli.run(program, os.args())
+```
+
+With the arguments `add buy milk -d 2027-01-31`, it prints `["buy", "milk"] 2027-01-31 1`. With `add --help`, it prints:
+
+```
+add an item
+
+Usage: todo add TITLE... [OPTIONS]
+Aliases: new
+
+Options:
+  -d, --due YYYY-MM-DD   the last day to do it
+      --copies NUMBER    how many items to add (default: 1)
+  -h, --help             show these instructions
+```
+
+`run(program Command, args []string)` executes the command that the arguments ask for. The types of the module are:
+
+```
+type Command struct {
+  name string
+  aliases ?[]string   // other names
+  summary string      // a line, for the list of the commands
+  description ?string // a longer text for its own instructions, instead of summary
+  arguments ?[]Argument
+  options ?[]Option
+  commands ?[]Command
+  run ?fn(object)
+}
+
+type Argument struct {
+  name string
+  type ?Type // Type.string if omitted
+  optional ?bool
+  repeated ?bool
+  default any // the value if it is not given, which makes it optional
+  summary ?string
+}
+
+type Option struct {
+  long string   // the name after --, as in --due
+  short ?string // a letter after -, as in -d
+  type ?Type    // if omitted, the option is a flag
+  required ?bool
+  default any // the value if it is not given, otherwise nil
+  summary string
+}
+
+type Type enum { string, int, float, date }
+
+type UsageError struct { reason string } // an error
+```
+
+- **Commands.** A command contains either arguments or other commands, such as `add` in `tool remote add`. In the second case it can also have a function `run`, for when none of the commands is given. A program without commands is a single `Command` with its function.
+- **Arguments** are recognized by their position. Only the last ones can be optional, and only the last one can be repeated: its value is an array, which is empty only if it is also optional.
+- **Options** can be written in any order, also among the arguments. The value follows a space or `=`: `--due 2027-01-31`, `--due=2027-01-31`, `-d 2027-01-31`. If it begins with `-` and is not a number, it needs `=`. A flag has no value: it is `true` if it is given, and `false` otherwise. Several short names can be joined, as in `-nv`, and only the last one can have a value. All the words after `--` are arguments.
+- **Common options.** The options of a command are also accepted by the commands that it contains, before and after their names.
+- `--help` and `-h` are always available, and show the instructions of the command that precedes them.
+
+The function of a command receives an [object](#objects) with an entry for each of its arguments and options, including those that were not given. The hyphens of the names become underscores: the value of `--dry-run` is `args.dry_run`. The values already have the required type; that of a date is a `Date` of [`std/time`](#stdtime). As in every object, a wrong name gives `nil`, and the names of its members, such as `length`, need the index: `args["length"]`. When there are many values, the object can be [converted](#conversions) to a struct, so that the checker knows their types.
+
+If the arguments are wrong, `run` prints the reason and the instructions on the standard error, and [ends the program](#program-execution) with the exit status 2. It does the same if the command throws a `UsageError`, for the mistakes that only the command can find. If the command throws an [`errors.Failure`](#failures), `run` prints only its message, and the exit status is 1. The other errors are not caught.
+
+The description of a program is verified entirely each time that it is executed, whatever its arguments are. If it is not valid, for example because two options have the same name, a required one has a default value or a default value has the wrong type, `run` throws an `errors.ArgumentError`.
+
 ## std/json
 
 Texts in the format [JSON](https://www.rfc-editor.org/rfc/rfc8259).

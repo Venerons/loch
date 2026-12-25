@@ -1,0 +1,70 @@
+import "std/cli"
+import "std/errors"
+
+// How the arguments are read is verified by cli_test.go, because a mistake in
+// them ends the program.
+fn nothing(args object) { }
+
+// The object can be converted to a struct, so that the checker knows its fields.
+type Arguments struct { file string; seed ?int; dry_run bool }
+cli.run(cli.Command{
+  name: "convert",
+  summary: "",
+  arguments: [cli.Argument{name: "file"}],
+  options: [
+    cli.Option{long: "seed", type: cli.Type.int, summary: ""},
+    cli.Option{long: "dry-run", summary: ""},
+  ],
+  run: fn (args) { println(Arguments(args)) }, // expect: Arguments{file: "a.txt", seed: 7, dry_run: false}
+}, ["a.txt", "--seed", "7"])
+
+// Mistakes in the description of a program. They do not depend on the arguments.
+fn try_command(command cli.Command) {
+  try { cli.run(command, ["--help"]) } catch e errors.ArgumentError { println(e.message()) }
+}
+fn try_arguments(arguments ...cli.Argument) {
+  try_command(cli.Command{name: "x", summary: "", arguments, run: nothing})
+}
+fn try_options(options ...cli.Option) {
+  try_command(cli.Command{name: "x", summary: "", options, run: nothing})
+}
+
+try_command(cli.Command{name: "x", summary: ""})               // expect: x must have a function to run, or some commands
+try_command(cli.Command{name: "x", summary: "", commands: []}) // expect: x must have a function to run, or some commands
+
+var child = cli.Command{name: "child", aliases: ["c"], summary: "", run: nothing}
+var other = cli.Command{name: "c", summary: "", run: nothing}
+try_command(cli.Command{name: "x", summary: "", commands: [child, other]}) // expect: x has two commands with the name c
+other.name = "two words"
+try_command(cli.Command{name: "x", summary: "", commands: [other]}) // expect: "two words" cannot be a name: it must begin with a letter, followed by letters, digits, - and _
+other = cli.Command{name: "loop", summary: ""}
+other.commands = [child, other]
+try_command(other) // expect: the command loop contains itself
+var file = cli.Argument{name: "file"}
+try_command(cli.Command{name: "x", summary: "", arguments: [file], commands: [child]}) // expect: x cannot have both arguments and commands
+
+var optional = cli.Argument{name: "optional", optional: true}
+var repeated = cli.Argument{name: "repeated", repeated: true}
+try_arguments(cli.Argument{name: ""})                                // expect: "" cannot be a name: it must begin with a letter, followed by letters, digits, - and _
+try_arguments(optional, file)                                        // expect: x: the argument FILE must be optional, because OPTIONAL is
+try_arguments(repeated, optional)                                    // expect: x: no argument can follow REPEATED, which can be repeated
+try_arguments(file, file)                                            // expect: x: the name of FILE is already used
+try_arguments(cli.Argument{name: "help"})                            // expect: x: the name of HELP is already used
+try_arguments(cli.Argument{name: "a", repeated: true, default: "b"}) // expect: the argument A can be repeated, so it cannot have a default value
+try_arguments(cli.Argument{name: "a", default: 1})                   // expect: the default value of A must be of type string, not int
+
+var seed = cli.Type.int
+try_options(cli.Option{long: "--seed", summary: ""})                                          // expect: "--seed" cannot be a name: it must begin with a letter, followed by letters, digits, - and _
+try_options(cli.Option{long: "help", summary: ""})                                            // expect: x: the name of --help is already used
+try_options(cli.Option{long: "host", short: "h", summary: ""})                                // expect: x: the short name of --host, -h, is already used
+try_options(cli.Option{long: "seed", short: "-s", summary: ""})                               // expect: the short name of --seed must be a letter, not "-s"
+try_options(cli.Option{long: "a-b", summary: ""}, cli.Option{long: "a_b", summary: ""})       // expect: x: the name of --a_b is already used
+try_options(cli.Option{long: "all", required: true, summary: ""})                             // expect: --all has no type, so it is a flag: it cannot be required or have a default value
+try_options(cli.Option{long: "all", default: true, summary: ""})                              // expect: --all has no type, so it is a flag: it cannot be required or have a default value
+try_options(cli.Option{long: "seed", type: seed, required: true, default: 1, summary: ""})    // expect: --seed is required, so its default value would never be used
+try_options(cli.Option{long: "seed", type: seed, default: "1", summary: ""})                  // expect: the default value of --seed must be of type int, not string
+try_options(cli.Option{long: "due", type: cli.Type.date, default: "2027-01-31", summary: ""}) // expect: the default value of --due must be of type Date, not string
+
+// The commands also accept the options of those that contain them.
+child.options = [cli.Option{long: "all", summary: ""}]
+try_command(cli.Command{name: "x", summary: "", commands: [child], options: child.options}) // expect: x child: the name of --all is already used
