@@ -23,12 +23,13 @@ The project is **educational**: the owner builds it to learn how programming lan
 ## Architecture
 
 ```
-cmd/loch/          the loch command: run, check, fmt, version, REPL
+cmd/loch/          the loch command: run, check, build, fmt, version, REPL
 internal/token/    token kinds and source positions
 internal/lexer/    source text -> tokens (including semicolon insertion and string interpolation)
 internal/ast/      syntax tree
 internal/parser/   tokens -> syntax tree
 internal/loader/   reads all the modules of a program before its execution
+internal/bundle/   puts a program and the interpreter in one executable, for loch build
 internal/interp/   interpreter, run-time values, tasks, channels, iterators, and the Go code of the standard library (std_*.go)
 internal/types/    static types and the relations between them (assignability, conversions, members)
 internal/checker/  static checker: verifies all the modules of a program before its execution
@@ -96,6 +97,7 @@ The result is that `fib` is 6 times as fast as before, and `loop` more than 30 t
 - **Standard library**: the functions are declared in `internal/stdlib/*.loch`, with their types and documentation but without a body, which is written in Go in `internal/interp/std_*.go`, under the name `function` or `Type.method`; only the standard library can omit the body. Two modules never export the same name, because uniform function call syntax requires `import .` (`contains` is for strings, `has` for arrays). A function that finds nothing returns `nil`, not `-1`; one that modifies its argument returns nothing (`sort`), and its counterpart returns a copy (`sorted`); invalid arguments throw `errors.ArgumentError`. A conversion that fails always throws `errors.ConversionError`, with the path of the part that is wrong (`[41].labels[1]: ...`). `std/os` has no `File` objects: `file_lines` returns an iterator, which `for` always closes. Go code that waits for something external runs in `scheduler.await`, so that the other tasks can proceed. `std/arrays` has no `sum`, `smallest` and `largest`: use `reduce`, or `min(xs[0], xs...)`. The program has only one generator of random numbers, used by `std/random` and `std/arrays` (`shuffle`, `random_item`), and `random.seed` makes them repeatable.
 - **Command line**: `std/cli` describes a program with nested `Command` structs, like Cobra, and `cli.run` reads the arguments, writes the instructions, handles the errors and sets the exit status. The commands receive an `object`, and not a struct, because commands with different types could not be in the same array. The options of a command also apply to the commands it contains, so there is no separate concept of common options. The description is verified at each execution, to find its mistakes at once. `run` is written in Loch, and the rest in Go. There is no shell completion and there are no configuration files.
 - **Modules**: one file is one module; `import "std/..."` and `import "./file"`; top-level `export`; top-level statements run on first import. The names declared by a file hide those imported with `import .`, in the whole file.
+- **Executables**: `loch build` appends a zip archive with the source code of the modules to a copy of the interpreter, which looks for it when it starts. Only the imported modules are included. On macOS such a file works but cannot be signed again, because the archive is outside the Mach-O format.
 - **Syntax**: braces with automatic semicolon insertion, as in Go, except that a line beginning with `?.`, or with a period and a name or `(`, continues the previous one; one keyword per concept (`fn`, `bool`, `string`): `type A T` creates a new type, `alias A = T` gives another name to a type. Keywords can be the names of fields and map entries. In struct and map literals, `{x, y}` stands for `{x: x, y: y}`.
 - **Formatting**: Loch code (examples, test scripts, `loch fmt` output) is indented with two spaces, and `case` clauses are indented inside `switch` and `select`. `loch fmt` works on tokens, not on the syntax tree: it only changes white space and redundant semicolons, never splits or joins lines, and never changes comments and literals. The format has no options; `--check` only lists the files to format. This does not apply to the Go sources, which follow `gofmt`.
 

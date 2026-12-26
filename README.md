@@ -30,4 +30,5 @@ This is an educational project: a language built from scratch to learn how inter
 go build ./cmd/loch
 ./loch run script.loch      # check and run a program
 ./loch check script.loch    # only check it
+./loch build script.loch    # create an executable that contains it
 ```

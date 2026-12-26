@@ -27,6 +27,9 @@ Usage:
 	loch                                 start an interactive session
 	loch run [--strict] FILE [ARGS...]   check and run a program
 	loch check [--strict] FILE           check a program without running it
+	loch build [--strict] [-o OUTPUT] FILE
+	                                     create an executable that contains a program
+	                                     and the interpreter
 	loch fmt [--check] PATH...           format source files, or only list those to format;
 	                                     for a directory, all the .loch files in it
 	loch version                         show the version of Loch
@@ -34,6 +37,12 @@ Usage:
 `
 
 func main() {
+	// An executable created by "loch build" has no commands: all the arguments
+	// are for the program that it contains.
+	if status, ok := runEmbedded(os.Args[1:]); ok {
+		os.Exit(status)
+	}
+
 	if len(os.Args) < 2 {
 		os.Exit(interact(os.Stdin, os.Stdout))
 	}
@@ -43,6 +52,8 @@ func main() {
 		os.Exit(run(os.Args[2:]))
 	case "check":
 		os.Exit(check(os.Args[2:]))
+	case "build":
+		os.Exit(build(os.Args[2:]))
 	case "fmt":
 		os.Exit(formatFiles(os.Args[2:]))
 	case "version", "--version":
@@ -56,16 +67,22 @@ func main() {
 }
 
 // run executes "loch run" with the given arguments and returns the exit status:
-// the one given to os.exit, otherwise 1 if the program ends with an exception or
-// a deadlock, 2 if the program is not valid.
+// that of the program, or 2 if the program is not valid.
 func run(arguments []string) int {
 	arguments, strict := parseFlags("run", arguments)
-	program := loadAndCheck(arguments[0], strict)
+	program := loadAndCheck(loader.New(), arguments[0], strict)
 	if program == nil {
 		return 2
 	}
+	return execute(program, arguments[1:])
+}
+
+// execute executes a program that has already been checked, and returns the exit
+// status: the one given to os.exit, otherwise 1 if the program ends with an
+// exception or a deadlock.
+func execute(program *loader.Module, arguments []string) int {
 	interpreter := interp.New(os.Stdout)
-	interpreter.Arguments = arguments[1:]
+	interpreter.Arguments = arguments
 	interpreter.Input = interp.NewInput(os.Stdin)
 	interpreter.ErrorOutput = os.Stderr
 	err := interpreter.Run(program)
@@ -118,7 +135,7 @@ func check(arguments []string) int {
 	if len(files) > 1 {
 		fail("check: only one file can be given; the modules it imports are checked too")
 	}
-	if loadAndCheck(files[0], strict) == nil {
+	if loadAndCheck(loader.New(), files[0], strict) == nil {
 		return 2
 	}
 	return 0
@@ -210,10 +227,10 @@ func parseFlags(command string, arguments []string) (rest []string, strict bool)
 	return flags.Args(), strict
 }
 
-// loadAndCheck reads and checks a program. If there are mistakes, it writes
+// loadAndCheck reads a program with the given loader, and checks it. If there are mistakes, it writes
 // them to standard error and returns nil.
-func loadAndCheck(file string, strict bool) *loader.Module {
-	program, err := loader.New().Load(file)
+func loadAndCheck(modules *loader.Loader, file string, strict bool) *loader.Module {
+	program, err := modules.Load(file)
 	if err != nil {
 		var sourceError *token.Error
 		if !errors.As(err, &sourceError) {

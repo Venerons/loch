@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,6 +25,10 @@ import (
 // Module is a module of the program.
 type Module struct {
 	File *ast.File
+	// Path and Source are the absolute path of the file and its content. They are
+	// empty for the modules of the standard library.
+	Path   string
+	Source string
 	// Imports contains the imported modules, by the path written in the import.
 	// It does not include std/errors and std/sync, which have no source code,
 	// nor the modules of the standard library that do not exist.
@@ -32,6 +37,11 @@ type Module struct {
 
 // Loader loads modules. A file imported several times is loaded only once.
 type Loader struct {
+	// absolute turns the name of a file into the path that identifies it, and
+	// read returns the content of the file with that path.
+	absolute func(name string) (string, error)
+	read     func(path string) ([]byte, error)
+
 	modules map[string]*Module // by absolute path, or by path in the standard library
 	// loading contains the files being loaded, each imported by the previous
 	// one. A file that is imported while it is in the list is part of a cycle.
@@ -43,14 +53,35 @@ type file struct {
 	path string // absolute, to recognize the same file under different names
 }
 
+// New returns a loader that reads the files of the file system.
 func New() *Loader {
-	return &Loader{modules: make(map[string]*Module)}
+	return &Loader{absolute: filepath.Abs, read: os.ReadFile, modules: make(map[string]*Module)}
+}
+
+// NewEmbedded returns a loader that reads the given files, and never those of
+// the file system. The keys are paths relative to a common directory, with
+// slashes on every operating system.
+func NewEmbedded(files map[string]string) *Loader {
+	l := New()
+	// The common directory plays the role of the root of a file system. The
+	// current directory has no effect on the paths.
+	l.absolute = func(name string) (string, error) {
+		return path.Join("/", filepath.ToSlash(name)), nil
+	}
+	l.read = func(name string) ([]byte, error) {
+		source, ok := files[strings.TrimPrefix(name, "/")]
+		if !ok {
+			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+		}
+		return []byte(source), nil
+	}
+	return l
 }
 
 // Load loads the main module of a program. The error is a *token.Error if the
 // problem is in the source code.
 func (l *Loader) Load(name string) (*Module, error) {
-	path, err := filepath.Abs(name)
+	path, err := l.absolute(name)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +92,7 @@ func (l *Loader) load(f file) (*Module, error) {
 	if module, ok := l.modules[f.path]; ok {
 		return module, nil
 	}
-	source, err := os.ReadFile(f.path)
+	source, err := l.read(f.path)
 	if err != nil {
 		return nil, err
 	}
@@ -76,6 +107,7 @@ func (l *Loader) load(f file) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
+	module.Path, module.Source = f.path, string(source)
 	l.modules[f.path] = module
 	return module, nil
 }
@@ -94,7 +126,7 @@ func (l *Loader) LoadImports(tree *ast.File, directory string) (*Module, error) 
 			continue
 		}
 		name := filepath.Join(directory, filepath.FromSlash(spec.Path)+".loch")
-		path, err := filepath.Abs(name)
+		path, err := l.absolute(name)
 		if err != nil {
 			return nil, err
 		}

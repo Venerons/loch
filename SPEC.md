@@ -2618,11 +2618,12 @@ Command | Description
 --- | ---
 `loch run file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
 `loch check file.loch` | Checks a program without running it.
+`loch build [-o output] file.loch` | Creates an [executable](#executables) that contains a program and the interpreter.
 `loch fmt [--check] path…` | Rewrites source files in the [canonical format](#formatting). For a directory, it considers all the `.loch` files that it contains.
 `loch version` | Prints the version of Loch, such as `loch v0.1.0`.
 `loch` | Starts an interactive session (REPL).
 
-`loch run` and `loch check` accept the option `--strict`, which enables [strict mode](#strict-mode).
+`loch run`, `loch check` and `loch build` accept the option `--strict`, which enables [strict mode](#strict-mode).
 
 ## Program execution
 
@@ -2635,6 +2636,23 @@ The exit status of `loch run` is:
 - `2` if the checker reports errors.
 
 `loch check` ends with status `0` if the program is valid, `2` otherwise.
+
+## Executables
+
+`loch build` puts a program and the interpreter in a single executable file, which can be run on computers where Loch is not installed. The program is checked first, and nothing is created if there are errors. The option `-o`, which like the others precedes the file, gives the path of the executable; by default it is created in the current directory, with the name of the program without `.loch` (on Windows, with the extension `.exe`). If the file already exists, it is replaced only if it was created by `loch build` too.
+
+```
+loch build -o todo examples/todo/main.loch
+./todo add "buy the milk"
+```
+
+The executable behaves like `loch run` with the same program, and ends with the same status. All its arguments are for the program, which receives them from `os.args()`: there are no commands or options of `loch`.
+
+The executable contains the given module and all the modules it imports, which are not read from the file system any more. Other files are not included, even if the program needs them: [`std/os`](#stdos) works as usual, and reads them from the computer where the program is executed. In error messages, the paths of the modules are relative to a directory that contains all of them.
+
+The program is not compiled, and its source code can be extracted from the executable. The executable is for the same operating system and processor as the `loch` command that created it.
+
+`loch build` ends with status `0` if the executable has been created, `2` otherwise.
 
 ## Formatting
 
@@ -2705,6 +2723,8 @@ check error: cannot use "four" (string) as int
 This section is not normative. It describes the reference implementation.
 
 The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. There is only one syntax tree for each generic function, in which these types can mention the type parameters: each call carries its type arguments, and replaces the parameters with them. The instances are created once and remembered, so that identical types are the same object. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. A blocking operation, such as reading a file, is executed by a separate goroutine, which does not touch Loch values; the task that needs it returns to the queue when it is completed. If the queue is empty and no task is waiting for something external, there is a deadlock. The body of an iterator function also needs a stack of its own, provided by the function `iter.Pull` of Go. The modules of the standard library are Loch files included in the executable, which declare the types of the functions, while most of the bodies are written in Go.
+
+An executable created by `loch build` is a copy of the interpreter followed by a zip archive, which contains the source code of the modules. When it starts, the interpreter looks for an archive at the end of its own file; if there is one, it checks and executes the program that it contains.
 
 # Appendix A: an example program
 
