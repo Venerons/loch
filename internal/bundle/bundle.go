@@ -2,7 +2,8 @@
 // file, for "loch build".
 //
 // The program is not compiled. The file is a copy of the interpreter, followed
-// by a zip archive with the source code of the modules. Operating systems ignore
+// by a zip archive with the source code of the modules and the resources, which
+// are the other files that the program needs. Operating systems ignore
 // what follows the end of an executable, while the index of a zip archive is at
 // its end, so that the archive can be found whatever precedes it. When the
 // interpreter starts, it looks for an archive at the end of its own file.
@@ -15,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -27,20 +29,71 @@ import (
 // distinguishes them from any other archive at the end of an executable.
 const signature = "loch program"
 
-// Program is the source code of a program.
+// Program is a program contained in an executable file. The files are read from
+// it only when they are needed.
 type Program struct {
-	Main string // the name of the main module
-	// Files contains the source code of the modules, by name. The names are
-	// relative to a directory common to all of them, with slashes.
-	Files map[string]string
+	Main      string // the path of the main module in Files
+	Files     fs.FS  // the modules, and the resources
+	Resources fs.FS  // the files in the directory of the main module
+	archive   *zip.ReadCloser
+}
+
+// Close closes the executable file. The other files cannot be read any more.
+func (p *Program) Close() error { return p.archive.Close() }
+
+// Resources returns the paths of the files that a directory and its
+// subdirectories contain, relative to it and with slashes, in alphabetical
+// order. It excludes the hidden files and directories, and the executables
+// created by this package: otherwise, a program built in its own directory would
+// contain its previous version. Links to directories are not followed.
+func Resources(directory string) ([]string, error) {
+	var paths []string
+	files := os.DirFS(directory)
+	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case name != "." && strings.HasPrefix(entry.Name(), "."):
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		case entry.IsDir():
+			return nil
+		}
+		info, err := fs.Stat(files, name) // unlike entry, it describes the target of a link
+		if err != nil {
+			return err
+		}
+		if info.Mode().IsRegular() && !isProgram(filepath.Join(directory, filepath.FromSlash(name))) {
+			paths = append(paths, name)
+		}
+		return nil
+	})
+	return paths, err
+}
+
+// isProgram reports whether a file was created by this package.
+func isProgram(file string) bool {
+	program, err := Open(file)
+	if err != nil || program == nil {
+		return false
+	}
+	program.Close()
+	return true
 }
 
 // Create creates an executable file that contains a program, from the executable
-// file of the interpreter. If the output already exists, it is replaced only if
-// it was created by this function too: a wrong name must not destroy anything.
-func Create(output, interpreter string, main *loader.Module) (err error) {
-	if _, err := os.Lstat(output); err == nil {
-		if program, _ := Open(output); program == nil {
+// file of the interpreter. The paths of the resources are relative to the
+// directory of the main module, like those returned by Resources. If the output
+// already exists, it is replaced only if it was created by this function too: a
+// wrong name must not destroy anything.
+func Create(output, interpreter string, main *loader.Module, resources []string) (err error) {
+	if info, err := os.Lstat(output); err == nil {
+		if info.IsDir() {
+			return fmt.Errorf("%s is a directory: choose another name with the option -o", output)
+		}
+		if !isProgram(output) {
 			return fmt.Errorf("%s already exists, and it was not created by loch build", output)
 		}
 	}
@@ -58,7 +111,7 @@ func Create(output, interpreter string, main *loader.Module) (err error) {
 			os.Remove(file.Name())
 		}
 	}()
-	if err := write(file, interpreter, main); err != nil {
+	if err := write(file, interpreter, main, resources); err != nil {
 		return err
 	}
 	if err := file.Close(); err != nil {
@@ -71,7 +124,7 @@ func Create(output, interpreter string, main *loader.Module) (err error) {
 }
 
 // write writes the interpreter and the archive.
-func write(output io.Writer, interpreter string, main *loader.Module) error {
+func write(output io.Writer, interpreter string, main *loader.Module, resources []string) error {
 	executable, err := os.Open(interpreter)
 	if err != nil {
 		return err
@@ -89,16 +142,37 @@ func write(output io.Writer, interpreter string, main *loader.Module) error {
 	}
 	modules := collect(main)
 	root := commonDirectory(modules)
-	for _, module := range modules {
-		name, err := filepath.Rel(root, module.Path)
+	added := make(map[string]bool) // by path: a resource can also be a module
+	add := func(path string, content io.Reader) error {
+		name, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
+		added[path] = true
 		entry, err := archive.Create(filepath.ToSlash(name))
 		if err != nil {
 			return err
 		}
-		if _, err := io.WriteString(entry, module.Source); err != nil {
+		_, err = io.Copy(entry, content)
+		return err
+	}
+	for _, module := range modules {
+		if err := add(module.Path, strings.NewReader(module.Source)); err != nil {
+			return err
+		}
+	}
+	for _, name := range resources {
+		path := filepath.Join(filepath.Dir(main.Path), filepath.FromSlash(name))
+		if added[path] {
+			continue
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		err = add(path, file)
+		file.Close()
+		if err != nil {
 			return err
 		}
 	}
@@ -164,7 +238,7 @@ func contains(directory, other string) bool {
 }
 
 // Open returns the program contained in an executable file, or nil if there is
-// none.
+// none. The program must be closed when it is not needed any more.
 func Open(executable string) (*Program, error) {
 	archive, err := zip.OpenReader(executable)
 	if errors.Is(err, zip.ErrFormat) {
@@ -173,23 +247,15 @@ func Open(executable string) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer archive.Close()
 	if archive.Comment != signature || len(archive.File) == 0 {
+		archive.Close()
 		return nil, nil
 	}
-
-	program := &Program{Main: archive.File[0].Name, Files: make(map[string]string)}
-	for _, file := range archive.File {
-		content, err := file.Open()
-		if err != nil {
-			return nil, err
-		}
-		source, err := io.ReadAll(content)
-		content.Close()
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", file.Name, err)
-		}
-		program.Files[file.Name] = string(source)
+	main := archive.File[0].Name
+	resources, err := fs.Sub(archive, path.Dir(main))
+	if err != nil {
+		archive.Close()
+		return nil, err
 	}
-	return program, nil
+	return &Program{main, archive, resources, archive}, nil
 }

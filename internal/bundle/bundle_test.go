@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,6 +39,23 @@ func load(t *testing.T, name string) *loader.Module {
 	return main
 }
 
+// fileNames returns the paths of all the files, sorted.
+func fileNames(t *testing.T, files fs.FS) []string {
+	t.Helper()
+	var names []string
+	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			names = append(names, name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(names)
+	return names
+}
+
 func TestCreate(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -68,7 +86,7 @@ func TestCreate(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			writeFiles(t, test.files)
-			if err := Create("output", "interpreter", load(t, test.main)); err != nil {
+			if err := Create("output", "interpreter", load(t, test.main), nil); err != nil {
 				t.Fatal(err)
 			}
 			content, err := os.ReadFile("output")
@@ -91,11 +109,8 @@ func TestCreate(t *testing.T) {
 			if program.Main != test.want[0] {
 				t.Errorf("got main module %s, want %s", program.Main, test.want[0])
 			}
-			var names []string
-			for name := range program.Files {
-				names = append(names, name)
-			}
-			slices.Sort(names)
+			defer program.Close()
+			names := fileNames(t, program.Files)
 			slices.Sort(test.want)
 			if !slices.Equal(names, test.want) {
 				t.Errorf("got files %q, want %q", names, test.want)
@@ -111,11 +126,14 @@ func TestCreate(t *testing.T) {
 func TestExistingOutput(t *testing.T) {
 	writeFiles(t, map[string]string{"main.loch": "", "notes": "important", "directory/x": ""})
 	main := load(t, "main.loch")
-	for _, output := range []string{"main.loch", "notes", "interpreter", "directory"} {
-		err := Create(output, "interpreter", main)
+	for _, output := range []string{"main.loch", "notes", "interpreter"} {
+		err := Create(output, "interpreter", main, nil)
 		if err == nil || !strings.Contains(err.Error(), "was not created by loch build") {
 			t.Errorf("%s: got error %v", output, err)
 		}
+	}
+	if err := Create("directory", "interpreter", main, nil); err == nil || !strings.Contains(err.Error(), "directory is a directory") {
+		t.Errorf("directory: got error %v", err)
 	}
 	if content, _ := os.ReadFile("notes"); string(content) != "important" {
 		t.Errorf("the file notes now contains %q", content)
@@ -123,7 +141,7 @@ func TestExistingOutput(t *testing.T) {
 
 	var contents [2][]byte
 	for i := range contents {
-		if err := Create("output", "interpreter", main); err != nil {
+		if err := Create("output", "interpreter", main, nil); err != nil {
 			t.Fatal(err)
 		}
 		contents[i], _ = os.ReadFile("output")
@@ -136,7 +154,7 @@ func TestExistingOutput(t *testing.T) {
 // If something goes wrong, no temporary files must remain.
 func TestFailedCreate(t *testing.T) {
 	writeFiles(t, map[string]string{"main.loch": ""})
-	if err := Create("output", "missing", load(t, "main.loch")); err == nil {
+	if err := Create("output", "missing", load(t, "main.loch"), nil); err == nil {
 		t.Error("no error without the interpreter")
 	}
 	entries, err := os.ReadDir(".")
@@ -155,5 +173,60 @@ func TestOpenWithoutProgram(t *testing.T) {
 	}
 	if _, err := Open("missing"); err == nil {
 		t.Error("no error for a missing file")
+	}
+}
+
+func TestResources(t *testing.T) {
+	writeFiles(t, map[string]string{
+		"app/main.loch":         "import \"./page\"\nimport \"../common/a\"",
+		"app/page.loch":         "",
+		"app/templates/x.html":  "template",
+		"app/image.png":         "\xff\x00",
+		"app/.env":              "secret",
+		"app/.git/config":       "",
+		"app/templates/.hidden": "",
+		"common/a.loch":         "",
+		"common/notes.txt":      "",
+	})
+	main := load(t, "app/main.loch")
+	want := []string{"image.png", "main.loch", "page.loch", "templates/x.html"}
+	// The second time, the directory also contains the first executable.
+	for range 2 {
+		resources, err := Resources("app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(resources, want) {
+			t.Errorf("got resources %q, want %q", resources, want)
+		}
+		if err := Create("app/output", "interpreter", main, resources); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	program, err := Open("app/output")
+	if err != nil || program == nil {
+		t.Fatalf("got program %v, error %v", program, err)
+	}
+	defer program.Close()
+	files := []string{"app/image.png", "app/main.loch", "app/page.loch", "app/templates/x.html", "common/a.loch"}
+	if names := fileNames(t, program.Files); program.Main != "app/main.loch" || !slices.Equal(names, files) {
+		t.Errorf("got main module %s and files %q, want %q", program.Main, names, files)
+	}
+	if len(program.archive.File) != len(files) {
+		t.Errorf("the archive has %d files instead of %d", len(program.archive.File), len(files))
+	}
+	if names := fileNames(t, program.Resources); !slices.Equal(names, want) {
+		t.Errorf("got resources %q, want %q", names, want)
+	}
+	if content, err := fs.ReadFile(program.Resources, "image.png"); err != nil || string(content) != "\xff\x00" {
+		t.Errorf("got content %q, error %v", content, err)
+	}
+
+	if _, err := Resources("missing"); err == nil {
+		t.Error("no error for a missing directory")
+	}
+	if err := Create("output", "interpreter", main, []string{"missing"}); err == nil {
+		t.Error("no error for a missing resource")
 	}
 }

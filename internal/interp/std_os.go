@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -52,6 +53,25 @@ func (in *Interpreter) osFunctions() map[string]nativeFunction {
 			var content []byte
 			in.access(pos, quoted("read", path), func() (err error) {
 				content, err = os.ReadFile(path)
+				return err
+			})
+			return []Value{stringValue(string(content))}
+		},
+		"read_resource": func(pos token.Position, arguments []Value) []Value {
+			given := arguments[0].asString()
+			name := path.Clean(given)
+			// What "loch build" would not include is rejected in any case, so that
+			// the mistake is found before the executable is created.
+			if !fs.ValidPath(name) || isHidden(name) {
+				throw(pos, types.ArgumentError,
+					"%q cannot be a resource: the path must be relative to the directory of the program, and inside it, without hidden names", given)
+			}
+			var content []byte
+			in.access(pos, quoted("read the resource", given), func() (err error) {
+				content, err = fs.ReadFile(in.Resources, name)
+				if errors.Is(err, fs.ErrNotExist) {
+					return syscall.ENOENT // the same message for all the kinds of fs.FS
+				}
 				return err
 			})
 			return []Value{stringValue(string(content))}
@@ -126,6 +146,12 @@ func (in *Interpreter) osFunctions() map[string]nativeFunction {
 			return filepath.Ext(strings.TrimLeft(filepath.Base(path), "."))
 		}),
 	}
+}
+
+// isHidden reports whether a path with slashes contains a name that begins with a
+// period, including "." and "..".
+func isHidden(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.Contains(name, "/.")
 }
 
 // access executes an operation on a file or a directory, while the other tasks

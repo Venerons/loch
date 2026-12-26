@@ -12,7 +12,10 @@ package interp
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -34,6 +37,7 @@ type Interpreter struct {
 	Input       *Input         // the standard input; empty by default
 	ErrorOutput io.Writer      // the standard error; the same as output by default
 	Location    *time.Location // the time zone of std/time; that of the computer by default
+	Resources   fs.FS          // for os.read_resource; the directory of the program by default
 
 	started     time.Time // when the interpreter was created
 	output      io.Writer
@@ -122,6 +126,10 @@ func (in *Interpreter) RunEntry(entry *loader.Module) error {
 }
 
 func (in *Interpreter) runModule(module *loader.Module, variables *namespace) error {
+	if in.Resources == nil {
+		// In the interactive session, which has no file, it is the current directory.
+		in.Resources = os.DirFS(filepath.Dir(module.Path))
+	}
 	in.current.calls, in.current.base = nil, 0
 	return untilTermination(func() {
 		thrown := in.attempt(func() { in.executeModule(module, variables) })

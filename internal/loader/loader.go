@@ -58,22 +58,17 @@ func New() *Loader {
 	return &Loader{absolute: filepath.Abs, read: os.ReadFile, modules: make(map[string]*Module)}
 }
 
-// NewEmbedded returns a loader that reads the given files, and never those of
-// the file system. The keys are paths relative to a common directory, with
-// slashes on every operating system.
-func NewEmbedded(files map[string]string) *Loader {
+// NewEmbedded returns a loader that reads the given files, and not those of the
+// operating system.
+func NewEmbedded(files fs.FS) *Loader {
 	l := New()
-	// The common directory plays the role of the root of a file system. The
-	// current directory has no effect on the paths.
+	// The current directory has no effect on the paths, which begin from the root
+	// of the given files.
 	l.absolute = func(name string) (string, error) {
 		return path.Join("/", filepath.ToSlash(name)), nil
 	}
 	l.read = func(name string) ([]byte, error) {
-		source, ok := files[strings.TrimPrefix(name, "/")]
-		if !ok {
-			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
-		}
-		return []byte(source), nil
+		return fs.ReadFile(files, strings.TrimPrefix(name, "/"))
 	}
 	return l
 }

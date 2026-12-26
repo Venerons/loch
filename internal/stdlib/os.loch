@@ -1,7 +1,7 @@
 // The module std/os: the program and its environment, files and directories.
 //
 // Relative paths start from the current directory of the program, not from that
-// of the module. While a function is accessing a file or a directory, the other
+// of the module, except for read_resource. While a function is accessing a file or a directory, the other
 // tasks can run.
 //
 // If a file or directory does not exist, the functions throw a NotFoundError;
@@ -25,6 +25,12 @@ export fn env(name string) ?string
 
 // Returns the content of a file.
 export fn read_file(path string) string
+
+// Returns the content of a file that is part of the program, such as a template.
+// The path, with slashes, is relative to the directory of the main module, and
+// cannot leave it or contain hidden names. The executables created by "loch
+// build" from a directory contain these files.
+export fn read_resource(path string) string
 
 // Writes a file, replacing its content if it exists.
 export fn write_file(path string, content string)

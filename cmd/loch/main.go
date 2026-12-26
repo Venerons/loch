@@ -27,9 +27,11 @@ Usage:
 	loch                                 start an interactive session
 	loch run [--strict] FILE [ARGS...]   check and run a program
 	loch check [--strict] FILE           check a program without running it
-	loch build [--strict] [-o OUTPUT] FILE
+	loch build [--strict] [-o OUTPUT] PATH
 	                                     create an executable that contains a program
-	                                     and the interpreter
+	                                     and the interpreter; for a directory, the
+	                                     program is main.loch, and all the other files
+	                                     are included too
 	loch fmt [--check] PATH...           format source files, or only list those to format;
 	                                     for a directory, all the .loch files in it
 	loch version                         show the version of Loch
@@ -74,15 +76,17 @@ func run(arguments []string) int {
 	if program == nil {
 		return 2
 	}
-	return execute(program, arguments[1:])
+	return execute(program, arguments[1:], nil)
 }
 
 // execute executes a program that has already been checked, and returns the exit
 // status: the one given to os.exit, otherwise 1 if the program ends with an
-// exception or a deadlock.
-func execute(program *loader.Module, arguments []string) int {
+// exception or a deadlock. If the resources are nil, they are the files in the
+// directory of the program.
+func execute(program *loader.Module, arguments []string, resources fs.FS) int {
 	interpreter := interp.New(os.Stdout)
 	interpreter.Arguments = arguments
+	interpreter.Resources = resources
 	interpreter.Input = interp.NewInput(os.Stdin)
 	interpreter.ErrorOutput = os.Stderr
 	err := interpreter.Run(program)

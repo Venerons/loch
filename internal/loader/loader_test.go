@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // writeFiles creates files in a temporary directory, which becomes the current
@@ -83,9 +84,10 @@ func TestErrors(t *testing.T) {
 func TestLoadEmbedded(t *testing.T) {
 	// These files must be ignored.
 	writeFiles(t, map[string]string{"main.loch": "var = 1", "missing.loch": ""})
-	main, err := NewEmbedded(map[string]string{
-		"app/main.loch": "import \"../lib/a\"\nimport b \"../../lib/a\"", // above the root there is the root
-		"lib/a.loch":    "",
+	main, err := NewEmbedded(fstest.MapFS{
+		// Above the root there is the root itself.
+		"app/main.loch": {Data: []byte("import \"../lib/a\"\nimport b \"../../lib/a\"")},
+		"lib/a.loch":    {},
 	}).Load(filepath.Join("app", "main.loch"))
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +96,7 @@ func TestLoadEmbedded(t *testing.T) {
 		t.Error("the same file has been loaded several times")
 	}
 
-	_, err = NewEmbedded(map[string]string{"main.loch": `import "./missing"`}).Load("main.loch")
+	_, err = NewEmbedded(fstest.MapFS{"main.loch": {Data: []byte(`import "./missing"`)}}).Load("main.loch")
 	if err == nil || !strings.Contains(err.Error(), "the file missing.loch does not exist") {
 		t.Errorf("got error %v", err)
 	}

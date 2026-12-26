@@ -4,7 +4,8 @@
 //
 // Each file x.md becomes a page x.html, and the other files are copied. If there
 // is no index.md, the main page contains the links to all the others. The file
-// template.html, if there is one, contains what surrounds the text of each page.
+// template.html, if there is one, contains what surrounds the text of each page;
+// otherwise it is default_template.html, which is next to this program.
 import "std/cli"
 import "std/errors"
 import "std/io"
@@ -13,19 +14,7 @@ import . "std/arrays"
 import . "std/strings"
 import . "./page"
 
-var default_template = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>{{title}}</title>
-</head>
-<body>
-<p><a href="{{root}}index.html">Home</a> {{date}}</p>
-<h1>{{title}}</h1>
-{{content}}
-</body>
-</html>
-`
+var default_template = os.read_resource("default_template.html")
 
 // Returns the paths of all the files in a directory, relative to it, except those
 // in the directory of the output, which could be inside the other one.

@@ -1,0 +1,24 @@
+import "std/errors"
+import . "std/os"
+import "./lib/resources"
+
+println(read_resource("lib/greeting.txt") == "hello\n", resources.greeting() == "hello\n") // expect: true true
+println(read_resource("./lib/../lib/greeting.txt").length)                                 // expect: 6
+println((spawn read_resource("lib/greeting.txt")).wait().length)                           // expect: 6
+
+fn failure(path string) string {
+  try { read_resource(path) } catch e error { return "${typeof(e)}: ${e.message()}" }
+  return "no error"
+}
+println(failure("none.txt")) // expect: NotFoundError: cannot read the resource "none.txt": no such file or directory
+println(failure("lib"))      // expect: IOError: cannot read the resource "lib": is a directory
+for path in ["", ".", "../library/os.loch", "/etc/hosts", ".hidden", "lib/.hidden/x"] {
+  try { read_resource(path) } catch e errors.ArgumentError { println("rejected") }
+}
+// expect: rejected
+// expect: rejected
+// expect: rejected
+// expect: rejected
+// expect: rejected
+// expect: rejected
+read_resource("../x") // expect runtime error: ArgumentError: "../x" cannot be a resource: the path must be relative to the directory of the program, and inside it, without hidden names

@@ -14,42 +14,62 @@ import (
 
 // build executes "loch build" with the given arguments and returns the exit
 // status: 2 if the program is not valid, or if the executable cannot be created.
+//
+// For a file, the executable contains only the modules of the program. For a
+// directory, it contains all its files, which are listed: this way it is easy to
+// notice those that should not be there.
 func build(arguments []string) int {
 	flags := flag.NewFlagSet("loch build", flag.ExitOnError)
 	strict := flags.Bool("strict", false, "report every implicit use of the type any")
-	output := flags.String("o", "", "the `file` to create (default: the name of the program, without .loch)")
+	output := flags.String("o", "", "the `file` to create (default: the name of the file, without .loch, or of the directory)")
 	flags.Parse(arguments)
 	switch flags.NArg() {
 	case 0:
-		fail("build: no file given")
+		fail("build: no file or directory given")
 	case 1:
 	default:
-		fail("build: only one file can be given, after the options; the modules it imports are included too")
+		fail("build: only one file or directory can be given, after the options")
 	}
 
-	file := flags.Arg(0)
+	source := flags.Arg(0)
+	file, isDirectory := source, false
+	if info, err := os.Stat(source); err == nil && info.IsDir() {
+		file, isDirectory = filepath.Join(source, "main.loch"), true
+	}
 	program := loadAndCheck(loader.New(), file, *strict)
 	if program == nil {
 		return 2
 	}
 	if *output == "" {
-		*output = defaultOutput(file)
+		*output = defaultOutput(source)
 	}
+
+	var resources []string
 	interpreter, err := os.Executable()
+	if err == nil && isDirectory {
+		resources, err = bundle.Resources(source)
+	}
 	if err == nil {
-		err = bundle.Create(*output, interpreter, program)
+		err = bundle.Create(*output, interpreter, program, resources)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "loch: build:", err)
 		return 2
 	}
+	for _, name := range resources {
+		fmt.Println(filepath.Join(source, filepath.FromSlash(name)))
+	}
 	return 0
 }
 
-// defaultOutput returns the name of the executable created from a file, in the
-// current directory.
-func defaultOutput(file string) string {
-	name := strings.TrimSuffix(filepath.Base(file), ".loch")
+// defaultOutput returns the name of the executable created from a file or a
+// directory, in the current directory.
+func defaultOutput(source string) string {
+	// The absolute path gives a name also to directories like "." and "..".
+	if absolute, err := filepath.Abs(source); err == nil {
+		source = absolute
+	}
+	name := strings.TrimSuffix(filepath.Base(source), ".loch")
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -77,5 +97,5 @@ func runEmbedded(arguments []string) (status int, ok bool) {
 	if program == nil {
 		return 2, true
 	}
-	return execute(program, arguments), true
+	return execute(program, arguments, embedded.Resources), true
 }

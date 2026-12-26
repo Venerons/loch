@@ -2341,6 +2341,7 @@ Name | Description
 `exit(status int)` | [Ends the program](#program-execution) immediately, with the given exit status. Throws an `ArgumentError` if it is not from 0 to 255.
 `env(name string) ?string` | The value of an environment variable, or `nil` if it is not set.
 `read_file(path string) string` | The content of a file.
+`read_resource(path string) string` | The content of a [resource](#resources), a file that is part of the program.
 `write_file(path string, content string)` | Writes a file, replacing its content if it exists.
 `append_file(path string, content string)` | Adds the content at the end of a file, creating it if it does not exist.
 `file_lines(path string) iter[string]` | An iterator on the lines of a file, without the characters that end them, like the function `lines` of [`std/strings`](#stdstrings).
@@ -2356,7 +2357,7 @@ Name | Description
 `file_name(path string) string` | The last part of a path.
 `extension(path string) string` | The extension of a path, including the dot, such as `".txt"`, or an empty string if there is none. The dot at the beginning of the name of a hidden file does not count.
 
-If a file or directory does not exist, the functions that access it throw an `errors.NotFoundError`. If there is any other problem, such as a missing permission, they throw an `errors.IOError`. Relative paths start from the current directory of the program, not from that of the module.
+If a file or directory does not exist, the functions that access it throw an `errors.NotFoundError`. If there is any other problem, such as a missing permission, they throw an `errors.IOError`. Relative paths start from the current directory of the program, not from that of the module, except for `read_resource`.
 
 Strings are sequences of bytes, so these functions are not only for text: `[]byte(read_file("image.png"))` contains the bytes of a file.
 
@@ -2382,6 +2383,18 @@ for line in os.file_lines("server.log") {
   }
 }
 ```
+
+### Resources
+
+Resources are the files that are part of a program, but are not modules, such as a template or the default settings. `read_resource` finds them wherever the program is executed from, because their paths are relative to the directory of the main module: the one given to `loch run`, whichever module calls the function. In the interactive session, they are relative to the current directory. An [executable](#executables) created from a directory contains its resources.
+
+```
+import "std/os"
+
+var template = os.read_resource("templates/page.html")
+```
+
+The parts of the path are separated by `/` on every operating system, and the case of the letters must be that of the files, even where the operating system ignores it. An `ArgumentError` is thrown if the path is absolute, leaves the directory of the main module, or contains a hidden name, which begins with a period. Resources cannot be modified.
 
 ## std/cli
 
@@ -2618,7 +2631,7 @@ Command | Description
 --- | ---
 `loch run file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
 `loch check file.loch` | Checks a program without running it.
-`loch build [-o output] file.loch` | Creates an [executable](#executables) that contains a program and the interpreter.
+`loch build [-o output] path` | Creates an [executable](#executables) that contains a program and the interpreter. The path is that of a file or a directory.
 `loch fmt [--check] path…` | Rewrites source files in the [canonical format](#formatting). For a directory, it considers all the `.loch` files that it contains.
 `loch version` | Prints the version of Loch, such as `loch v0.1.0`.
 `loch` | Starts an interactive session (REPL).
@@ -2639,7 +2652,7 @@ The exit status of `loch run` is:
 
 ## Executables
 
-`loch build` puts a program and the interpreter in a single executable file, which can be run on computers where Loch is not installed. The program is checked first, and nothing is created if there are errors. The option `-o`, which like the others precedes the file, gives the path of the executable; by default it is created in the current directory, with the name of the program without `.loch` (on Windows, with the extension `.exe`). If the file already exists, it is replaced only if it was created by `loch build` too.
+`loch build` puts a program and the interpreter in a single executable file, which can be run on computers where Loch is not installed. The program is checked first, and nothing is created if there are errors. The option `-o`, which like the others precedes the path of the program, gives the path of the executable; by default it is created in the current directory, with the name of the file without `.loch`, or of the directory (on Windows, with the extension `.exe`). If the file already exists, it is replaced only if it was created by `loch build` too.
 
 ```
 loch build -o todo examples/todo/main.loch
@@ -2648,7 +2661,12 @@ loch build -o todo examples/todo/main.loch
 
 The executable behaves like `loch run` with the same program, and ends with the same status. All its arguments are for the program, which receives them from `os.args()`: there are no commands or options of `loch`.
 
-The executable contains the given module and all the modules it imports, which are not read from the file system any more. Other files are not included, even if the program needs them: [`std/os`](#stdos) works as usual, and reads them from the computer where the program is executed. In error messages, the paths of the modules are relative to a directory that contains all of them.
+The path given to `loch build` determines what the executable contains:
+
+- for a file, that module and all the modules it imports;
+- for a directory, the main module is its file `main.loch`. Besides the modules it imports, even from other directories, the executable contains all the files in the directory and in its subdirectories, which are listed. Only hidden files and directories, whose names begin with a period, links to directories, and the executables created by `loch build` are excluded.
+
+The program reads its modules and its [resources](#resources) from the executable, and not from the file system any more. The resources are only included when a directory is given: otherwise, `read_resource` throws a `NotFoundError`. The other functions of [`std/os`](#stdos) work as usual, on the files of the computer where the program is executed. In error messages, the paths of the modules are relative to a directory that contains all of them.
 
 The program is not compiled, and its source code can be extracted from the executable. The executable is for the same operating system and processor as the `loch` command that created it.
 
@@ -2724,7 +2742,7 @@ This section is not normative. It describes the reference implementation.
 
 The runtime is a single executable, written in Go. Each run goes through three phases: parsing into a syntax tree, checking, and execution by an interpreter that walks the tree. Values are represented by a Go structure that holds the actual type of the value and its data; structs are arrays of values whose field positions are given by their type, maps and objects are insertion-ordered hash maps. The checker records in the syntax tree the types that the interpreter needs, such as those of literals and variables. There is only one syntax tree for each generic function, in which these types can mention the type parameters: each call carries its type arguments, and replaces the parameters with them. The instances are created once and remembered, so that identical types are the same object. Memory is managed by the Go garbage collector. Each task runs in its own Go goroutine, but only one at a time: at each scheduling point, a task chooses the next one from a queue, wakes it up and stops. A blocking operation, such as reading a file, is executed by a separate goroutine, which does not touch Loch values; the task that needs it returns to the queue when it is completed. If the queue is empty and no task is waiting for something external, there is a deadlock. The body of an iterator function also needs a stack of its own, provided by the function `iter.Pull` of Go. The modules of the standard library are Loch files included in the executable, which declare the types of the functions, while most of the bodies are written in Go.
 
-An executable created by `loch build` is a copy of the interpreter followed by a zip archive, which contains the source code of the modules. When it starts, the interpreter looks for an archive at the end of its own file; if there is one, it checks and executes the program that it contains.
+An executable created by `loch build` is a copy of the interpreter followed by a zip archive, which contains the source code of the modules and the resources. When it starts, the interpreter looks for an archive at the end of its own file; if there is one, it checks and executes the program that it contains.
 
 # Appendix A: an example program
 

@@ -1,0 +1,4 @@
+// It is in another directory, but the paths start from that of the main module.
+import "std/os"
+
+export fn greeting() string { return os.read_resource("lib/greeting.txt") }

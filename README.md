@@ -31,4 +31,5 @@ go build ./cmd/loch
 ./loch run script.loch      # check and run a program
 ./loch check script.loch    # only check it
 ./loch build script.loch    # create an executable that contains it
+./loch build -o app dir     # the same for dir/main.loch and all the files in dir
 ```
