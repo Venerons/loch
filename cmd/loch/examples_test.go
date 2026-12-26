@@ -371,7 +371,7 @@ func TestBenchmarks(t *testing.T) {
 		}
 		return strings.Join(names, " ")
 	}
-	if output, status := runExample(t, path, "--short"); status != 0 || names(output) != "fib loop range floats arrays structs text closures" {
+	if output, status := runExample(t, path, "--short"); status != 0 || names(output) != "fib loop range floats arrays structs text closures methods sorting" {
 		t.Errorf("got status %d and output\n%s", status, output)
 	}
 	if output, status := runExample(t, path, "loop", "--short", "fib"); status != 0 || names(output) != "fib loop" {

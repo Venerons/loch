@@ -105,6 +105,35 @@ fn closures(n int) int {
     .reduce(0, fn (a, b) int { return a + b })
 }
 
+// Methods of arrays and maps: a queue of numbers to visit, each only once.
+fn methods(n int) int {
+  var visited map[int]bool = {}
+  var queue = [1]
+  for queue.length > 0 {
+    var x = queue.pop()
+    if visited.has(x) || x > n { continue }
+    visited.set(x, true)
+    queue.push(x * 2)
+    queue.push(x * 2 + 1)
+  }
+  return visited.length
+}
+
+// Sorting numbers, strings, and structs by one of their fields.
+fn sorting(n int) int {
+  var numbers []int = []
+  var x = 1
+  for i in 0..<n {
+    x = x * 7919 % 1000003
+    numbers.push(x)
+  }
+  var words = numbers.map_all(fn (x) string { return "w${x}" }).sorted()
+  var points = numbers.map_all(fn (x) Point { return Point{x: x, y: 0} })
+  points.sort_by(fn (p) float { return p.x })
+  numbers.sort()
+  return numbers[0] + words[0].length + int(points[0].x)
+}
+
 type Benchmark struct {
   name string
   run fn(int) int
@@ -121,6 +150,8 @@ var benchmarks = [
   Benchmark{name: "structs", run: structs, size: 500000, short_size: 1000},
   Benchmark{name: "text", run: text, size: 500000, short_size: 1000},
   Benchmark{name: "closures", run: closures, size: 500000, short_size: 1000},
+  Benchmark{name: "methods", run: methods, size: 200000, short_size: 1000},
+  Benchmark{name: "sorting", run: sorting, size: 50000, short_size: 1000},
 ]
 
 // Returns the best time in milliseconds.
