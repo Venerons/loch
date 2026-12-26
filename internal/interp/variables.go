@@ -260,6 +260,9 @@ func (in *Interpreter) translateUpdate(n *ast.Update) executor {
 		set, value := in.translateTarget(name), in.translateBinary(operation)
 		return func(f *frame) outcome { set(f, value(f)); return outcome{} }
 	}
+	if update := in.directFieldUpdate(n); update != nil {
+		return update
+	}
 	pos, operator, isStep := n.Pos(), n.Operator, n.IsStep
 	value := in.translate(n.Value)
 	// update computes the new value of the target.

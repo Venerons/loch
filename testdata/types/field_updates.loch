@@ -1,0 +1,130 @@
+// The operations that update a field, such as x.count += 1. They are direct if
+// the field and the operation are both int or float.
+type Counter struct {
+  count int
+  total float
+  small byte
+  text string
+}
+
+fn new_counter() Counter { return Counter{count: 100, total: 10, small: 250, text: "a"} }
+
+var c = new_counter()
+c.count += 7
+c.count -= 2
+c.count *= 3
+println(c.count) // expect: 315
+c.count /= 2
+println(c.count) // expect: 157
+c.count %= 100
+c.count <<= 3
+c.count >>= 1
+println(c.count) // expect: 228
+c.count &= 127
+c.count |= 3
+c.count ^= 1
+println(c.count) // expect: 102
+c.count++
+c.count--
+c.count -= c.small
+println(c.count) // expect: -148
+c.count = 9223372036854775807
+c.count++
+println(c.count) // expect: -9223372036854775808
+
+// The operand of a float can be an integer.
+c.total += 0.5
+c.total -= c.small
+c.total *= 2
+c.total /= 4
+c.total++
+println(c.total) // expect: -118.75
+var two = 2
+c.total *= two
+println(c.total) // expect: -237.5
+c.total /= 0
+println(c.total) // expect: -inf
+
+// The other types.
+c.small += 10
+c.text += "b"
+println(c.small, c.text) // expect: 4 ab
+
+// The object is evaluated only once.
+var calls = 0
+fn counter() Counter {
+  calls++
+  return c
+}
+c.count = 0
+counter().count += 5
+counter().total = 1
+counter().total += 5
+println(calls, c.count, c.total) // expect: 3 5 6
+
+// The current value is read before the operand is evaluated.
+fn change() int {
+  c.count = 1000
+  c.total = 1000
+  return 1
+}
+c.count += change()
+println(c.count) // expect: 6
+c.total = 2
+c.total += change()
+println(c.total) // expect: 3
+
+// Fields of embedded structs, which the operand can replace.
+type Holder struct {
+  Counter
+  name string
+}
+
+var h = Holder{Counter: new_counter(), name: "h"}
+h.count += 1
+h.total -= 1
+println(h.count, h.Counter.total) // expect: 101 9
+var old = h.Counter
+fn replace() int {
+  h.Counter = new_counter()
+  return 1
+}
+h.count += replace()
+println(h.count, old.count) // expect: 102 101
+
+// In a generic type, the fields can have different types in each instance.
+type Box[T number] struct {
+  value T
+  uses int
+}
+
+fn add[T number](b Box[T], x T) {
+  b.value += x
+  b.uses++
+}
+
+var ints = Box[int]{value: 1, uses: 0}
+var floats = Box[float]{value: 1, uses: 0}
+add(ints, 2)
+add(floats, 2.5)
+floats.value += 1
+println(ints, floats) // expect: Box[int]{value: 3, uses: 1} Box[float]{value: 4.5, uses: 1}
+
+// Declared types, optional fields and dynamic values use the general operations.
+type Meters float
+type Trip struct {
+  length Meters
+  extra any
+}
+var trip = Trip{length: Meters(1.5), extra: 1}
+trip.length += Meters(2)
+trip.extra += 1.5
+println(trip) // expect: Trip{length: 3.5, extra: 2.5}
+fn dynamic(x any) { x.count += 1 }
+dynamic(c)
+println(c.count) // expect: 1001
+
+var zero = 0
+try { c.count %= zero } catch e { println(e.message()) } // expect: division by zero
+println(c.count)                                         // expect: 1001
+c.count /= zero                                          // expect runtime error: DivisionError

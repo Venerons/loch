@@ -2,6 +2,7 @@ package interp
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/venerons/loch/internal/ast"
@@ -325,6 +326,53 @@ func directField(n *ast.Selector) func(x Value) (*Value, *types.Type) {
 		// have other types, but the same positions.
 		return &x.asStruct().fields[index], x.typ.Fields[index].Type
 	}
+}
+
+// directFieldUpdate translates x.name op= value, if the field and the operation
+// have the same type, int or float. Otherwise, it returns nil.
+//
+// The result has then the type of the field, so there is nothing to verify or to
+// convert, and only the bits of the field change.
+func (in *Interpreter) directFieldUpdate(n *ast.Update) executor {
+	target, ok := n.Target.(*ast.Selector)
+	if !ok || n.Operands == nil {
+		return nil
+	}
+	field := directField(target)
+	if field == nil || target.ObjectType.Member(target.Name).Type != n.Operands {
+		return nil
+	}
+	pos, operator, object := n.Pos(), n.Operator, in.translate(target.Object)
+
+	// The current value is read before evaluating the other operand, which may
+	// change it. The field is then found again, because the operand may also
+	// replace the embedded struct that contains it.
+	switch n.Operands {
+	case types.IntType:
+		value := in.translateInt(n.Value)
+		return func(f *frame) outcome {
+			x := object(f)
+			current, _ := field(x)
+			result := integerOperation(pos, operator, current.verifiedInt(), value(f))
+			current, _ = field(x)
+			current.bits = uint64(result)
+			return outcome{}
+		}
+	case types.FloatType:
+		if _, ok := floatOperation(operator, 1, 1); !ok {
+			return nil
+		}
+		value := in.translateFloat(n.Value)
+		return func(f *frame) outcome {
+			x := object(f)
+			current, _ := field(x)
+			result, _ := floatOperation(operator, current.asFloat(), value(f))
+			current, _ = field(x)
+			current.bits = math.Float64bits(result)
+			return outcome{}
+		}
+	}
+	return nil
 }
 
 // directMember returns a function that computes x.name, given the value of x, if
