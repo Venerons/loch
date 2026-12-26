@@ -65,7 +65,7 @@ func Resources(directory string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if info.Mode().IsRegular() && !isProgram(filepath.Join(directory, filepath.FromSlash(name))) {
+		if info.Mode().IsRegular() && !IsProgram(filepath.Join(directory, filepath.FromSlash(name))) {
 			paths = append(paths, name)
 		}
 		return nil
@@ -73,8 +73,8 @@ func Resources(directory string) ([]string, error) {
 	return paths, err
 }
 
-// isProgram reports whether a file was created by this package.
-func isProgram(file string) bool {
+// IsProgram reports whether a file was created by this package.
+func IsProgram(file string) bool {
 	program, err := Open(file)
 	if err != nil || program == nil {
 		return false
@@ -93,7 +93,7 @@ func Create(output, interpreter string, main *loader.Module, resources []string)
 		if info.IsDir() {
 			return fmt.Errorf("%s is a directory: choose another name with the option -o", output)
 		}
-		if !isProgram(output) {
+		if !IsProgram(output) {
 			return fmt.Errorf("%s already exists, and it was not created by loch build", output)
 		}
 	}

@@ -27,11 +27,13 @@ Usage:
 	loch                                 start an interactive session
 	loch run [--strict] FILE [ARGS...]   check and run a program
 	loch check [--strict] FILE           check a program without running it
-	loch build [--strict] [-o OUTPUT] PATH
+	loch build [--strict] [-o OUTPUT] [--runtime LOCH] PATH
 	                                     create an executable that contains a program
 	                                     and the interpreter; for a directory, the
 	                                     program is main.loch, and all the other files
-	                                     are included too
+	                                     are included too; the runtime is the loch
+	                                     executable of another operating system, to
+	                                     create an executable for it
 	loch fmt [--check] PATH...           format source files, or only list those to format;
 	                                     for a directory, all the .loch files in it
 	loch version                         show the version of Loch
@@ -263,8 +265,14 @@ func loadAndCheck(modules *loader.Loader, file string, strict bool) *loader.Modu
 // the commit. It is "(devel)" if the information is missing, for example when
 // building outside a git repository.
 func version() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok || info.Main.Version == "" {
+	info, _ := debug.ReadBuildInfo()
+	return versionOf(info)
+}
+
+// versionOf returns the version recorded in an executable. The information is nil
+// if it is missing.
+func versionOf(info *debug.BuildInfo) string {
+	if info == nil || info.Main.Version == "" {
 		return "(devel)"
 	}
 	return info.Main.Version

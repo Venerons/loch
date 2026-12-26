@@ -2631,7 +2631,7 @@ Command | Description
 --- | ---
 `loch run file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
 `loch check file.loch` | Checks a program without running it.
-`loch build [-o output] path` | Creates an [executable](#executables) that contains a program and the interpreter. The path is that of a file or a directory.
+`loch build [-o output] [--runtime loch] path` | Creates an [executable](#executables) that contains a program and the interpreter. The path is that of a file or a directory.
 `loch fmt [--check] path…` | Rewrites source files in the [canonical format](#formatting). For a directory, it considers all the `.loch` files that it contains.
 `loch version` | Prints the version of Loch, such as `loch v0.1.0`.
 `loch` | Starts an interactive session (REPL).
@@ -2652,7 +2652,7 @@ The exit status of `loch run` is:
 
 ## Executables
 
-`loch build` puts a program and the interpreter in a single executable file, which can be run on computers where Loch is not installed. The program is checked first, and nothing is created if there are errors. The option `-o`, which like the others precedes the path of the program, gives the path of the executable; by default it is created in the current directory, with the name of the file without `.loch`, or of the directory (on Windows, with the extension `.exe`). If the file already exists, it is replaced only if it was created by `loch build` too.
+`loch build` puts a program and the interpreter in a single executable file, which can be run on computers where Loch is not installed. The program is checked first, and nothing is created if there are errors. The option `-o`, which like the others precedes the path of the program, gives the path of the executable; by default it is created in the current directory, with the name of the file without `.loch`, or of the directory (if it is for Windows, with the extension `.exe`). If the file already exists, it is replaced only if it was created by `loch build` too.
 
 ```
 loch build -o todo examples/todo/main.loch
@@ -2668,7 +2668,12 @@ The path given to `loch build` determines what the executable contains:
 
 The program reads its modules and its [resources](#resources) from the executable, and not from the file system any more. The resources are only included when a directory is given: otherwise, `read_resource` throws a `NotFoundError`. The other functions of [`std/os`](#stdos) work as usual, on the files of the computer where the program is executed. In error messages, the paths of the modules are relative to a directory that contains all of them.
 
-The program is not compiled, and its source code can be extracted from the executable. The executable is for the same operating system and processor as the `loch` command that created it.
+The program is not compiled, and its source code can be extracted from the executable. By default, the executable is for the same operating system and processor as the `loch` command that creates it. To create one for another system, give the `loch` executable of that system with the option `--runtime`. It is not executed, but only copied. Its version must be the same as that of the command, because the program has been checked by the latter.
+
+```
+loch build --runtime loch-linux -o todo-linux examples/todo/main.loch
+loch build --runtime loch.exe examples/todo // creates todo.exe
+```
 
 `loch build` ends with status `0` if the executable has been created, `2` otherwise.
 

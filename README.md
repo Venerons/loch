@@ -33,3 +33,10 @@ go build ./cmd/loch
 ./loch build script.loch    # create an executable that contains it
 ./loch build -o app dir     # the same for dir/main.loch and all the files in dir
 ```
+
+An executable for another system needs the interpreter of that system, built from the same commit:
+
+```
+GOOS=linux GOARCH=amd64 go build -o dist/loch-linux ./cmd/loch
+./loch build --runtime dist/loch-linux -o app-linux script.loch
+```

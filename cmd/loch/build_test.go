@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -128,8 +130,8 @@ export fn fail() {
 		}
 	}
 	for _, name := range []string{"wrong", "dynamic", "missing"} {
-		if _, err := os.Stat(filepath.Join(sources, defaultOutput(name))); err == nil {
-			t.Errorf("%s has been created in spite of the mistakes", defaultOutput(name))
+		if _, err := os.Stat(filepath.Join(sources, defaultOutput(name, runtime.GOOS))); err == nil {
+			t.Errorf("%s has been created in spite of the mistakes", defaultOutput(name, runtime.GOOS))
 		}
 	}
 
@@ -137,7 +139,7 @@ export fn fail() {
 	if output, status := runCommand(t, sources, loch, "", "build", "dynamic.loch"); status != 0 {
 		t.Errorf("got status %d and output\n%s", status, output)
 	}
-	if output, status := runCommand(t, sources, filepath.Join(sources, defaultOutput("dynamic.loch")), ""); status != 0 || output != "" {
+	if output, status := runCommand(t, sources, filepath.Join(sources, defaultOutput("dynamic.loch", runtime.GOOS)), ""); status != 0 || output != "" {
 		t.Errorf("got status %d and output\n%s", status, output)
 	}
 }
@@ -186,7 +188,7 @@ println(os.read_resource(os.args()[0]))
 	for range 2 {
 		verify(filepath.Join(sources, "app"), loch, []string{"build", "."}, 0, "data")
 	}
-	built := filepath.Join(sources, "app", defaultOutput(filepath.Join(sources, "app")))
+	built := filepath.Join(sources, "app", defaultOutput(filepath.Join(sources, "app"), runtime.GOOS))
 	verify(elsewhere, built, []string{"main.loch"}, 0, "hello\nimport")
 	first, err := os.Stat(app)
 	if err != nil {
@@ -199,4 +201,87 @@ println(os.read_resource(os.args()[0]))
 	// With only the file, the resources are not included.
 	verify(sources, loch, []string{"build", "-o", app, mainFile}, 0, "")
 	verify(elsewhere, app, []string{"main.loch"}, 1, "cannot read the resource \"data/greeting.txt\"")
+}
+
+func TestRuntime(t *testing.T) {
+	loch, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	writeFiles(t, directory, map[string]string{"main.loch": "println(\"hello\")\n"})
+
+	// The same executable can also be given explicitly.
+	if output, status := runCommand(t, directory, loch, "", "build", "--runtime", loch, "-o", "app.exe", "main.loch"); status != 0 {
+		t.Fatalf("got status %d and output\n%s", status, output)
+	}
+	app := filepath.Join(directory, "app.exe")
+	if output, status := runCommand(t, directory, app, ""); status != 0 || output != "hello\n" {
+		t.Errorf("got status %d and output\n%s", status, output)
+	}
+
+	mistakes := []struct{ file, output string }{
+		{"missing", "no such file"},
+		{"main.loch", "main.loch is not an executable of Loch"},
+		{app, "already contains a program"},
+	}
+	if tool, err := exec.LookPath("go"); err == nil { // it is written in Go too
+		mistakes = append(mistakes, struct{ file, output string }{tool, "is not an executable of Loch"})
+	}
+	for _, test := range mistakes {
+		output, status := runCommand(t, directory, loch, "", "build", "--runtime", test.file, "-o", "other", "main.loch")
+		if status != 2 || !strings.Contains(output, test.output) {
+			t.Errorf("%s: got status %d and output\n%s", test.file, status, output)
+		}
+		if _, err := os.Stat(filepath.Join(directory, "other")); err == nil {
+			t.Fatalf("%s: the executable has been created", test.file)
+		}
+	}
+}
+
+func TestCheckRuntime(t *testing.T) {
+	information := func(path, version, system string) *debug.BuildInfo {
+		return &debug.BuildInfo{
+			Path:     path,
+			Main:     debug.Module{Version: version},
+			Settings: []debug.BuildSetting{{Key: "GOARCH", Value: "amd64"}, {Key: "GOOS", Value: system}},
+		}
+	}
+	own := information("loch", "v0.8.0", "darwin")
+	tests := []struct {
+		name   string
+		info   *debug.BuildInfo
+		system string
+		err    string
+	}{
+		{"another system", information("loch", "v0.8.0", "windows"), "windows", ""},
+		{"another version", information("loch", "v0.7.0", "linux"), "", "is loch v0.7.0, but this is loch v0.8.0"},
+		{"unknown version", information("loch", "", "linux"), "", "is loch (devel), but"},
+		{"another program", information("other", "v0.8.0", "linux"), "", "is not an executable of Loch"},
+		{"no information", nil, "", "is not an executable of Loch"},
+	}
+	for _, test := range tests {
+		system, err := checkRuntime(test.info, own)
+		message := ""
+		if err != nil {
+			message = err.Error()
+		}
+		if system != test.system || !strings.HasPrefix(message, test.err) || test.err == "" && err != nil {
+			t.Errorf("%s: got system %q, error %v", test.name, system, err)
+		}
+	}
+}
+
+func TestDefaultOutput(t *testing.T) {
+	tests := []struct{ source, system, want string }{
+		{"main.loch", "linux", "main"},
+		{filepath.Join("examples", "todo.loch"), "windows", "todo.exe"},
+		{filepath.Join("examples", "site") + string(filepath.Separator), "darwin", "site"},
+		{filepath.Join("examples", "site", ".."), "windows", "examples.exe"},
+	}
+	for _, test := range tests {
+		if got := defaultOutput(test.source, test.system); got != test.want {
+			t.Errorf("defaultOutput(%q, %q) = %q, want %q", test.source, test.system, got, test.want)
+		}
+	}
 }

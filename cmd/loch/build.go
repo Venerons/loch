@@ -1,11 +1,15 @@
 package main
 
 import (
+	"debug/buildinfo"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 
 	"github.com/venerons/loch/internal/bundle"
@@ -22,6 +26,7 @@ func build(arguments []string) int {
 	flags := flag.NewFlagSet("loch build", flag.ExitOnError)
 	strict := flags.Bool("strict", false, "report every implicit use of the type any")
 	output := flags.String("o", "", "the `file` to create (default: the name of the file, without .loch, or of the directory)")
+	runtimeFile := flags.String("runtime", "", "the loch executable to put in the output, a `file` for another operating system or processor (default: this one)")
 	flags.Parse(arguments)
 	switch flags.NArg() {
 	case 0:
@@ -40,12 +45,12 @@ func build(arguments []string) int {
 	if program == nil {
 		return 2
 	}
-	if *output == "" {
-		*output = defaultOutput(source)
-	}
 
+	interpreter, system, err := findInterpreter(*runtimeFile)
+	if *output == "" {
+		*output = defaultOutput(source, system)
+	}
 	var resources []string
-	interpreter, err := os.Executable()
 	if err == nil && isDirectory {
 		resources, err = bundle.Resources(source)
 	}
@@ -62,15 +67,63 @@ func build(arguments []string) int {
 	return 0
 }
 
+// findInterpreter returns the path of the interpreter to put in an executable, and
+// its operating system. It is the one given with the option --runtime, if any,
+// otherwise the one that is running.
+func findInterpreter(runtimeFile string) (path, system string, err error) {
+	if runtimeFile == "" {
+		path, err = os.Executable()
+		return path, runtime.GOOS, err
+	}
+	// Go records this information in all the executables, and can read it
+	// whatever their operating system is.
+	info, err := buildinfo.ReadFile(runtimeFile)
+	var pathError *fs.PathError
+	if errors.As(err, &pathError) {
+		return "", "", err // the file cannot be read
+	}
+	if err != nil {
+		info = nil // it is not an executable, or it is not written in Go
+	}
+	own, _ := debug.ReadBuildInfo()
+	system, err = checkRuntime(info, own)
+	if err != nil {
+		return "", "", fmt.Errorf("%s %w", runtimeFile, err)
+	}
+	if bundle.IsProgram(runtimeFile) {
+		return "", "", fmt.Errorf("%s already contains a program: the runtime must be the plain loch executable", runtimeFile)
+	}
+	return runtimeFile, system, nil
+}
+
+// checkRuntime verifies that an executable is the same version of Loch as this
+// one, given the information recorded in both, and returns its operating system.
+// Another version could reject the program, although it has just been checked, or
+// give it a different meaning; those before "loch build" would ignore it.
+func checkRuntime(info, own *debug.BuildInfo) (system string, err error) {
+	if info == nil || own == nil || info.Path != own.Path {
+		return "", errors.New("is not an executable of Loch")
+	}
+	if theirs, ours := versionOf(info), versionOf(own); theirs != ours {
+		return "", fmt.Errorf("is loch %s, but this is loch %s: the versions must be the same", theirs, ours)
+	}
+	for _, setting := range info.Settings {
+		if setting.Key == "GOOS" {
+			system = setting.Value
+		}
+	}
+	return system, nil
+}
+
 // defaultOutput returns the name of the executable created from a file or a
-// directory, in the current directory.
-func defaultOutput(source string) string {
+// directory for an operating system, in the current directory.
+func defaultOutput(source, system string) string {
 	// The absolute path gives a name also to directories like "." and "..".
 	if absolute, err := filepath.Abs(source); err == nil {
 		source = absolute
 	}
 	name := strings.TrimSuffix(filepath.Base(source), ".loch")
-	if runtime.GOOS == "windows" {
+	if system == "windows" {
 		name += ".exe"
 	}
 	return name
