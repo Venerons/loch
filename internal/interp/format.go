@@ -17,7 +17,8 @@ type formatter struct {
 	in  *Interpreter
 	pos token.Position // where the text is required, for the metamethods
 	// open contains the arrays, maps and structs being written. If one of them is found
-	// again inside itself, it is written as "..." to avoid an infinite loop.
+	// again inside itself, it is written as "..." to avoid an infinite loop. It is
+	// nil until it is needed, because most of the values written are not nested.
 	open map[any]bool
 }
 
@@ -28,12 +29,15 @@ func (in *Interpreter) toString(pos token.Position, v Value) string {
 	if v.kind() == types.String && in.metamethod(v, "__tostring") == nil {
 		return v.asString()
 	}
+	if v.typ == types.IntType { // the most common case, which needs no formatter
+		return strconv.FormatInt(v.asInt(), 10)
+	}
 	return in.toLiteral(pos, v)
 }
 
 // toLiteral is like toString, but also writes strings in literal syntax.
 func (in *Interpreter) toLiteral(pos token.Position, v Value) string {
-	f := &formatter{in: in, pos: pos, open: make(map[any]bool)}
+	f := &formatter{in: in, pos: pos}
 	f.value(v)
 	return f.String()
 }
@@ -120,6 +124,9 @@ func (f *formatter) nested(v Value, opening, closing string, content func()) {
 	if f.open[v.ref] {
 		f.WriteString("...")
 	} else {
+		if f.open == nil {
+			f.open = make(map[any]bool)
+		}
 		f.open[v.ref] = true
 		content()
 		delete(f.open, v.ref)
