@@ -17,8 +17,8 @@ func (r register) isFloat() bool { return r >= firstFloat }
 func (r register) bits() uint32 { return uint32(r) % 32 }
 
 const (
-	// X0 to X13 contain arguments, results and temporary values, and D0 to D13 too.
-	lastTemporary          = 13
+	// X0 to X9 contain arguments, results and temporary values, and D0 to D9 too.
+	lastTemporary          = 9
 	depthLeft     register = 14 // how many other nested calls are possible
 	fuel          register = 15 // see context.fuel
 	scratch       register = 16 // for a single operation
@@ -31,7 +31,6 @@ const (
 	linkRegister register = 30
 	zero         register = 31
 	stackPointer register = 31
-	// D14 to D29 contain the variables: see floatRegisters.
 	floatScratch register = firstFloat + 30
 )
 
@@ -45,6 +44,7 @@ const (
 	greaterOrEqual condition = 10
 	less           condition = 11
 	greater        condition = 12
+	outOfRange     condition = 2 // greater or equal, if a negative int is a very large number
 	lessOrEqual    condition = 13
 	// For floats, less and lessOrEqual would be true if one of the operands is NaN.
 	floatLess        condition = 4
@@ -216,6 +216,25 @@ func (a *assembler) read(d, base register, offset uint32) {
 
 func (a *assembler) write(s, base register, offset uint32) {
 	a.emit(0xF9000000 | offset/8<<10 | uint32(base)<<5 | uint32(s))
+}
+
+// readTwo reads two consecutive words.
+func (a *assembler) readTwo(d, e, base register, offset uint32) {
+	a.emit(0xA9400000 | offset/8<<15 | uint32(e)<<10 | uint32(base)<<5 | uint32(d))
+}
+
+// readIndexed reads the word with the given index, starting from a register.
+func (a *assembler) readIndexed(d, base, index register) {
+	if d.isFloat() {
+		a.three(0xFC607800, d, base, index)
+	} else {
+		a.three(0xF8607800, d, base, index)
+	}
+}
+
+// addShifted computes d = n + m<<count.
+func (a *assembler) addShifted(d, n, m register, count uint32) {
+	a.three(opAdd|count<<10, d, n, m)
 }
 
 // loadFloat puts a constant in a float register. The most common ones, such as 1, 2

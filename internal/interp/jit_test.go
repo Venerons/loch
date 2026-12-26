@@ -43,7 +43,26 @@ fn mandelbrot(n int) int {
   }
   return inside
 }
+fn product(a, b [][]float, n int) float {
+  var total = 0.0
+  for row in a {
+    for j in 0..<n {
+      for k, x in row { total += x * b[k][j] }
+    }
+  }
+  return total
+}
+fn matrix(n int) [][]float {
+  var rows [][]float = []
+  for i in 0..<n {
+    var row []float = []
+    for j in 0..<n { row.push((i + j) % 10) }
+    rows.push(row)
+  }
+  return rows
+}
 println(loop(100000000), fib(40), mandelbrot(500))
+println(product(matrix(300), matrix(300), 300))
 `
 	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
@@ -78,7 +97,7 @@ println(loop(100000000), fib(40), mandelbrot(500))
 	elapsed := time.Since(start)
 	close(done)
 	<-finished
-	if err != nil || text.String() != "863789 102334155 66358\n" {
+	if err != nil || text.String() != "863789 102334155 66358\n546750000\n" {
 		t.Errorf("got %q and error %v", text.String(), err)
 	}
 	t.Logf("%v, %d collections, the longest took %v", elapsed, collections, longest)

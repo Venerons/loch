@@ -1,0 +1,107 @@
+// Functions that read arrays of numbers, which can be compiled to machine code: see
+// numeric.loch.
+
+fn total(xs []int) int {
+  var sum = 0
+  for x in xs { sum += x }
+  return sum
+}
+
+fn weighted(xs []float) float {
+  var sum = 0.0
+  for i, x in xs { sum += i * x }
+  return sum
+}
+
+// The variable is a copy of the element, and the loop does not depend on xs.
+fn changed(xs, ys []int) int {
+  var sum = 0
+  for x in xs {
+    x *= 2
+    xs = ys
+    if x == 4 { continue }
+    if sum > 100 { break }
+    sum += x * 10 + xs[0]
+  }
+  return sum
+}
+
+fn count(flags []bool, wanted bool) int {
+  var n = 0
+  for flag in flags {
+    if flag == wanted { n++ }
+  }
+  return n
+}
+
+fn at(xs []int, i int) int { return xs[i] } // expect runtime error: IndexError
+fn last(rows [][]float) float { return rows[rows.length - 1][rows[rows.length - 1].length - 1] }
+
+fn trace(a, b [][]float, n int) float {
+  var result = 0.0
+  for i in 0..<n {
+    var row = a[i]
+    for k in 0..<n { result += row[k] * b[k][i] }
+  }
+  return result
+}
+
+fn deepest(cube [][][]int) int {
+  var greatest = cube[0][0][0]
+  for plane in cube {
+    for row in plane {
+      for x in row {
+        if x > greatest { greatest = x }
+      }
+    }
+  }
+  return greatest
+}
+
+// A recursive function that passes the same array to its calls.
+fn find(xs []int, wanted, low, high int) int {
+  if low >= high { return -1 }
+  var middle = (low + high) / 2
+  if xs[middle] == wanted { return middle }
+  if xs[middle] < wanted { return find(xs, wanted, middle + 1, high) }
+  return find(xs, wanted, low, middle)
+}
+
+// The elements that precede a call must still be there after it.
+fn sums(xs []int, i int) int {
+  if i == xs.length { return 0 }
+  return xs[i] * 10 + (sums(xs, i + 1) - xs[i])
+}
+
+fn length(xs []int) int { return xs.length }
+
+type Row []int
+
+fn declared(row Row) int { return row[0] + row.length }
+
+var xs = [1, 2, 3, 40]
+println(total(xs), total([]), weighted([1.5, 2, 2.5]))                       // expect: 46 0 7
+println(changed(xs, [7]))                                                    // expect: 901
+println(count([true, false, true], true), count([true, false, true], false)) // expect: 2 1
+println(at(xs, 0), at(xs, 3), last([[1], [2, 3.5]]))                         // expect: 1 40 3.5
+println(trace([[1, 2], [3, 4]], [[5, 6], [7, 8]], 2))                        // expect: 69
+println(deepest([[[1, 5], [2]], [], [[-3, 9, 4]]]))                          // expect: 9
+println(find(xs, 40, 0, xs.length), find(xs, 5, 0, xs.length))               // expect: 3 -1
+println(sums(xs, 0))                                                         // expect: 414
+println(declared([5, 6]))                                                    // expect: 7
+
+// The array can change between two calls.
+xs.push(100)
+xs[0] = 10
+println(total(xs), length(xs)) // expect: 155 5
+xs.clear()
+println(total(xs), length(xs)) // expect: 0 0
+
+for i in [-1, 0, 9223372036854775807, -9223372036854775807 - 1] {
+  try { at(xs, i) } catch e { println(e.message()) }
+}
+// expect: index -1 out of range
+// expect: index 0 out of range
+// expect: index 9223372036854775807 out of range
+// expect: index -9223372036854775808 out of range
+at(xs, 5)

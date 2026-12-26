@@ -7,7 +7,9 @@ import "errors"
 // Machine does nothing on the systems that are not supported.
 type Machine struct{}
 
-func NewMachine(int) (*Machine, error) { return nil, errors.New("this system is not supported") }
+func NewMachine(int, Layout) (*Machine, error) {
+	return nil, errors.New("this system is not supported")
+}
 
 func (*Machine) Compile(*Function) (*Code, []uint32, error) {
 	return nil, nil, unsupported("this system")

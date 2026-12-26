@@ -4,6 +4,7 @@ package jit
 
 import (
 	"fmt"
+	"math/bits"
 	"slices"
 
 	"github.com/venerons/loch/internal/ast"
@@ -15,17 +16,18 @@ import (
 // that needs more of them is not compiled. They keep their values during a call,
 // because each function saves on the stack those that it uses.
 var (
-	intRegisters   = []register{19, 20, 21, 22, 23, 24, 25, 27}
+	intRegisters   = []register{19, 20, 21, 22, 23, 24, 25, 27, 10, 11, 12, 13}
 	floatRegisters = []register{46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61}
 )
 
 // maxFrameSize is the most stack that a call can use: the return address, the
 // variables, and the temporary values, each of which takes 16 bytes.
-const maxFrameSize = 16 + 64 + 128 + 16*(lastTemporary+1)
+const maxFrameSize = 16 + 96 + 128 + 16*(lastTemporary+1)
 
 // compiler translates a function and those that it calls, directly or not.
 type compiler struct {
 	assembler
+	layout Layout
 	labels map[*ast.FunctionLit]*label // the beginning of each function
 	queue  []*Function                 // those still to be compiled
 
@@ -71,7 +73,7 @@ func (m *Machine) Compile(f *Function) (code *Code, instructions []uint32, err e
 			code, err = nil, reason
 		}
 	}()
-	c := &compiler{labels: make(map[*ast.FunctionLit]*label), pause: newLabel(), giveUp: newLabel()}
+	c := &compiler{layout: m.layout, labels: make(map[*ast.FunctionLit]*label), pause: newLabel(), giveUp: newLabel()}
 	c.check(f.Literal)
 	c.entry(c.labelOf(f), f.Literal.Static)
 	for len(c.queue) > 0 {
@@ -175,7 +177,7 @@ func (c *compiler) check(l *ast.FunctionLit) {
 		fail("its parameters")
 	}
 	for _, t := range l.Static.Parameters {
-		if !isScalar(t) {
+		if !isSupported(t) {
 			fail("a parameter of type %v", t)
 		}
 	}
@@ -306,7 +308,11 @@ func (c *compiler) statement(statement ast.Stmt) {
 	case *ast.For:
 		c.loop(n)
 	case *ast.ForIn:
-		c.loopOnRange(n)
+		if limits, ok := n.Value.(*ast.Range); ok {
+			c.loopOnRange(n, limits)
+		} else {
+			c.loopOnArray(n)
+		}
 	case *ast.Break:
 		c.jump(c.enclosing(n.Label).breakTo)
 	case *ast.Continue:
@@ -390,10 +396,9 @@ func (c *compiler) loop(n *ast.For) {
 	c.bind(l.breakTo)
 }
 
-func (c *compiler) loopOnRange(n *ast.ForIn) {
-	limits, ok := n.Value.(*ast.Range)
-	if !ok || len(n.Names) != 1 || c.typeOf(limits.Low) != types.IntType || c.typeOf(limits.High) != types.IntType {
-		fail("a loop on something else than a range")
+func (c *compiler) loopOnRange(n *ast.ForIn, limits *ast.Range) {
+	if c.typeOf(limits.Low) != types.IntType || c.typeOf(limits.High) != types.IntType {
+		fail("a loop on a range of another type")
 	}
 	var variable register
 	if location := n.Names[0].Location; location != nil {
@@ -440,9 +445,53 @@ func (c *compiler) loopOnRange(n *ast.ForIn) {
 	c.free[0] = append([]register{high}, c.free[0]...)
 }
 
+// loopOnArray translates a loop on the elements of an array, whose length cannot
+// change in the meantime.
+func (c *compiler) loopOnArray(n *ast.ForIn) {
+	t := c.typeOf(n.Value)
+	if !isArray(t) {
+		fail("a loop on a value of type %v", t)
+	}
+	array := c.reserve(false)
+	c.compute(n.Value, t, array, 0)
+	hidden := []register{array}
+	// With two variables, the first one is the index.
+	var index register
+	if first := n.Names[0].Location; len(n.Names) == 2 && first != nil {
+		index = c.registerOf(first.Index, types.IntType)
+	} else {
+		index = c.reserve(false)
+		hidden = append(hidden, index)
+	}
+	c.fixed = append(c.fixed, index)
+	c.load(index, 0)
+
+	l := loop{n.Label, newLabel(), newLabel()}
+	c.loops = append(c.loops, l)
+	top, test := newLabel(), newLabel()
+	c.jump(test)
+	c.bind(top)
+	if element := n.Names[len(n.Names)-1].Location; element != nil {
+		c.read(scratch, array, c.elements(t))
+		c.element(c.registerOf(element.Index, t.Element), scratch, index, t.Element)
+	}
+	c.block(n.Body)
+	c.bind(l.continueWith)
+	c.constant(opAddConstant, index, index, 1)
+	c.bind(test)
+	c.useFuel()
+	c.read(scratch, array, c.elements(t)+lengthOfSlice)
+	c.compare(index, scratch)
+	c.jumpIf(less, top)
+	c.bind(l.breakTo)
+	c.loops = c.loops[:len(c.loops)-1]
+	c.fixed = c.fixed[:len(c.fixed)-1]
+	c.free[0] = append(hidden, c.free[0]...)
+}
+
 // Expressions.
 
-// typeOf returns the type of an expression, which must be int, float or bool. It
+// typeOf returns the type of an expression, which must be supported. It
 // also verifies that its operands have the types that they need, so the functions
 // that follow do not have to.
 func (c *compiler) typeOf(expr ast.Expr) *types.Type {
@@ -473,6 +522,17 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 			return types.BoolType
 		}
 		t = n.Operands
+	case *ast.Index:
+		object := c.typeOf(n.Object)
+		if !isArray(object) || c.typeOf(n.Key) != types.IntType {
+			fail("an index of type %v in a value of type %v", n.KeyType, object)
+		}
+		t = object.Element
+	case *ast.Selector:
+		if object := c.typeOf(n.Object); !isArray(object) || n.Name != "length" {
+			fail("the member %s of a value of type %v", n.Name, object)
+		}
+		t = types.IntType
 	case *ast.Call:
 		if from := c.conversion(n); from != nil || isSquareRoot(n) {
 			if from == types.BoolType || from == nil && !fits(c.typeOf(n.Arguments[0]), types.FloatType) {
@@ -485,7 +545,7 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 		}
 		t = c.callee(n).Literal.Static.Results[0]
 	}
-	if t == nil || !isScalar(t) {
+	if t == nil || !isSupported(t) {
 		fail("%T of type %v", expr, t)
 	}
 	return t
@@ -494,7 +554,7 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 // fits reports whether a value can be used where a type is required: an int is
 // converted to float.
 func fits(from, to *types.Type) bool {
-	return from == to || from == types.IntType && to == types.FloatType
+	return from == types.IntType && to == types.FloatType || types.Identical(from, to)
 }
 
 // conversion returns the type of x in int(x) and float(x), and nil if the call is
@@ -529,7 +589,7 @@ func (c *compiler) callee(n *ast.Call) *Function {
 // operand returns a register with the value of an expression, converted to type t:
 // the one of a variable, or the temporary one with the given index.
 func (c *compiler) operand(expr ast.Expr, t *types.Type, free int) register {
-	if n, ok := expr.(*ast.Ident); ok && n.Location.Kind == ast.Local && n.Location.Static == t {
+	if n, ok := expr.(*ast.Ident); ok && n.Location.Kind == ast.Local && types.Identical(n.Location.Static, t) {
 		return c.registerOf(n.Location.Index, t)
 	}
 	r := temporary(free, t)
@@ -537,15 +597,19 @@ func (c *compiler) operand(expr ast.Expr, t *types.Type, free int) register {
 	return r
 }
 
-// operands computes two expressions.
+// operands computes two expressions, converted to type t.
 func (c *compiler) operands(left, right ast.Expr, t *types.Type, free int) (x, y register) {
+	return c.operandsOf(left, t, right, t, free)
+}
+
+func (c *compiler) operandsOf(left ast.Expr, t *types.Type, right ast.Expr, u *types.Type, free int) (x, y register) {
 	x = c.operand(left, t, free)
 	if x == temporary(free, t) {
 		c.live = append(c.live, x)
 		defer func() { c.live = c.live[:len(c.live)-1] }()
 		free++
 	}
-	return x, c.operand(right, t, free)
+	return x, c.operand(right, u, free)
 }
 
 // compute puts the value of an expression, converted to type t, in a register,
@@ -560,7 +624,7 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 	switch {
 	case !fits(from, t):
 		fail("a value of type %v instead of %v", from, t)
-	case from != t:
+	case !types.Identical(from, t):
 		c.two(opIntToFloat, target, c.operand(expr, from, free))
 		return
 	}
@@ -598,6 +662,16 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 		}
 	case *ast.Binary:
 		c.binary(n, target, free)
+	case *ast.Index:
+		object := c.typeOf(n.Object)
+		array, index := c.operandsOf(n.Object, object, n.Key, types.IntType, free)
+		c.readTwo(scratch, scratch2, array, c.elements(object)) // the address and the length
+		c.compare(index, scratch2)
+		c.jumpIf(outOfRange, c.giveUp)
+		c.element(target, scratch, index, object.Element)
+	case *ast.Selector:
+		object := c.typeOf(n.Object)
+		c.read(target, c.operand(n.Object, object, free), c.elements(object)+lengthOfSlice)
 	case *ast.Call:
 		switch from := c.conversion(n); {
 		case from == nil && isSquareRoot(n):
@@ -612,6 +686,29 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 	default:
 		fail("%T", expr)
 	}
+}
+
+// lengthOfSlice is the distance from the beginning of a slice, which is the address
+// of its elements, to its length.
+const lengthOfSlice = 8
+
+// elements returns the distance from an array to the slice of its elements.
+func (c *compiler) elements(array *types.Type) uint32 {
+	if isScalar(array.Element) {
+		return c.layout.Numbers
+	}
+	return c.layout.Values
+}
+
+// element reads an element of type t, given the address of the first one and its
+// index, which must be in the range.
+func (c *compiler) element(target, first, index register, t *types.Type) {
+	if isScalar(t) {
+		c.readIndexed(target, first, index)
+		return
+	}
+	c.addShifted(scratch, first, index, uint32(bits.TrailingZeros32(c.layout.ValueSize)))
+	c.read(target, scratch, c.layout.Reference)
 }
 
 // truncate converts a float to int. If it is too large, or NaN, the interpreter

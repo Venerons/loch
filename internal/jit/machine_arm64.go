@@ -61,11 +61,12 @@ type Machine struct {
 	used    int
 	stack   []byte
 	context *context
+	layout  Layout
 }
 
 // NewMachine reserves the memory. The operating system only provides the part
 // that is used.
-func NewMachine(maxDepth int) (*Machine, error) {
+func NewMachine(maxDepth int, layout Layout) (*Machine, error) {
 	code, err := syscall.Mmap(-1, 0, codeSize, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_ANON|syscall.MAP_PRIVATE)
 	if err != nil {
 		return nil, err
@@ -74,7 +75,7 @@ func NewMachine(maxDepth int) (*Machine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Machine{code: code, stack: stack, context: new(context)}, nil
+	return &Machine{code: code, stack: stack, context: new(context), layout: layout}, nil
 }
 
 // install copies some instructions to the executable memory, and returns their
@@ -98,7 +99,8 @@ func (m *Machine) install(instructions []uint32) (uintptr, error) {
 	return address, nil
 }
 
-// SetArgument sets an argument of the next call.
+// SetArgument sets an argument of the next call. For an array it is its address, and
+// the caller must keep the array alive until the call returns.
 func (m *Machine) SetArgument(i int, bits uint64) { m.context.values[i] = bits }
 
 // Call executes a function, which can make the given number of nested calls,
