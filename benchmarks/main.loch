@@ -10,6 +10,7 @@
 import . "std/arrays"
 import . "std/fmt"
 import "std/io"
+import "std/math"
 import "std/os"
 import . "std/strings"
 import "std/time"
@@ -134,6 +135,20 @@ fn sorting(n int) int {
   return numbers[0] + words[0].length + int(points[0].x)
 }
 
+// Functions of the standard library and predeclared ones, which are implemented in
+// Go.
+fn library(n int) int {
+  var words = ["apple", "banana", "cherry", "date"]
+  var total = 0
+  for i in 0..<n {
+    var word = words[i % 4]
+    if word.contains("an") || word.ends_with("e") { total += 1 }
+    if words.has(word) { total += min(i, 10) }
+    total += math.round(math.sqrt(i))
+  }
+  return total
+}
+
 type Benchmark struct {
   name string
   run fn(int) int
@@ -152,6 +167,7 @@ var benchmarks = [
   Benchmark{name: "closures", run: closures, size: 500000, short_size: 1000},
   Benchmark{name: "methods", run: methods, size: 200000, short_size: 1000},
   Benchmark{name: "sorting", run: sorting, size: 50000, short_size: 1000},
+  Benchmark{name: "library", run: library, size: 200000, short_size: 1000},
 ]
 
 // Returns the best time in milliseconds.
