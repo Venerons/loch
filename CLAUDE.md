@@ -49,7 +49,7 @@ The syntax tree is not visited during the execution. The functions `translate...
 
 Where the checker knows the types, the operations are direct (`direct.go`). It records in `Binary.Operands` and `Update.Operands` the type of an operation between predeclared types, and in `ObjectType` the type of `x` in `x.name` and `x[key]`. The operands are then computed by functions that return an `int64`, a `float64`, a `string` or a `bool` instead of a `Value`, and the position of a field is found by the translation. Local variables and literals, which are most of the operands, are read without calling another function. The general operations, which examine the values, remain for the dynamic code, the generic functions and the declared types, and the results must be the same.
 
-Run-time values are a Go struct that carries the value's actual type and its data. A value entering a typed place (variable, parameter, result, field, element) goes through `store`, which checks it and widens numbers. Structs are slices of values in the order of the fields of their type; maps and objects are insertion-ordered hash maps. Memory is managed by the Go garbage collector.
+Run-time values are a Go struct that carries the value's actual type and its data. A value entering a typed place (variable, parameter, result, field, element) goes through `store`, which checks it and widens numbers. Structs are slices of values in the order of the fields of their type; maps and objects are insertion-ordered hash maps, with separate Go maps for the keys that are strings or integers, which are faster. Memory is managed by the Go garbage collector.
 
 ## Implementation stages
 

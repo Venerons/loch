@@ -1,6 +1,10 @@
 package interp
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/venerons/loch/internal/types"
+)
 
 // keysOf returns the integer keys of a map, in order.
 func keysOf(m *Map) []int64 {
@@ -38,5 +42,38 @@ func TestMapIterationWithDeletions(t *testing.T) {
 	}
 	if m.length() != 1 {
 		t.Errorf("got length %d, want 1", m.length())
+	}
+}
+
+// TestMapKeys verifies that keys of different types that are equal are the same
+// key, and that the others are not confused, since they are in separate Go maps.
+func TestMapKeys(t *testing.T) {
+	name := &types.Type{Kind: types.String, Name: "Name"}
+	m := newMap()
+	m.delete(intValue(1)) // nothing happens in an empty map
+	for i, key := range []Value{
+		intValue(1), floatValue(1), byteValue(1), // the same key
+		stringValue("1"), {typ: name, ref: "1"}, // the same key
+		floatValue(1.5), boolValue(true), boolValue(false),
+		intValue(0), floatValue(0),
+	} {
+		m.set(key, intValue(int64(i)))
+	}
+	if m.length() != 6 {
+		t.Errorf("got length %d, want 6", m.length())
+	}
+	for _, test := range []struct {
+		key  Value
+		want int64
+	}{
+		{floatValue(1), 2}, {stringValue("1"), 4}, {floatValue(1.5), 5}, {boolValue(true), 6}, {boolValue(false), 7}, {byteValue(0), 9},
+	} {
+		if value, found := m.get(test.key); !found || value.asInt() != test.want {
+			t.Errorf("got %d, %v for the key %v, want %d", value.asInt(), found, test.key, test.want)
+		}
+		m.delete(test.key)
+	}
+	if m.length() != 0 || m.first() != nil {
+		t.Errorf("got length %d after deleting all the keys", m.length())
 	}
 }
