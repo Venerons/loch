@@ -115,6 +115,7 @@ func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) resu
 	object := c.expression(selector.Object, s)
 	selector.Uniform = false
 	if t := member(object, selector.Name); t != nil {
+		selector.ObjectType = base(object)
 		if c.presentInChain(selector.Object, object, s); t.Kind == types.Any {
 			// Even if the actual value has no such member, there may be a function.
 			if sym := s.lookup(selector.Name); sym != nil && sym.builtin == "" && sym.typ != nil && base(sym.typ).Kind == types.Function &&

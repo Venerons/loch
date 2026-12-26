@@ -584,7 +584,7 @@ func (c *Checker) key(n *ast.Index, object *types.Type, metamethod string, s *sc
 	}
 	switch object.Kind {
 	case types.String, types.Array:
-		c.integer(n.Key, "an index", s)
+		n.KeyType = c.integer(n.Key, "an index", s)
 	case types.Map:
 		c.expect(n.Key, object.Key, s)
 	default:
@@ -603,10 +603,12 @@ func (c *Checker) key(n *ast.Index, object *types.Type, metamethod string, s *sc
 	}
 }
 
-// integer checks an expression that must be an integer. What it is used for
-// appears in the error message.
-func (c *Checker) integer(expr ast.Expr, what string, s *scope) {
-	if t := c.present(expr, c.expression(expr, s), s); !t.IsInteger() && t.Kind != types.Any {
+// integer checks an expression that must be an integer, and returns its type.
+// What it is used for appears in the error message.
+func (c *Checker) integer(expr ast.Expr, what string, s *scope) *types.Type {
+	t := c.present(expr, c.expression(expr, s), s)
+	if !t.IsInteger() && t.Kind != types.Any {
 		c.fail(expr.Pos(), "%s must be an int, not %v", what, t)
 	}
+	return t
 }

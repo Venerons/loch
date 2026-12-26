@@ -250,7 +250,7 @@ type (
 		Name   string
 		Static *types.Type // of the enum, if this is one of its enumerators
 		// ObjectType is the type of x. It is nil if x is a module or a type, and
-		// for the function of a call.
+		// for the calls that use uniform function call syntax.
 		ObjectType *types.Type
 
 		// Uniform is set by the checker, for the function of a call. It is true
@@ -291,6 +291,8 @@ type (
 		Others []Expr
 		// ObjectType is the type of x, if it is a value.
 		ObjectType *types.Type
+		// KeyType is the type of key, if x is an array or a string.
+		KeyType *types.Type
 		// Instance is the function denoted by the expression, if x is a generic
 		// function.
 		Instance *types.Instance

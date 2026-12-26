@@ -343,3 +343,55 @@ func directMember(n *ast.Selector) func(x Value) Value {
 	}
 	return nil
 }
+
+// directIndex translates the key of x[key], if x is certainly an array and the
+// key an int or a byte. Otherwise, it returns nil.
+func (in *Interpreter) directIndex(n *ast.Index) direct[int64] {
+	if n.ObjectType == nil || n.ObjectType.Kind != types.Array {
+		return nil
+	}
+	if n.KeyType != types.IntType && n.KeyType != types.ByteType {
+		return nil
+	}
+	return in.translateInt(n.Key)
+}
+
+// directPush translates the statement x.push(values), if x is certainly an array.
+// This avoids the creation of a function for the method at each execution, and
+// that of a slice if there is only one value. In the other cases, it returns nil.
+func (in *Interpreter) directPush(n *ast.Call) executor {
+	method, ok := n.Function.(*ast.Selector)
+	if !ok || method.Name != "push" || n.Spread {
+		return nil
+	}
+	t := method.ObjectType
+	if t == nil || t.Kind != types.Array || t.Member("push") != nil { // a declared type can have its own
+		return nil
+	}
+	pos, object, count := n.Pos(), in.translate(method.Object), len(n.Arguments)
+
+	if count == 1 {
+		// A call is excluded because it can return several values, which are all
+		// added.
+		if call, isCall := n.Arguments[0].(*ast.Call); !isCall || call.Static != nil {
+			value := in.translate(n.Arguments[0])
+			return func(f *frame) outcome {
+				x := object(f)
+				v := store(pos, value(f), x.typ.Element, "argument 1 of push")
+				array := x.asArray()
+				array.elements = append(array.elements, v)
+				return outcome{}
+			}
+		}
+	}
+
+	arguments := in.translateArguments(n.Arguments)
+	return func(f *frame) outcome {
+		x := object(f)
+		values := arguments(f, make([]Value, 0, count))
+		checkArguments(pos, &Function{name: "push", typ: x.typ.BuiltinMember("push")}, values)
+		array := x.asArray()
+		array.elements = append(array.elements, values...)
+		return outcome{}
+	}
+}

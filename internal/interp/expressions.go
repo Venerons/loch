@@ -345,6 +345,13 @@ func (in *Interpreter) translateIndex(n *ast.Index) evaluator {
 	if instance := n.Instance; instance != nil {
 		return func(f *frame) Value { return in.instantiate(object(f), instance, f) }
 	}
+	if index := in.directIndex(n); index != nil {
+		return func(f *frame) Value {
+			array := object(f).asArray()
+			i := index(f)
+			return array.elements[checkRange(pos, i, len(array.elements))]
+		}
+	}
 	key := in.translate(n.Key)
 	if n.ObjectType != nil && n.ObjectType.Kind == types.Array {
 		return func(f *frame) Value {
@@ -500,6 +507,9 @@ func (in *Interpreter) translateAll(expr ast.Expr) listEvaluator {
 // are ignored.
 func (in *Interpreter) translateExpression(expr ast.Expr) executor {
 	if n, ok := expr.(*ast.Call); ok && n.Static == nil {
+		if push := in.directPush(n); push != nil {
+			return push
+		}
 		pos, call := n.Pos(), in.translateCall(n)
 		return func(f *frame) outcome { in.execute(pos, call(f)); return outcome{} }
 	}

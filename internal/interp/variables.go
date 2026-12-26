@@ -197,6 +197,11 @@ func (in *Interpreter) translateAssignment(n *ast.Assignment) executor {
 			set := in.translateTarget(name)
 			return func(f *frame) outcome { set(f, value(f)); return outcome{} }
 		}
+		if target, ok := n.Targets[0].(*ast.Index); ok {
+			if index := in.directIndex(target); index != nil {
+				return in.translateElementAssignment(target, index, value)
+			}
+		}
 		target := in.translatePlace(n.Targets[0])
 		return func(f *frame) outcome {
 			object, key := target.operands(f)
@@ -220,6 +225,23 @@ func (in *Interpreter) translateAssignment(n *ast.Assignment) executor {
 		for i, value := range values(f) {
 			targets[i].set(f, operands[i][0], operands[i][1], value)
 		}
+		return outcome{}
+	}
+}
+
+// translateElementAssignment translates the assignment of a value to an element
+// of an array, whose index is direct.
+func (in *Interpreter) translateElementAssignment(target *ast.Index, index direct[int64], value evaluator) executor {
+	pos, object := target.Pos(), in.translate(target.Object)
+	return func(f *frame) outcome {
+		x := object(f)
+		i := index(f)
+		v := value(f)
+		// The length is read after the evaluation of the value, which may
+		// change it.
+		elements := x.asArray().elements
+		position := checkRange(pos, i, len(elements))
+		elements[position] = store(pos, v, x.typ.Element, "the array")
 		return outcome{}
 	}
 }

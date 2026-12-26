@@ -207,7 +207,11 @@ func (in *Interpreter) mapMember(x Value, name string) (value Value, found bool)
 
 // checkIndex verifies that index is an integer from 0 to length - 1.
 func checkIndex(pos token.Position, index Value, length int) int {
-	i := checkInteger(pos, index, "an index")
+	return checkRange(pos, checkInteger(pos, index, "an index"), length)
+}
+
+// checkRange verifies that an index is from 0 to length - 1.
+func checkRange(pos token.Position, i int64, length int) int {
 	if i < 0 || i >= int64(length) {
 		throw(pos, types.IndexError, "index %d out of range", i)
 	}

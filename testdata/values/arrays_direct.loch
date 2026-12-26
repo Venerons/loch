@@ -1,0 +1,84 @@
+// The interpreter has a faster way to read, assign and add the elements of an
+// array, when it knows the types. The results must be the same as in general.
+fn pair() (int, int) { return 1, 2 }
+fn one() int { return 3 }
+
+// Values are added in order, and a call can return several of them.
+var xs []int = []
+xs.push(0)
+xs.push(pair())
+xs.push(one())
+xs.push(4, one() + 2)
+println(xs) // expect: [0, 1, 2, 3, 4, 5]
+
+// Numbers are converted to the type of the elements.
+var floats []float = []
+var small byte = 7
+floats.push(small)
+floats.push(one())
+floats.push(1, 2.5)
+floats[small - 6] = one()
+floats[0] = small
+println(floats, typeof(floats[0]), typeof(floats[1])) // expect: [7, 3, 1, 2.5] float float
+
+// The array can change while the value is computed.
+fn grow(ys []int) int {
+  ys.push(10)
+  return ys.length
+}
+var ys = [0]
+ys.push(grow(ys))
+println(ys) // expect: [0, 10, 2]
+ys.push(grow(ys) * 2)
+println(ys) // expect: [0, 10, 2, 10, 8]
+ys[5] = grow(ys)
+println(ys) // expect: [0, 10, 2, 10, 8, 6]
+
+// Optional arrays, and arrays inside other values.
+var none ?[]int = nil
+none?.push(1)
+var some ?[]int = xs
+some?.push(6)
+var matrix = [[1], [2]]
+matrix[1].push(3)
+matrix[1][0] = 9
+println(none, xs.length, matrix) // expect: nil 7 [[1], [9, 3]]
+
+// A declared type can have its own method push, or use the one of arrays.
+type Stack []int
+type Doubled []int
+
+fn (d Doubled) push(n int) {
+  println("push", n)
+}
+
+var stack = Stack([1])
+stack.push(2)
+stack[0] = 5
+println(stack) // expect: [5, 2]
+var doubled = Doubled([1])
+doubled.push(2)         // expect: push 2
+println(doubled.length) // expect: 1
+
+// In a generic function, the type of the elements is known only at run time.
+fn add_twice[T any](values []T, value T) {
+  values.push(value)
+  values.push(value, value)
+  values[0] = value
+}
+add_twice(floats, 4)
+println(floats, typeof(floats[4])) // expect: [4, 3, 1, 2.5, 4, 4, 4] float
+
+// The errors.
+fn attempt(f fn()) {
+  try { f() } catch e { println(e) }
+}
+fn add_dynamic(value any) { xs.push(value) }
+fn add_two(value any) { xs.push(1, value) }
+fn assign(i int, value any) { xs[i] = value }
+attempt(fn () { add_dynamic("a") })   // expect: TypeError: cannot use string as int in argument 1 of push
+attempt(fn () { add_two(nil) })       // expect: TypeError: cannot use nil as int in argument 2 of push
+attempt(fn () { assign(0, true) })    // expect: TypeError: cannot use bool as int in the array
+attempt(fn () { assign(7, 1) })       // expect: IndexError: index 7 out of range
+attempt(fn () { println(xs[0 - 1]) }) // expect: IndexError: index -1 out of range
+println(xs)                           // expect: [0, 1, 2, 3, 4, 5, 6]
