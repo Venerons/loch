@@ -375,6 +375,51 @@ func (in *Interpreter) directFieldUpdate(n *ast.Update) executor {
 	return nil
 }
 
+// directElementUpdate translates x[key] op= value, if x is an array whose elements
+// have the same type as the operation, int or float, and the index is direct.
+// Otherwise, it returns nil. It is like directFieldUpdate.
+func (in *Interpreter) directElementUpdate(n *ast.Update) executor {
+	target, ok := n.Target.(*ast.Index)
+	if !ok || n.Operands == nil {
+		return nil
+	}
+	index := in.directIndex(target)
+	if index == nil || target.ObjectType.Element != n.Operands {
+		return nil
+	}
+	pos, operator, object := n.Pos(), n.Operator, in.translate(target.Object)
+	place := target.Pos()
+
+	// The operand may also add or remove elements: the index is then verified
+	// again, and the elements can be elsewhere in memory.
+	switch n.Operands {
+	case types.IntType:
+		value := in.translateInt(n.Value)
+		return func(f *frame) outcome {
+			array := object(f).asArray()
+			i := index(f)
+			current := array.elements[checkRange(place, i, len(array.elements))].verifiedInt()
+			result := integerOperation(pos, operator, current, value(f))
+			array.elements[checkRange(place, i, len(array.elements))].bits = uint64(result)
+			return outcome{}
+		}
+	case types.FloatType:
+		if _, ok := floatOperation(operator, 1, 1); !ok {
+			return nil
+		}
+		value := in.translateFloat(n.Value)
+		return func(f *frame) outcome {
+			array := object(f).asArray()
+			i := index(f)
+			current := array.elements[checkRange(place, i, len(array.elements))].asFloat()
+			result, _ := floatOperation(operator, current, value(f))
+			array.elements[checkRange(place, i, len(array.elements))].bits = math.Float64bits(result)
+			return outcome{}
+		}
+	}
+	return nil
+}
+
 // directMember returns a function that computes x.name, given the value of x, if
 // it is a field of a struct or the length of a string or of an array. Otherwise,
 // it returns nil.

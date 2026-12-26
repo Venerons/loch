@@ -1,0 +1,104 @@
+// The operations that update an element of an array, such as xs[i] += 1. They are
+// direct if the elements and the operation are both int or float.
+var xs = [100, 200, 300]
+xs[0] += 7
+xs[0] -= 2
+xs[0] *= 3
+xs[1] /= 3
+xs[2] %= 7
+println(xs) // expect: [315, 66, 6]
+xs[0] <<= 2
+xs[0] >>= 1
+xs[1] &= 7
+xs[1] |= 8
+xs[2] ^= 3
+xs[2]++
+xs[1]--
+println(xs) // expect: [630, 9, 6]
+xs[0] = 9223372036854775807
+xs[0]++
+println(xs[0]) // expect: -9223372036854775808
+
+// The index can be a byte, and the operand of a float an integer.
+var last byte = 2
+var two = 2
+var fs = [1.5, 2.5, 3.5]
+fs[last] += two
+fs[last] -= 0.25
+fs[0] *= last
+fs[1] /= 0
+fs[0]++
+println(fs) // expect: [4, inf, 5.25]
+
+// Arrays of arrays, and declared types.
+var grid = [[1, 2], [3, 4]]
+grid[1][0] += 10
+grid[0][1] *= grid[1][0]
+println(grid) // expect: [[1, 26], [13, 4]]
+type Scores []int
+var scores = Scores([1, 2])
+scores[1] += 5
+println(scores[1]) // expect: 7
+
+// The other types use the general operations.
+var bytes []byte = [250, 1]
+bytes[0] += 10
+var words = ["a", "b"]
+words[1] += "c"
+var mixed []any = [1, "x"]
+mixed[0] += 1.5
+mixed[1] += "y"
+println(bytes[0], words, mixed) // expect: 4 ["a", "bc"] [2.5, "xy"]
+fn dynamic(value any, i any) { value[i] += 1 }
+xs = [1, 2, 3]
+dynamic(xs, 1)
+println(xs) // expect: [1, 3, 3]
+
+// In a generic function, the elements can have different types in each call.
+fn add_all[T number](items []T, x T) {
+  for i in 0..<items.length { items[i] += x }
+}
+fs = [1, 2]
+add_all(xs, 1)
+add_all(fs, 0.5)
+println(xs, fs) // expect: [2, 4, 4] [1.5, 2.5]
+
+// The array and the index are evaluated only once, before the operand, and the
+// current value is read before the operand is evaluated.
+fn note(name string, value int) int {
+  print(name, "")
+  return value
+}
+fn items() []int {
+  print("array ")
+  return xs
+}
+items()[note("index", 1)] += note("operand", 5)
+println(xs) // expect: array index operand [2, 9, 4]
+fn change() int {
+  xs[0] = 1000
+  return 1
+}
+xs[0] += change()
+println(xs[0]) // expect: 3
+
+// The operand can add elements, which may move the others, or remove them.
+fn grow() int {
+  for i in 0..<100 { xs.push(i) }
+  return 1
+}
+xs[0] += grow()
+println(xs[0], xs.length) // expect: 4 103
+fn clear() int {
+  xs.clear()
+  return 1
+}
+try { xs[0] += clear() } catch e { println(e.message(), xs) } // expect: index 0 out of range []
+
+// The operand is not evaluated if the index is wrong.
+xs = [1]
+try { xs[1] += note("operand", 1) } catch e { println(e.message()) } // expect: index 1 out of range
+try { xs[-1] += 1 } catch e { println(e.message()) }                 // expect: index -1 out of range
+var zero = 0
+try { xs[0] /= zero } catch e { println(e.message(), xs) } // expect: division by zero [1]
+fs[2] += 1                                                 // expect runtime error: IndexError

@@ -263,6 +263,9 @@ func (in *Interpreter) translateUpdate(n *ast.Update) executor {
 	if update := in.directFieldUpdate(n); update != nil {
 		return update
 	}
+	if update := in.directElementUpdate(n); update != nil {
+		return update
+	}
 	pos, operator, isStep := n.Pos(), n.Operator, n.IsStep
 	value := in.translate(n.Value)
 	// update computes the new value of the target.

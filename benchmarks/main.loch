@@ -86,6 +86,26 @@ fn structs(n int) int {
   return int(p.x)
 }
 
+type Summary struct {
+  count int
+  total float
+}
+
+// Operations that update the elements of an array and the fields of a struct.
+fn updates(n int) int {
+  var counts = filled(100, 0)
+  var totals = filled(100, 0.0)
+  var summary = Summary{count: 0, total: 0}
+  for i in 0..<n {
+    var k = i % 100
+    counts[k] += k
+    totals[k] += i * 0.5
+    summary.count++
+    summary.total += k
+  }
+  return counts[99] + int(totals[99]) + summary.count + int(summary.total)
+}
+
 // Interpolated strings and maps.
 fn text(n int) int {
   var counts map[string]int = {}
@@ -163,6 +183,7 @@ var benchmarks = [
   Benchmark{name: "floats", run: floats, size: 50000, short_size: 100},
   Benchmark{name: "arrays", run: arrays, size: 300000, short_size: 1000},
   Benchmark{name: "structs", run: structs, size: 500000, short_size: 1000},
+  Benchmark{name: "updates", run: updates, size: 500000, short_size: 1000},
   Benchmark{name: "text", run: text, size: 500000, short_size: 1000},
   Benchmark{name: "closures", run: closures, size: 500000, short_size: 1000},
   Benchmark{name: "methods", run: methods, size: 200000, short_size: 1000},
