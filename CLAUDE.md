@@ -135,7 +135,7 @@ Errors reported by the interpreter have the form `file.loch:line:column: message
 
 - The language and the interpreter share one version number: SPEC.md and the implementation change together.
 - Versions follow semantic versioning and are git tags with a `v` prefix. The tag is the only source of the version: `go build` records it in the executable, and `loch version` prints it. Never write a version number in the code.
-- Completing stage N (from 1 to 7) is released as `v0.N.0`; fixes between stages are `v0.N.1`, `v0.N.2`, and so on. While the version is `0.x`, incompatible changes are allowed. `v1.0.0` is released when the owner declares the language stable.
+- A release with new features or performance improvements increases the minor version (`v0.8.0`, `v0.9.0`, ...). The patch version increases only for a release that contains nothing but bug fixes (`v0.8.1`). Up to `v0.7.5` the rule was different: the minor version was the number of the last completed stage, and everything else increased the patch version. While the version is `0.x`, incompatible changes are allowed. `v1.0.0` is released when the owner declares the language stable.
 - There is no changelog: each tag is annotated with a short description. Create or push tags only when the owner asks.
 
 ## Git
