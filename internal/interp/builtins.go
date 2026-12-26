@@ -30,12 +30,9 @@ func (in *Interpreter) newPredeclared() *namespace {
 		io.WriteString(in.output, in.joinValues(pos, arguments)+"\n")
 		return nil
 	})
-	function("tostring", func(pos token.Position, arguments []Value) []Value {
-		return []Value{stringValue(in.toString(pos, arguments[0]))}
-	})
-	function("typeof", func(_ token.Position, arguments []Value) []Value {
-		return []Value{stringValue(arguments[0].typeName())}
-	})
+	for _, name := range []string{"tostring", "typeof", "clone"} {
+		function(name, in.fixedFunctions[""][name].native(types.Functions[name]))
+	}
 	function("assert", func(pos token.Position, arguments []Value) []Value {
 		if !arguments[0].asBool() {
 			message := "assertion failed"
@@ -45,9 +42,6 @@ func (in *Interpreter) newPredeclared() *namespace {
 			throw(pos, types.AssertionError, "%s", message)
 		}
 		return nil
-	})
-	function("clone", func(_ token.Position, arguments []Value) []Value {
-		return []Value{clone(arguments[0])}
 	})
 	function("next", func(pos token.Position, arguments []Value) []Value {
 		return in.nextValues(pos, arguments[0])
@@ -59,6 +53,19 @@ func (in *Interpreter) newPredeclared() *namespace {
 		return []Value{in.best(pos, token.Greater, arguments)}
 	})
 	return names
+}
+
+// fixedPredeclared returns the predeclared functions that are fixed. Those called
+// min and max are only used if there are two arguments, which is by far the most
+// common case.
+func (in *Interpreter) fixedPredeclared() map[string]fixedFunction {
+	return map[string]fixedFunction{
+		"tostring": func(pos token.Position, value, _, _ Value) Value { return stringValue(in.toString(pos, value)) },
+		"typeof":   func(_ token.Position, value, _, _ Value) Value { return stringValue(value.typeName()) },
+		"clone":    func(_ token.Position, value, _, _ Value) Value { return clone(value) },
+		"min":      func(pos token.Position, x, y, _ Value) Value { return in.bestOfTwo(pos, token.Less, x, y) },
+		"max":      func(pos token.Position, x, y, _ Value) Value { return in.bestOfTwo(pos, token.Greater, x, y) },
+	}
 }
 
 // joinValues converts values to text, separated by spaces.
@@ -96,17 +103,36 @@ func (in *Interpreter) best(pos token.Position, operator token.Kind, values []Va
 	// Comparing the first value with itself verifies that it can be ordered.
 	in.ordered(pos, operator, result, result)
 	for _, value := range values[1:] {
-		better := in.ordered(pos, operator, value, result)
-		t := commonType(value, result)
-		if better {
-			result = value
+		result = in.better(pos, operator, result, value)
+	}
+	return result
+}
+
+// bestOfTwo is the same as best for two values.
+func (in *Interpreter) bestOfTwo(pos token.Position, operator token.Kind, x, y Value) Value {
+	if x.typ == types.IntType && y.typ == types.IntType { // the most common case
+		if compare(operator, y.asInt(), x.asInt()) {
+			return y
 		}
-		switch {
-		case result.isNumber():
-			result = convertNumber(result, t)
-		case t != nil: // two strings, of which one can have a declared type
-			result.typ = t
-		}
+		return x
+	}
+	in.ordered(pos, operator, x, x)
+	return in.better(pos, operator, x, y)
+}
+
+// better compares the best value found so far with another one, and returns the
+// best of the two.
+func (in *Interpreter) better(pos token.Position, operator token.Kind, result, value Value) Value {
+	better := in.ordered(pos, operator, value, result)
+	t := commonType(value, result)
+	if better {
+		result = value
+	}
+	switch {
+	case result.isNumber():
+		result = convertNumber(result, t)
+	case t != nil: // two strings, of which one can have a declared type
+		result.typ = t
 	}
 	return result
 }

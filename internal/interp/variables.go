@@ -125,7 +125,7 @@ func (in *Interpreter) translateVariable(n *ast.VarDecl, i int, name *ast.Ident)
 func (in *Interpreter) declareFunction(n *ast.FunctionDecl, f *frame) {
 	declare := declaration(n.Location)
 	if n.Function.Body == nil {
-		function := &Function{name: n.Name, typ: n.Function.Static, native: in.libraryFunction(n.Pos(), n.Name)}
+		function := &Function{name: n.Name, typ: n.Function.Static, native: in.libraryFunction(n.Pos(), n.Name, n.Function.Static)}
 		declare(f, functionValue(function))
 		return
 	}

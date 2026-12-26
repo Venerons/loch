@@ -41,7 +41,16 @@ func TestLibrary(t *testing.T) {
 			exporters[name] = path
 		}
 
-		implemented := in.libraryFunctions[path]
+		implemented := make(map[string]bool)
+		for name := range in.libraryFunctions[path] {
+			implemented[name] = true
+		}
+		for name := range in.fixedFunctions[path] {
+			if implemented[name] {
+				t.Errorf("%s of %s is implemented twice", name, path)
+			}
+			implemented[name] = true
+		}
 		declared := make(map[string]bool)
 		for _, statement := range module.Statements {
 			name := ""
@@ -57,7 +66,7 @@ func TestLibrary(t *testing.T) {
 			}
 			if name != "" {
 				declared[name] = true
-				if implemented[name] == nil {
+				if !implemented[name] {
 					t.Errorf("%s: %s is not implemented", statement.Pos(), name)
 				}
 			}

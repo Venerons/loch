@@ -61,7 +61,7 @@ func (c *Checker) call(n *ast.Call, s *scope) results {
 // useful for clone, whose result has the type of its argument.
 func (c *Checker) callFor(n *ast.Call, wanted *types.Type, s *scope) results {
 	mistakes := len(c.errors)
-	n.Instance = nil
+	n.Instance, n.Native = nil, nil
 	if t, isType := c.typeName(n.Function, s); isType {
 		n.Static = t
 		if len(c.errors) > mistakes { // the type is wrong: one error is enough
@@ -95,6 +95,11 @@ func (c *Checker) callFor(n *ast.Call, wanted *types.Type, s *scope) results {
 // callSymbol checks a call to the function denoted by a name. The receiver is not nil
 // if the call has the form receiver.name(...).
 func (c *Checker) callSymbol(n *ast.Call, name string, sym *symbol, receiver *argument, wanted *types.Type, s *scope) results {
+	if !c.module.scope.redeclarable {
+		// In the interactive session, the name can be given to something else by
+		// a later entry, and the functions already declared must see it.
+		n.Native = sym.native
+	}
 	if sym.builtin == "next" {
 		return c.callNext(n, receiver, s)
 	}

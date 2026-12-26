@@ -15,10 +15,25 @@ import (
 // it would exhaust the memory, which cannot be reported as an exception.
 const maxStringLength = 1 << 30
 
-// stringFunctions returns the functions of std/strings. They are declared, and
+// stringFunctions returns the functions of std/strings that have more than one
+// result. The others are in fixedStringFunctions. They are all declared, and
 // described, in the file strings.loch of the package stdlib.
 func (in *Interpreter) stringFunctions() map[string]nativeFunction {
 	return map[string]nativeFunction{
+		"cut": func(pos token.Position, arguments []Value) []Value {
+			separator := arguments[1].asString()
+			requireText(pos, "the separator", separator)
+			before, after, found := strings.Cut(arguments[0].asString(), separator)
+			if !found {
+				return []Value{stringValue(before), nilValue}
+			}
+			return []Value{stringValue(before), stringValue(after)}
+		},
+	}
+}
+
+func (in *Interpreter) fixedStringFunctions() map[string]fixedFunction {
+	return map[string]fixedFunction{
 		"contains":      stringTest(strings.Contains),
 		"starts_with":   stringTest(strings.HasPrefix),
 		"ends_with":     stringTest(strings.HasSuffix),
@@ -32,87 +47,77 @@ func (in *Interpreter) stringFunctions() map[string]nativeFunction {
 		"trim_end":      stringFunction(func(s string) string { return strings.TrimRightFunc(s, unicode.IsSpace) }),
 		"remove_prefix": stringFunction2(strings.TrimPrefix),
 		"remove_suffix": stringFunction2(strings.TrimSuffix),
-		"replace": func(pos token.Position, arguments []Value) []Value {
-			s, old, new := arguments[0].asString(), arguments[1].asString(), arguments[2].asString()
+		"replace": func(pos token.Position, text, part, other Value) Value {
+			s, old, new := text.asString(), part.asString(), other.asString()
 			requireText(pos, "the string to replace", old)
 			checkLength(pos, strings.Count(s, old), len(new))
-			return []Value{stringValue(strings.ReplaceAll(s, old, new))}
+			return stringValue(strings.ReplaceAll(s, old, new))
 		},
-		"repeat": func(pos token.Position, arguments []Value) []Value {
-			s, times := arguments[0].asString(), arguments[1].asInt()
+		"repeat": func(pos token.Position, text, count, _ Value) Value {
+			s, times := text.asString(), count.asInt()
 			if times < 0 {
 				throw(pos, types.ArgumentError, "cannot repeat a string %d times", times)
 			}
 			checkLength(pos, int(times), len(s))
-			return []Value{stringValue(strings.Repeat(s, int(times)))}
+			return stringValue(strings.Repeat(s, int(times)))
 		},
-		"pad_start": func(pos token.Position, arguments []Value) []Value {
-			return []Value{stringValue(padding(pos, arguments) + arguments[0].asString())}
+		"pad_start": func(pos token.Position, s, width, fill Value) Value {
+			return stringValue(padding(pos, s.asString(), width.asInt(), fill.asString()) + s.asString())
 		},
-		"pad_end": func(pos token.Position, arguments []Value) []Value {
-			return []Value{stringValue(arguments[0].asString() + padding(pos, arguments))}
+		"pad_end": func(pos token.Position, s, width, fill Value) Value {
+			return stringValue(s.asString() + padding(pos, s.asString(), width.asInt(), fill.asString()))
 		},
 
-		"split": func(pos token.Position, arguments []Value) []Value {
-			separator := arguments[1].asString()
-			requireText(pos, "the separator", separator)
-			return []Value{stringArray(strings.Split(arguments[0].asString(), separator))}
+		"split": func(pos token.Position, s, separator, _ Value) Value {
+			requireText(pos, "the separator", separator.asString())
+			return stringArray(strings.Split(s.asString(), separator.asString()))
 		},
-		"cut": func(pos token.Position, arguments []Value) []Value {
-			separator := arguments[1].asString()
-			requireText(pos, "the separator", separator)
-			before, after, found := strings.Cut(arguments[0].asString(), separator)
-			if !found {
-				return []Value{stringValue(before), nilValue}
-			}
-			return []Value{stringValue(before), stringValue(after)}
-		},
-		"lines": func(_ token.Position, arguments []Value) []Value {
+		"lines": func(_ token.Position, s, _, _ Value) Value {
 			var lines []string
-			for line := range strings.Lines(arguments[0].asString()) {
+			for line := range strings.Lines(s.asString()) {
 				lines = append(lines, withoutLineEnd(line))
 			}
-			return []Value{stringArray(lines)}
+			return stringArray(lines)
 		},
-		"words": func(_ token.Position, arguments []Value) []Value {
-			return []Value{stringArray(strings.Fields(arguments[0].asString()))}
+		"words": func(_ token.Position, s, _, _ Value) Value {
+			return stringArray(strings.Fields(s.asString()))
 		},
-		"chars": func(_ token.Position, arguments []Value) []Value {
+		"chars": func(_ token.Position, text, _, _ Value) Value {
 			var chars []string
-			for s := arguments[0].asString(); len(s) > 0; {
+			for s := text.asString(); len(s) > 0; {
 				char := firstCharacter(s)
 				chars = append(chars, char)
 				s = s[len(char):]
 			}
-			return []Value{stringArray(chars)}
+			return stringArray(chars)
 		},
-		"join": func(pos token.Position, arguments []Value) []Value {
+		"join": func(pos token.Position, array, separator, _ Value) Value {
 			// A metamethod __tostring could modify the array in the meantime.
-			items := slices.Clone(arguments[0].asArray().elements)
+			items := slices.Clone(array.asArray().elements)
 			texts := make([]string, len(items))
 			for i, item := range items {
 				texts[i] = in.toString(pos, item)
 			}
-			return []Value{stringValue(strings.Join(texts, arguments[1].asString()))}
+			return stringValue(strings.Join(texts, separator.asString()))
 		},
 
 		"is_letter": everyCharacter(unicode.IsLetter),
 		"is_digit":  everyCharacter(func(r rune) bool { return r >= '0' && r <= '9' }),
 		"is_space":  everyCharacter(unicode.IsSpace),
-		"code_of": func(pos token.Position, arguments []Value) []Value {
-			s := arguments[0].asString()
+		"code_of": func(pos token.Position, char, _, _ Value) Value {
+			s := char.asString()
 			r, size := utf8.DecodeRuneInString(s)
 			if size != len(s) || r == utf8.RuneError && size <= 1 { // also if s is empty
-				throw(pos, types.ArgumentError, "expected one character, not %s", in.toLiteral(pos, arguments[0]))
+				throw(pos, types.ArgumentError, "expected one character, not %s", in.toLiteral(pos, char))
 			}
-			return []Value{intValue(int64(r))}
+			return intValue(int64(r))
 		},
-		"from_code": func(pos token.Position, arguments []Value) []Value {
-			code := arguments[0].asInt()
+		"from_code": func(pos token.Position, number, _, _ Value) Value {
+			code := number.asInt()
 			if code < 0 || code > unicode.MaxRune || !utf8.ValidRune(rune(code)) {
 				throw(pos, types.ArgumentError, "%d is not a Unicode code point", code)
 			}
-			return []Value{stringValue(string(rune(code)))}
+			return stringValue(string(rune(code)))
 		},
 	}
 }
@@ -133,12 +138,11 @@ func checkLength(pos token.Position, times, length int) {
 	}
 }
 
-// padding returns what pad_start and pad_end add to a string: their arguments
-// are the string, the width to reach and the text to repeat.
-func padding(pos token.Position, arguments []Value) string {
-	fill := arguments[2].asString()
+// padding returns what pad_start and pad_end add to a string to reach a width, by
+// repeating the text called fill.
+func padding(pos token.Position, s string, columns int64, fill string) string {
 	requireText(pos, "the string to add", fill)
-	width, length := int(arguments[1].asInt()), utf8.RuneCountInString(arguments[0].asString())
+	width, length := int(columns), utf8.RuneCountInString(s)
 	if width <= length {
 		return ""
 	}
@@ -170,40 +174,40 @@ func stringArray(list []string) Value {
 
 // The functions that follow make simple functions on strings available to Loch.
 
-func stringFunction(f func(string) string) nativeFunction {
-	return func(_ token.Position, arguments []Value) []Value {
-		return []Value{stringValue(f(arguments[0].asString()))}
+func stringFunction(f func(string) string) fixedFunction {
+	return func(_ token.Position, s, _, _ Value) Value {
+		return stringValue(f(s.asString()))
 	}
 }
 
-func stringFunction2(f func(s, other string) string) nativeFunction {
-	return func(_ token.Position, arguments []Value) []Value {
-		return []Value{stringValue(f(arguments[0].asString(), arguments[1].asString()))}
+func stringFunction2(f func(s, other string) string) fixedFunction {
+	return func(_ token.Position, s, other, _ Value) Value {
+		return stringValue(f(s.asString(), other.asString()))
 	}
 }
 
-func stringTest(f func(s, part string) bool) nativeFunction {
-	return func(_ token.Position, arguments []Value) []Value {
-		return []Value{boolValue(f(arguments[0].asString(), arguments[1].asString()))}
+func stringTest(f func(s, part string) bool) fixedFunction {
+	return func(_ token.Position, s, part, _ Value) Value {
+		return boolValue(f(s.asString(), part.asString()))
 	}
 }
 
 // stringSearch is for functions that return an index, or a negative number if
 // they find nothing.
-func stringSearch(f func(s, part string) int) nativeFunction {
-	return func(_ token.Position, arguments []Value) []Value {
-		index := f(arguments[0].asString(), arguments[1].asString())
+func stringSearch(f func(s, part string) int) fixedFunction {
+	return func(_ token.Position, s, part, _ Value) Value {
+		index := f(s.asString(), part.asString())
 		if index < 0 {
-			return []Value{nilValue}
+			return nilValue
 		}
-		return []Value{intValue(int64(index))}
+		return intValue(int64(index))
 	}
 }
 
-func everyCharacter(f func(rune) bool) nativeFunction {
-	return func(_ token.Position, arguments []Value) []Value {
-		s := arguments[0].asString()
+func everyCharacter(f func(rune) bool) fixedFunction {
+	return func(_ token.Position, text, _, _ Value) Value {
+		s := text.asString()
 		accepted := s != "" && !strings.ContainsFunc(s, func(r rune) bool { return !f(r) })
-		return []Value{boolValue(accepted)}
+		return boolValue(accepted)
 	}
 }

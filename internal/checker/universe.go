@@ -1,6 +1,9 @@
 package checker
 
-import "github.com/venerons/loch/internal/types"
+import (
+	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/types"
+)
 
 // newUniverse creates the scope of the predeclared names, which encloses the
 // scopes of all modules.
@@ -26,7 +29,7 @@ func newUniverse() *scope {
 	}
 
 	for name, t := range types.Functions {
-		sym := &symbol{kind: constantSymbol, typ: t}
+		sym := &symbol{kind: constantSymbol, typ: t, native: &ast.NativeFunction{Name: name, Static: t}}
 		if name == "clone" || name == "min" || name == "max" || name == "next" {
 			sym.builtin = name
 		}

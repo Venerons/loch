@@ -14,8 +14,9 @@ import (
 // maxStringLength.
 const maxFilledLength = 1 << 26
 
-// arrayFunctions returns the functions of std/arrays. They are declared, and
-// described, in the file arrays.loch of the package stdlib.
+// arrayFunctions returns most of the functions of std/arrays: the others are in
+// fixedArrayFunctions. They are all declared, and described, in the file
+// arrays.loch of the package stdlib.
 func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 	return map[string]nativeFunction{
 		"sort": func(pos token.Position, arguments []Value) []Value {
@@ -69,15 +70,6 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			return []Value{elements[in.random.IntN(len(elements))]}
 		},
 
-		"has": func(pos token.Position, arguments []Value) []Value {
-			return []Value{boolValue(in.position(pos, arguments) >= 0)}
-		},
-		"position": func(pos token.Position, arguments []Value) []Value {
-			if index := in.position(pos, arguments); index >= 0 {
-				return []Value{intValue(int64(index))}
-			}
-			return []Value{nilValue}
-		},
 		"find": func(pos token.Position, arguments []Value) []Value {
 			for x := range elementsOf(arguments[0]) {
 				if in.callback(pos, arguments[1], x).asBool() {
@@ -180,6 +172,23 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 	}
 }
 
+// fixedArrayFunctions returns the functions of std/arrays that are often called in
+// a loop and do not call other functions. For those that do, the way in which they
+// are called makes little difference.
+func (in *Interpreter) fixedArrayFunctions() map[string]fixedFunction {
+	return map[string]fixedFunction{
+		"has": func(pos token.Position, array, item, _ Value) Value {
+			return boolValue(in.position(pos, array, item) >= 0)
+		},
+		"position": func(pos token.Position, array, item, _ Value) Value {
+			if index := in.position(pos, array, item); index >= 0 {
+				return intValue(int64(index))
+			}
+			return nilValue
+		},
+	}
+}
+
 // arrayResult completes a function that returns the elements of a new array.
 func (in *Interpreter) arrayResult(f nativeFunction) nativeFunction {
 	return func(pos token.Position, arguments []Value) []Value {
@@ -230,12 +239,11 @@ func elementsOf(array Value) iter.Seq[Value] {
 	}
 }
 
-// position returns the index of the first element equal to a value, or -1. The
-// arguments are the array and the value.
-func (in *Interpreter) position(pos token.Position, arguments []Value) int {
+// position returns the index of the first element equal to a value, or -1.
+func (in *Interpreter) position(pos token.Position, array, item Value) int {
 	index := 0
-	for x := range elementsOf(arguments[0]) {
-		if in.equal(pos, x, arguments[1]) {
+	for x := range elementsOf(array) {
+		if in.equal(pos, x, item) {
 			return index
 		}
 		index++

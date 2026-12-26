@@ -62,6 +62,9 @@ func TestInteract(t *testing.T) {
 			"f()\nvar min = fn (a, b int) int { return a * 100 + b }\nf()\n{ var a = 1; defer fn () { println(\"deferred\", a) }(); a++ }\n" +
 			"nil?.x\n",
 			"> > DivisionError: division by zero\n  at bad (input:1:25)\n  at input:1:19\n> check error: cannot call int\n> > > 5\n> 5 6\n> > 1\n> > 102\n> deferred 2\n> nil\n> \n"},
+		{"hidden library names", "import . \"std/strings\"\nfn f() any { return upper(\"a\") + \"a\".upper() }\nf()\n" +
+			"fn upper(s string) string { return \"mine \" }\nf()\n",
+			"> > > \"AA\"\n> > \"mine mine \"\n> \n"},
 		{"short declarations", "max, a := 1, 2\nmax, b := 3, 4\nmax + a + b\nmin(a, b)\n", "> > > 9\n> 2\n> \n"},
 		{"rejected import", "import \"./wrong\"\nimport \"./wrong\"\n",
 			"> check error: undefined: x\n> check error: undefined: x\n> \n"},

@@ -16,34 +16,33 @@ const maxDecimals = 1000
 
 // formatFunctions returns the functions of std/fmt. They are declared, and
 // described, in the file fmt.loch of the package stdlib.
-func (in *Interpreter) formatFunctions() map[string]nativeFunction {
-	return map[string]nativeFunction{
+func formatFunctions() map[string]fixedFunction {
+	return map[string]fixedFunction{
 		"fixed":      decimalFunction(fixed),
 		"scientific": decimalFunction(scientific),
-		"grouped": func(_ token.Position, arguments []Value) []Value {
-			digits, isNegative := strings.CutPrefix(strconv.FormatInt(arguments[0].asInt(), 10), "-")
+		"grouped": func(_ token.Position, n, separator, _ Value) Value {
+			digits, isNegative := strings.CutPrefix(strconv.FormatInt(n.asInt(), 10), "-")
 			var groups []string
 			for len(digits) > 3 {
 				groups = append([]string{digits[len(digits)-3:]}, groups...)
 				digits = digits[:len(digits)-3]
 			}
-			text := strings.Join(append([]string{digits}, groups...), arguments[1].asString())
+			text := strings.Join(append([]string{digits}, groups...), separator.asString())
 			if isNegative {
 				text = "-" + text
 			}
-			return []Value{stringValue(text)}
+			return stringValue(text)
 		},
-		"to_base": func(pos token.Position, arguments []Value) []Value {
-			base := checkBase(pos, arguments[1])
-			return []Value{stringValue(strconv.FormatInt(arguments[0].asInt(), base))}
+		"to_base": func(pos token.Position, n, base, _ Value) Value {
+			return stringValue(strconv.FormatInt(n.asInt(), checkBase(pos, base)))
 		},
-		"from_base": func(pos token.Position, arguments []Value) []Value {
-			text, base := arguments[0].asString(), checkBase(pos, arguments[1])
+		"from_base": func(pos token.Position, digits, radix, _ Value) Value {
+			text, base := digits.asString(), checkBase(pos, radix)
 			n, err := strconv.ParseInt(text, base, 64)
 			if err != nil {
 				throw(pos, types.ConversionError, "cannot convert %q to int in base %d", text, base)
 			}
-			return []Value{intValue(n)}
+			return intValue(n)
 		},
 	}
 }
@@ -62,17 +61,17 @@ func checkBase(pos token.Position, base Value) int {
 // These functions use fractions of the package math/big, which represent any
 // float exactly, because strconv.FormatFloat rounds halfway cases to the nearest
 // even digit: 2.5 would become 2, while the function round of std/math returns 3.
-func decimalFunction(f func(x *big.Rat, decimals int) string) nativeFunction {
-	return func(pos token.Position, arguments []Value) []Value {
-		x, decimals := arguments[0].asFloat(), arguments[1].asInt()
+func decimalFunction(f func(x *big.Rat, decimals int) string) fixedFunction {
+	return func(pos token.Position, number, places, _ Value) Value {
+		x, decimals := number.asFloat(), places.asInt()
 		if decimals < 0 || decimals > maxDecimals {
 			throw(pos, types.ArgumentError, "the decimal places must be from 0 to %d, not %d", maxDecimals, decimals)
 		}
 		exact := new(big.Rat).SetFloat64(x)
 		if exact == nil { // infinity or NaN
-			return []Value{stringValue(types.FormatFloat(x))}
+			return stringValue(types.FormatFloat(x))
 		}
-		return []Value{stringValue(f(exact, int(decimals)))}
+		return stringValue(f(exact, int(decimals)))
 	}
 }
 

@@ -325,6 +325,18 @@ type (
 		// Instance is the function to call, if it is a generic function called
 		// without type arguments, which the checker has inferred.
 		Instance *types.Instance
+		// Native is the function to call, if it is certainly one that is
+		// implemented in Go. In a call x.f(...), x is its first argument if
+		// Uniform is true in the selector.
+		Native *NativeFunction
+	}
+
+	// NativeFunction denotes a predeclared function, or one that the standard
+	// library declares without a body.
+	NativeFunction struct {
+		Module string // empty for the predeclared functions
+		Name   string
+		Static *types.Type // if it is generic, in terms of its type parameters
 	}
 
 	// Spawn is "spawn call".

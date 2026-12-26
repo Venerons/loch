@@ -57,7 +57,8 @@ type Interpreter struct {
 	// contains the functions that the others declare without a body.
 	standardModules  map[string]*Module
 	libraryFunctions map[string]map[string]nativeFunction
-	modules          map[*loader.Module]*Module // the modules already executed
+	fixedFunctions   map[string]map[string]fixedFunction // see fixedLibrary
+	modules          map[*loader.Module]*Module          // the modules already executed
 
 	codes map[*ast.FunctionLit]*code // see codeOf
 }
@@ -83,6 +84,7 @@ func New(output io.Writer) *Interpreter {
 		modules:   make(map[*loader.Module]*Module),
 		codes:     make(map[*ast.FunctionLit]*code),
 	}
+	in.fixedFunctions = in.fixedLibrary()
 	in.predeclared = in.newPredeclared()
 	in.standardModules = map[string]*Module{
 		"std/errors": in.newErrorsModule(),

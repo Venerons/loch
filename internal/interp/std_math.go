@@ -10,37 +10,35 @@ import (
 
 // mathFunctions returns the functions of std/math. They are declared, and
 // described, in the file math.loch of the package stdlib.
-func (in *Interpreter) mathFunctions() map[string]nativeFunction {
-	return map[string]nativeFunction{
+func (in *Interpreter) mathFunctions() map[string]fixedFunction {
+	return map[string]fixedFunction{
 		"floor": rounding(math.Floor),
 		"ceil":  rounding(math.Ceil),
 		"round": rounding(math.Round),
 
-		"abs": func(pos token.Position, arguments []Value) []Value {
-			x := arguments[0]
+		"abs": func(pos token.Position, x, _, _ Value) Value {
 			switch {
 			case x.kind() == types.Float: // the absolute value of -0 is 0
 				x.bits = math.Float64bits(math.Abs(x.asFloat()))
 			case signOf(pos, x) < 0:
 				x = in.unaryOperation(pos, token.Minus, x)
 			}
-			return []Value{x}
+			return x
 		},
-		"sign": func(pos token.Position, arguments []Value) []Value {
-			return []Value{intValue(signOf(pos, arguments[0]))}
+		"sign": func(pos token.Position, x, _, _ Value) Value {
+			return intValue(signOf(pos, x))
 		},
-		"clamp": func(pos token.Position, arguments []Value) []Value {
-			x, low, high := arguments[0], arguments[1], arguments[2]
+		"clamp": func(pos token.Position, x, low, high Value) Value {
 			switch {
 			case in.ordered(pos, token.Greater, low, high):
 				throw(pos, types.ArgumentError, "the lower limit %s is greater than the upper limit %s",
 					in.toString(pos, low), in.toString(pos, high))
 			case in.ordered(pos, token.Less, x, low):
-				return []Value{low}
+				return low
 			case in.ordered(pos, token.Greater, x, high):
-				return []Value{high}
+				return high
 			}
-			return []Value{x}
+			return x
 		},
 
 		"sqrt":  floatFunction(math.Sqrt),
@@ -60,11 +58,11 @@ func (in *Interpreter) mathFunctions() map[string]nativeFunction {
 		"atan":  floatFunction(math.Atan),
 		"atan2": floatFunction2(math.Atan2),
 
-		"is_nan": func(_ token.Position, arguments []Value) []Value {
-			return []Value{boolValue(math.IsNaN(arguments[0].asFloat()))}
+		"is_nan": func(_ token.Position, x, _, _ Value) Value {
+			return boolValue(math.IsNaN(x.asFloat()))
 		},
-		"is_inf": func(_ token.Position, arguments []Value) []Value {
-			return []Value{boolValue(math.IsInf(arguments[0].asFloat(), 0))}
+		"is_inf": func(_ token.Position, x, _, _ Value) Value {
+			return boolValue(math.IsInf(x.asFloat(), 0))
 		},
 	}
 }
@@ -85,21 +83,21 @@ func signOf(pos token.Position, x Value) int64 {
 }
 
 // floatFunction makes a function between floats available to Loch.
-func floatFunction(f func(float64) float64) nativeFunction {
-	return func(_ token.Position, arguments []Value) []Value {
-		return []Value{floatValue(f(arguments[0].asFloat()))}
+func floatFunction(f func(float64) float64) fixedFunction {
+	return func(_ token.Position, x, _, _ Value) Value {
+		return floatValue(f(x.asFloat()))
 	}
 }
 
-func floatFunction2(f func(x, y float64) float64) nativeFunction {
-	return func(_ token.Position, arguments []Value) []Value {
-		return []Value{floatValue(f(arguments[0].asFloat(), arguments[1].asFloat()))}
+func floatFunction2(f func(x, y float64) float64) fixedFunction {
+	return func(_ token.Position, x, y, _ Value) Value {
+		return floatValue(f(x.asFloat(), y.asFloat()))
 	}
 }
 
 // rounding is like floatFunction, but the result is converted to an int.
-func rounding(f func(float64) float64) nativeFunction {
-	return func(pos token.Position, arguments []Value) []Value {
-		return []Value{convert(pos, floatValue(f(arguments[0].asFloat())), types.IntType)}
+func rounding(f func(float64) float64) fixedFunction {
+	return func(pos token.Position, x, _, _ Value) Value {
+		return convert(pos, floatValue(f(x.asFloat())), types.IntType)
 	}
 }

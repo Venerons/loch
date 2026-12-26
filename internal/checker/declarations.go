@@ -52,6 +52,10 @@ func (c *Checker) declareFunction(n *ast.FunctionDecl, s *scope) {
 	if sym.generic != nil {
 		sym.generic.Type = sym.typ
 	}
+	if n.Function.Body == nil {
+		// The name of the file is the path of the module.
+		sym.native = &ast.NativeFunction{Module: n.Pos().File, Name: n.Name, Static: sym.typ}
+	}
 	c.declare(n.Pos(), n.Name, sym, s)
 	c.checkBody(n.Function, c.functionScope(n.Function, sym.typ, inner))
 }

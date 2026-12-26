@@ -24,8 +24,9 @@ type Exit struct {
 
 func (e *Exit) Error() string { return fmt.Sprintf("exit status %d", e.Status) }
 
-// osFunctions returns the functions of std/os. They are declared, and described,
-// in the file os.loch of the package stdlib.
+// osFunctions returns the functions of std/os, except those that only examine a
+// path, which are in pathFunctions. They are all declared, and described, in the
+// file os.loch of the package stdlib.
 func (in *Interpreter) osFunctions() map[string]nativeFunction {
 	return map[string]nativeFunction{
 		"args": func(token.Position, []Value) []Value {
@@ -140,6 +141,11 @@ func (in *Interpreter) osFunctions() map[string]nativeFunction {
 			}
 			return []Value{stringValue(filepath.Join(parts...))}
 		},
+	}
+}
+
+func pathFunctions() map[string]fixedFunction {
+	return map[string]fixedFunction{
 		"parent_dir": stringFunction(filepath.Dir),
 		"file_name":  stringFunction(filepath.Base),
 		"extension": stringFunction(func(path string) string {

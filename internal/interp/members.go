@@ -115,47 +115,36 @@ func arrayMember(x Value, name string) (value Value, found bool) {
 			return nil
 		})
 	}
-	return arrayMethod(name).of(x, name)
+	return collectionMethod(x, name, arrayMethod(name))
 }
 
 func mapMember(x Value, name string) (value Value, found bool) {
 	if name == "length" {
 		return intValue(int64(x.asMap().length())), true
 	}
-	return mapMethod(name).of(x, name)
+	return collectionMethod(x, name, mapMethod(name))
 }
 
-// collectionMethod is a method that all the arrays, or all the maps, have. It
-// receives the object x and the arguments, which have already been verified and
-// are at most two: those that the method does not have are nil. The result is
-// ignored if the type of the method has none.
+// collectionMethod returns a method that all the arrays, or all the maps, have as
+// a function that remembers its object, x. The method receives x as the first
+// argument. It is not found if it is nil.
 //
-// Most calls execute it directly, without creating a function that remembers x,
-// nor slices for the arguments and the results: see directCall. The only method
-// with any number of arguments is push, which is apart: see directPush.
-type collectionMethod func(pos token.Position, x, first, second Value) Value
-
-// of returns the method as a function that remembers its object. It is not found
-// if the method is nil.
-func (method collectionMethod) of(x Value, name string) (value Value, found bool) {
+// This is only necessary when the method is used as a value, or when it is not
+// known in advance that x is an array or a map: see directCall.
+func collectionMethod(x Value, name string, method fixedFunction) (value Value, found bool) {
 	if method == nil {
 		return nilValue, false
 	}
-	hasResult := len(x.typ.BuiltinMember(name).Results) > 0
-	return builtinMethod(x, name, func(pos token.Position, arguments []Value) []Value {
-		var both [2]Value
-		copy(both[:], arguments)
-		result := method(pos, x, both[0], both[1])
-		if !hasResult {
-			return nil
-		}
-		return []Value{result}
-	})
+	var bound fixedFunction = func(pos token.Position, first, second, _ Value) Value {
+		return method(pos, x, first, second)
+	}
+	return builtinMethod(x, name, bound.native(x.typ.BuiltinMember(name)))
 }
 
 // arrayMethod returns the method of arrays with the given name, or nil if there
-// is none.
-func arrayMethod(name string) collectionMethod {
+// is none. The method push is apart, because it can have any number of arguments:
+// see directPush.
+func arrayMethod(name string) fixedFunction {
 	switch name {
 	case "get":
 		return func(_ token.Position, x, index, _ Value) Value {
@@ -203,7 +192,7 @@ func arrayMethod(name string) collectionMethod {
 
 // mapMethod returns the method of maps with the given name, or nil if there is
 // none.
-func mapMethod(name string) collectionMethod {
+func mapMethod(name string) fixedFunction {
 	switch name {
 	case "get":
 		return func(pos token.Position, x, key, _ Value) Value {

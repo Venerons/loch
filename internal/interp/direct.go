@@ -2,6 +2,7 @@ package interp
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
@@ -358,17 +359,32 @@ func (in *Interpreter) directIndex(n *ast.Index) direct[int64] {
 	return in.translateInt(n.Key)
 }
 
-// directCall translates a call x.method(...), if x is certainly an array or a map
-// and the method is one of those that all of them have. In the other cases, and
-// for push, it returns nil. The checker has verified that the result is used only
-// if there is one.
+// directCall translates a call to a fixedFunction, if it is certain which one is
+// called: a predeclared function, one of the standard library, or a method that
+// all the arrays or all the maps have. In the other cases, it returns nil. The
+// checker has verified that the result is used only if there is one.
 func (in *Interpreter) directCall(n *ast.Call) evaluator {
+	if n.Spread {
+		return nil
+	}
+	if n.Native != nil {
+		function, t := in.fixedFunctions[n.Native.Module][n.Native.Name], n.Native.Static
+		if n.Instance != nil {
+			t = n.Instance.Type
+		}
+		arguments := n.Arguments
+		if selector, ok := n.Function.(*ast.Selector); ok && selector.Uniform {
+			arguments = slices.Concat([]ast.Expr{selector.Object}, arguments)
+		}
+		return in.fixedCall(n, function, arguments, t.Parameters, 1)
+	}
+
 	selector, ok := n.Function.(*ast.Selector)
-	if !ok || selector.ObjectType == nil || n.Spread {
+	if !ok || selector.ObjectType == nil {
 		return nil
 	}
 	t, name := selector.ObjectType, selector.Name
-	var method collectionMethod
+	var method fixedFunction
 	switch t.Kind {
 	case types.Array:
 		method = arrayMethod(name)
@@ -378,29 +394,58 @@ func (in *Interpreter) directCall(n *ast.Call) evaluator {
 	if method == nil || t.Member(name) != nil { // a declared type can have its own
 		return nil
 	}
-	parameters := t.BuiltinMember(name).Parameters
-	if len(n.Arguments) != len(parameters) {
-		return nil // a single call can give both the arguments
+	// The object is the first argument of the function, but the errors do not
+	// count it.
+	arguments := slices.Concat([]ast.Expr{selector.Object}, n.Arguments)
+	parameters := slices.Concat([]*types.Type{types.AnyType}, t.BuiltinMember(name).Parameters)
+	return in.fixedCall(n, method, arguments, parameters, 0)
+}
+
+// fixedCall translates a call to a function with the given arguments. It returns
+// nil if the function is nil, or if the arguments are not as many as the
+// parameters, because a single call can give several of them. The number of the
+// first argument is used in error messages.
+func (in *Interpreter) fixedCall(n *ast.Call, function fixedFunction, arguments []ast.Expr, parameters []*types.Type, number int) evaluator {
+	if function == nil || len(arguments) != len(parameters) {
+		return nil
+	}
+	pos := n.Pos()
+	var values [3]evaluator
+	var verify [3]func(f *frame, value Value) Value
+	for i, argument := range arguments {
+		values[i] = in.translateValue(argument, pos)
+		t, where := parameters[i], fmt.Sprintf("argument %d of %s", number+i, functionName(n.Function))
+		verify[i] = func(f *frame, value Value) Value { return store(pos, value, f.actual(t), where) }
 	}
 
-	type argument struct {
-		value evaluator
-		typ   *types.Type
-		where string
+	// All the arguments are evaluated before verifying the first.
+	first, second, third := values[0], values[1], values[2]
+	switch len(arguments) {
+	case 0:
+		return func(f *frame) Value { return function(pos, nilValue, nilValue, nilValue) }
+	case 1:
+		return func(f *frame) Value {
+			return function(pos, verify[0](f, first(f)), nilValue, nilValue)
+		}
+	case 2:
+		return func(f *frame) Value {
+			a, b := first(f), second(f)
+			return function(pos, verify[0](f, a), verify[1](f, b), nilValue)
+		}
 	}
-	pos, object := n.Pos(), in.translate(selector.Object)
-	arguments := [2]argument{{constant(nilValue), types.AnyType, ""}, {constant(nilValue), types.AnyType, ""}}
-	for i, parameter := range parameters {
-		arguments[i] = argument{in.translateValue(n.Arguments[i], pos), parameter, fmt.Sprintf("argument %d of %s", i+1, name)}
-	}
-	first, second := arguments[0], arguments[1]
 	return func(f *frame) Value {
-		x := object(f)
-		a, b := first.value(f), second.value(f)
-		a = store(pos, a, f.actual(first.typ), first.where)
-		b = store(pos, b, f.actual(second.typ), second.where)
-		return method(pos, x, a, b)
+		a, b, c := first(f), second(f), third(f)
+		return function(pos, verify[0](f, a), verify[1](f, b), verify[2](f, c))
 	}
+}
+
+// functionName returns the name of the function of a call, which is x.name or
+// name.
+func functionName(function ast.Expr) string {
+	if selector, ok := function.(*ast.Selector); ok {
+		return selector.Name
+	}
+	return function.(*ast.Ident).Name
 }
 
 // directPush translates the statement x.push(values), if x is certainly an array.

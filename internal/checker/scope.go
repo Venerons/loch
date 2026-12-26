@@ -45,6 +45,9 @@ type symbol struct {
 	// builtin is the name of a predeclared function whose result depends on the
 	// types of its arguments: see Checker.callBuiltin.
 	builtin string
+
+	// native is set for the functions implemented in Go: see ast.Call.
+	native *ast.NativeFunction
 }
 
 // scope holds the names declared in a block. Names that are not found in it are

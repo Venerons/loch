@@ -15,27 +15,27 @@ func newRandom(seed uint64) *rand.Rand {
 
 // randomFunctions returns the functions of std/random. They are declared, and
 // described, in the file random.loch of the package stdlib.
-func (in *Interpreter) randomFunctions() map[string]nativeFunction {
-	return map[string]nativeFunction{
-		"between": func(pos token.Position, arguments []Value) []Value {
-			low, high := arguments[0].asInt(), arguments[1].asInt()
+func (in *Interpreter) randomFunctions() map[string]fixedFunction {
+	return map[string]fixedFunction{
+		"between": func(pos token.Position, first, last, _ Value) Value {
+			low, high := first.asInt(), last.asInt()
 			if low > high {
 				throw(pos, types.ArgumentError, "the lower limit %d is greater than the upper limit %d", low, high)
 			}
 			// The difference can be too large for an int64, but not for a uint64.
 			// The sum wraps around, and gives the right result.
 			offset := in.random.Uint64()
-			if last := uint64(high) - uint64(low); last+1 != 0 {
-				offset = in.random.Uint64N(last + 1)
+			if difference := uint64(high) - uint64(low); difference+1 != 0 {
+				offset = in.random.Uint64N(difference + 1)
 			}
-			return []Value{intValue(int64(uint64(low) + offset))}
+			return intValue(int64(uint64(low) + offset))
 		},
-		"fraction": func(token.Position, []Value) []Value {
-			return []Value{floatValue(in.random.Float64())}
+		"fraction": func(token.Position, Value, Value, Value) Value {
+			return floatValue(in.random.Float64())
 		},
-		"seed": func(_ token.Position, arguments []Value) []Value {
-			in.random = newRandom(uint64(arguments[0].asInt()))
-			return nil
+		"seed": func(_ token.Position, seed, _, _ Value) Value {
+			in.random = newRandom(uint64(seed.asInt()))
+			return nilValue
 		},
 	}
 }
