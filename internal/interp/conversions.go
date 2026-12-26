@@ -108,26 +108,27 @@ func (c *conversion) convert(v Value, t *types.Type) Value {
 
 	case from == types.String && t.Kind == types.Array && t.Element.Kind == types.Byte:
 		s := v.asString()
-		elements := make([]Value, len(s))
+		array := newArray(t, len(s))
 		for i := range len(s) {
-			elements[i] = numberValue(t.Element, int64(s[i]))
+			array.push(numberValue(t.Element, int64(s[i])))
 		}
-		return arrayValue(t, elements)
+		return Value{typ: t, ref: array}
 
 	case from == types.Array && v.typ.Element.Kind == types.Byte && t.Kind == types.String:
 		bytes := make([]byte, v.asArray().length())
-		for i, element := range v.asArray().values() {
-			bytes[i] = byte(element.asInt())
+		for i := range bytes {
+			bytes[i] = byte(v.asArray().get(i).asInt())
 		}
 		return Value{typ: t, ref: string(bytes)}
 
 	case from == types.Array && t.Kind == types.Array:
 		// Always a new array, even if the type is the same.
-		elements := make([]Value, v.asArray().length())
-		for i, element := range v.asArray().values() {
-			elements[i] = c.part(step{key: intValue(int64(i))}, element, t.Element)
+		from := v.asArray()
+		array := newArray(t, from.length())
+		for i := range from.length() {
+			array.push(c.part(step{key: intValue(int64(i))}, from.get(i), t.Element))
 		}
-		return arrayValue(t, elements)
+		return Value{typ: t, ref: array}
 
 	case from == types.Map && t.Kind == types.Map:
 		// Likewise, always a new map.

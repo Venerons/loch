@@ -196,8 +196,10 @@ func newCallFrame(function *Function, arguments []Value) *frame {
 	}
 	if t := function.typ; t.Variadic {
 		last := len(t.Parameters) - 1
-		rest := slices.Clone(arguments[last:])
-		parameters[last] = arrayValue(types.ArrayOf(t.Parameters[last]), rest)
+		rest := types.ArrayOf(t.Parameters[last])
+		array := newArray(rest, 0)
+		array.pushAll(arguments[last:])
+		parameters[last] = Value{typ: rest, ref: array}
 		arguments = arguments[:last]
 	}
 	copy(parameters, arguments)
@@ -341,7 +343,7 @@ func spread(pos token.Position, function *Function, arguments []Value) []Value {
 	if last.kind() != types.Array {
 		throw(pos, types.TypeError, "the argument followed by ... must be an array, not %s", last.typeName())
 	}
-	return slices.Concat(arguments[:len(arguments)-1], last.asArray().values())
+	return slices.Concat(arguments[:len(arguments)-1], last.asArray().all())
 }
 
 // checkArguments compares the arguments of a call with the parameters of the

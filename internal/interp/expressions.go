@@ -174,11 +174,11 @@ func (in *Interpreter) translateArray(n *ast.ArrayLit) evaluator {
 	static, positions, values := n.Static, positionsOf(n.Elements), in.translateEach(n.Elements)
 	return func(f *frame) Value {
 		t := f.actual(static)
-		elements := make([]Value, len(values))
+		array := newArray(t, len(values))
 		for i, value := range values {
-			elements[i] = store(positions[i], value(f), t.Element, "the array")
+			array.push(store(positions[i], value(f), t.Element, "the array"))
 		}
-		return arrayValue(t, elements)
+		return Value{typ: t, ref: array}
 	}
 }
 

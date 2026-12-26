@@ -20,40 +20,35 @@ const maxFilledLength = 1 << 26
 func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 	return map[string]nativeFunction{
 		"sort": func(pos token.Position, arguments []Value) []Value {
-			array := arguments[0].asArray()
-			array.replace(in.sorted(pos, array.values()))
+			in.sort(pos, arguments[0].asArray())
 			return nil
 		},
 		"sort_by": func(pos token.Position, arguments []Value) []Value {
-			array := arguments[0].asArray()
-			array.replace(in.sortedBy(pos, arguments[0], arguments[1]))
+			arguments[0].asArray().replace(in.sortedBy(pos, arguments[0], arguments[1]))
 			return nil
 		},
 		"sort_with": func(pos token.Position, arguments []Value) []Value {
 			array := arguments[0].asArray()
-			array.replace(in.sortedWith(pos, array.values(), arguments[1]))
+			array.replace(in.sortedWith(pos, array, arguments[1]))
 			return nil
 		},
-		"sorted": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			return in.sorted(pos, arguments[0].asArray().values())
+		"sorted": in.arrayResult(func(pos token.Position, arguments []Value, result *Array) {
+			result.pushArray(arguments[0].asArray())
+			in.sort(pos, result)
 		}),
-		"sorted_by": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			return in.sortedBy(pos, arguments[0], arguments[1])
+		"sorted_by": in.arrayResult(func(pos token.Position, arguments []Value, result *Array) {
+			result.replace(in.sortedBy(pos, arguments[0], arguments[1]))
 		}),
-		"sorted_with": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			return in.sortedWith(pos, arguments[0].asArray().values(), arguments[1])
+		"sorted_with": in.arrayResult(func(pos token.Position, arguments []Value, result *Array) {
+			result.replace(in.sortedWith(pos, arguments[0].asArray(), arguments[1]))
 		}),
 		"reverse": func(_ token.Position, arguments []Value) []Value {
-			array := arguments[0].asArray()
-			for i, j := 0, array.length()-1; i < j; i, j = i+1, j-1 {
-				array.swap(i, j)
-			}
+			arguments[0].asArray().reverse()
 			return nil
 		},
-		"reversed": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
-			elements := slices.Clone(arguments[0].asArray().values())
-			slices.Reverse(elements)
-			return elements
+		"reversed": in.arrayResult(func(_ token.Position, arguments []Value, result *Array) {
+			result.pushArray(arguments[0].asArray())
+			result.reverse()
 		}),
 
 		"shuffle": func(_ token.Position, arguments []Value) []Value {
@@ -61,12 +56,9 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			in.random.Shuffle(array.length(), array.swap)
 			return nil
 		},
-		"shuffled": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
-			elements := slices.Clone(arguments[0].asArray().values())
-			in.random.Shuffle(len(elements), func(i, j int) {
-				elements[i], elements[j] = elements[j], elements[i]
-			})
-			return elements
+		"shuffled": in.arrayResult(func(_ token.Position, arguments []Value, result *Array) {
+			result.pushArray(arguments[0].asArray())
+			in.random.Shuffle(result.length(), result.swap)
 		}),
 		"random_item": func(pos token.Position, arguments []Value) []Value {
 			array := arguments[0].asArray()
@@ -110,24 +102,24 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			return []Value{boolValue(true)}
 		},
 
-		"filter": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			var kept []Value
+		"filter": in.arrayResult(func(pos token.Position, arguments []Value, result *Array) {
 			for x := range elementsOf(arguments[0]) {
 				if in.callback(pos, arguments[1], x).asBool() {
-					kept = append(kept, x)
+					result.push(x)
 				}
 			}
-			return kept
 		}),
-		"without_nil": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
-			return slices.DeleteFunc(slices.Clone(arguments[0].asArray().values()), Value.isNil)
-		}),
-		"map_all": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			changed := make([]Value, 0, arguments[0].asArray().length())
+		"without_nil": in.arrayResult(func(_ token.Position, arguments []Value, result *Array) {
 			for x := range elementsOf(arguments[0]) {
-				changed = append(changed, in.callback(pos, arguments[1], x))
+				if !x.isNil() {
+					result.push(x)
+				}
 			}
-			return changed
+		}),
+		"map_all": in.arrayResult(func(pos token.Position, arguments []Value, result *Array) {
+			for x := range elementsOf(arguments[0]) {
+				result.push(in.callback(pos, arguments[1], x))
+			}
 		}),
 		"reduce": func(pos token.Position, arguments []Value) []Value {
 			result := arguments[1]
@@ -136,16 +128,14 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			}
 			return []Value{result}
 		},
-		"unique": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			var kept []Value
+		"unique": in.arrayResult(func(pos token.Position, arguments []Value, result *Array) {
 			seen := newMap()
 			for x := range elementsOf(arguments[0]) {
 				if _, found := seen.get(checkKey(pos, x)); !found {
 					seen.set(x, nilValue)
-					kept = append(kept, x)
+					result.push(x)
 				}
 			}
-			return kept
 		}),
 		"group_by": func(pos token.Position, arguments []Value) []Value {
 			t := in.resultType() // map[K][]T
@@ -161,18 +151,22 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			}
 			return []Value{mapValue(t, groups)}
 		},
-		"concat": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
-			return concatenate(arguments)
+		"concat": in.arrayResult(func(_ token.Position, arguments []Value, result *Array) {
+			for _, array := range arguments {
+				result.pushArray(array.asArray())
+			}
 		}),
-		"flatten": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
-			return concatenate(arguments[0].asArray().values())
+		"flatten": in.arrayResult(func(_ token.Position, arguments []Value, result *Array) {
+			for array := range elementsOf(arguments[0]) {
+				result.pushArray(array.asArray())
+			}
 		}),
-		"filled": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
+		"filled": in.arrayResult(func(pos token.Position, arguments []Value, result *Array) {
 			length := arguments[0].asInt()
 			if length < 0 || length > maxFilledLength {
 				throw(pos, types.ArgumentError, "cannot create an array of %d elements", length)
 			}
-			return slices.Repeat(arguments[1:], int(length))
+			result.pushCopies(arguments[1], int(length))
 		}),
 	}
 }
@@ -194,11 +188,14 @@ func (in *Interpreter) fixedArrayFunctions() map[string]fixedFunction {
 	}
 }
 
-// arrayResult completes a function that returns the elements of a new array.
-func (in *Interpreter) arrayResult(f nativeFunction) nativeFunction {
+// arrayResult completes a function that returns a new array. The function receives
+// it as result, still empty, and adds its elements.
+func (in *Interpreter) arrayResult(f func(pos token.Position, arguments []Value, result *Array)) nativeFunction {
 	return func(pos token.Position, arguments []Value) []Value {
 		t := in.resultType()
-		return []Value{arrayValue(t, f(pos, arguments))}
+		result := newArray(t, 0)
+		f(pos, arguments, result)
+		return []Value{{typ: t, ref: result}}
 	}
 }
 
@@ -256,18 +253,13 @@ func (in *Interpreter) position(pos token.Position, array, item Value) int {
 	return -1
 }
 
-// concatenate returns the elements of all the given arrays.
-func concatenate(arrays []Value) []Value {
-	var elements []Value
-	for _, array := range arrays {
-		elements = append(elements, array.asArray().values()...)
+// sort sorts an array. If the comparison of two elements throws an exception, the
+// array does not change.
+func (in *Interpreter) sort(pos token.Position, array *Array) {
+	if array.sortNumbers() {
+		return
 	}
-	return elements
-}
-
-// sorted returns a sorted copy of some elements.
-func (in *Interpreter) sorted(pos token.Position, elements []Value) []Value {
-	elements = slices.Clone(elements)
+	elements := slices.Clone(array.all())
 	var t *types.Type // that all the elements have, or nil
 	for i, element := range elements {
 		if i > 0 && element.typ != t {
@@ -284,7 +276,7 @@ func (in *Interpreter) sorted(pos token.Position, elements []Value) []Value {
 	} else {
 		slices.SortStableFunc(elements, compare)
 	}
-	return elements
+	array.replace(elements)
 }
 
 // sortedBy returns a copy of the elements of an array, sorted by the key that a
@@ -311,10 +303,10 @@ func (in *Interpreter) sortedBy(pos token.Position, array, key Value) []Value {
 	return elements
 }
 
-// sortedWith returns a copy of some elements, sorted with a function that compares
-// two of them.
-func (in *Interpreter) sortedWith(pos token.Position, elements []Value, function Value) []Value {
-	elements = slices.Clone(elements)
+// sortedWith returns a copy of the elements of an array, sorted with a function that
+// compares two of them.
+func (in *Interpreter) sortedWith(pos token.Position, array *Array, function Value) []Value {
+	elements := slices.Clone(array.all())
 	slices.SortStableFunc(elements, func(x, y Value) int {
 		return cmp.Compare(in.callback(pos, function, x, y).asInt(), 0)
 	})

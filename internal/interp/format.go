@@ -60,7 +60,7 @@ func (f *formatter) value(v Value) {
 		f.quoted(v.asString())
 	case types.Array:
 		f.nested(v, "[", "]", func() {
-			for i, element := range v.asArray().values() {
+			for i, element := range v.asArray().all() {
 				if i > 0 {
 					f.WriteString(", ")
 				}

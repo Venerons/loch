@@ -1,0 +1,170 @@
+// The interpreter stores the arrays of int, float, byte and bool in a different
+// way from the others. Nothing must reveal it: all the operations are applied here
+// to arrays of both kinds.
+import . "std/arrays"
+import "std/json"
+import . "std/strings"
+
+type Meters float
+type Color enum { Red, Green, Blue }
+
+// Each operation that modifies an array, or creates another one.
+fn operations[T any](items []T, other T) {
+  var original = clone(items)
+  items.push(other)
+  items.push(other, items[0])
+  items.insert(1, other)
+  println(items, items.length, items.remove(0), items.pop())
+  items[0] = items[1]
+  println(items[1:3], items.get(0), items.get(99), reversed(items))
+  reverse(items)
+  println(items, concat(items, original, []), flatten([original, items]))
+  println(filled(3, other), items.filter(fn (x) bool { return true }).length)
+  for i, x in original { print(i, x, "") }
+  println(original)
+  items.clear()
+  items.push(other)
+  println(items, items.length)
+}
+
+operations([1, 2, 3], -4)
+// expect: [-4, 2, 3, -4, -4] 7 1 1
+// expect: [2, 3] 2 nil [-4, -4, 3, 2, 2]
+// expect: [-4, -4, 3, 2, 2] [-4, -4, 3, 2, 2, 1, 2, 3] [1, 2, 3, -4, -4, 3, 2, 2]
+// expect: [-4, -4, -4] 5
+// expect: 0 1 1 2 2 3 [1, 2, 3]
+// expect: [-4] 1
+operations([1.5, 2, 3], 0.25)
+// expect: [0.25, 2, 3, 0.25, 0.25] 7 1.5 1.5
+// expect: [2, 3] 2 nil [0.25, 0.25, 3, 2, 2]
+// expect: [0.25, 0.25, 3, 2, 2] [0.25, 0.25, 3, 2, 2, 1.5, 2, 3] [1.5, 2, 3, 0.25, 0.25, 3, 2, 2]
+// expect: [0.25, 0.25, 0.25] 5
+// expect: 0 1.5 1 2 2 3 [1.5, 2, 3]
+// expect: [0.25] 1
+operations([true, false, false], true)
+// expect: [true, false, false, true, true] 7 true true
+// expect: [false, false] false nil [true, true, false, false, false]
+// expect: [true, true, false, false, false] [true, true, false, false, false, true, false, false] [true, false, false, true, true, false, false, false]
+// expect: [true, true, true] 5
+// expect: 0 true 1 false 2 false [true, false, false]
+// expect: [true] 1
+operations([]byte([1, 2, 255]), byte(7))
+// expect: [7, 2, 255, 7, 7] 7 1 1
+// expect: [2, 255] 2 nil [7, 7, 255, 2, 2]
+// expect: [7, 7, 255, 2, 2] [7, 7, 255, 2, 2, 1, 2, 255] [1, 2, 255, 7, 7, 255, 2, 2]
+// expect: [7, 7, 7] 5
+// expect: 0 1 1 2 2 255 [1, 2, 255]
+// expect: [7] 1
+operations(["a", "b", "c"], "d")
+// expect: ["d", "b", "c", "d", "d"] 7 a a
+// expect: ["b", "c"] b nil ["d", "d", "c", "b", "b"]
+// expect: ["d", "d", "c", "b", "b"] ["d", "d", "c", "b", "b", "a", "b", "c"] ["a", "b", "c", "d", "d", "c", "b", "b"]
+// expect: ["d", "d", "d"] 5
+// expect: 0 a 1 b 2 c ["a", "b", "c"]
+// expect: ["d"] 1
+operations([Meters(1), Meters(2), Meters(3)], Meters(4))
+// expect: [4, 2, 3, 4, 4] 7 1 1
+// expect: [2, 3] 2 nil [4, 4, 3, 2, 2]
+// expect: [4, 4, 3, 2, 2] [4, 4, 3, 2, 2, 1, 2, 3] [1, 2, 3, 4, 4, 3, 2, 2]
+// expect: [4, 4, 4] 5
+// expect: 0 1 1 2 2 3 [1, 2, 3]
+// expect: [4] 1
+operations([Color.Red, Color.Green, Color.Blue], Color.Red)
+// expect: [Red, Green, Blue, Red, Red] 7 Red Red
+// expect: [Green, Blue] Green nil [Red, Red, Blue, Green, Green]
+// expect: [Red, Red, Blue, Green, Green] [Red, Red, Blue, Green, Green, Red, Green, Blue] [Red, Green, Blue, Red, Red, Blue, Green, Green]
+// expect: [Red, Red, Red] 5
+// expect: 0 Red 1 Green 2 Blue [Red, Green, Blue]
+// expect: [Red] 1
+operations([]any([1, 2.5, "x"]), true)
+// expect: [true, 2.5, "x", true, true] 7 1 1
+// expect: [2.5, "x"] 2.5 nil [true, true, "x", 2.5, 2.5]
+// expect: [true, true, "x", 2.5, 2.5] [true, true, "x", 2.5, 2.5, 1, 2.5, "x"] [1, 2.5, "x", true, true, "x", 2.5, 2.5]
+// expect: [true, true, true] 5
+// expect: 0 1 1 2.5 2 x [1, 2.5, "x"]
+// expect: [true] 1
+operations([]?int([1, nil, 3]), 4)
+// expect: [4, nil, 3, 4, 4] 7 1 1
+// expect: [nil, 3] nil nil [4, 4, 3, nil, nil]
+// expect: [4, 4, 3, nil, nil] [4, 4, 3, nil, nil, 1, nil, 3] [1, nil, 3, 4, 4, 3, nil, nil]
+// expect: [4, 4, 4] 5
+// expect: 0 1 1 nil 2 3 [1, nil, 3]
+// expect: [4] 1
+operations([[1], [2], [3]], [4])
+// expect: [[4], [2], [3], [4], [4]] 7 [1] [1]
+// expect: [[2], [3]] [2] nil [[4], [4], [3], [2], [2]]
+// expect: [[4], [4], [3], [2], [2]] [[4], [4], [3], [2], [2], [1], [2], [3]] [[1], [2], [3], [4], [4], [3], [2], [2]]
+// expect: [[4], [4], [4]] 5
+// expect: 0 [1] 1 [2] 2 [3] [[1], [2], [3]]
+// expect: [[4]] 1
+
+// Sorting, including the numbers that are equal but not the same, and NaN.
+var nan = 0.0 / 0.0
+println([3, -1, 2, -9].sorted(), []byte([200, 3, 100]).sorted())
+// expect: [-9, -1, 2, 3] [3, 100, 200]
+println([1.5, nan, -1, 0, -0.0, 1.0 / 0].sorted(), [-0.0, 0.0].sorted())
+// expect: [nan, -1, 0, -0, 1.5, inf] [-0, 0]
+println([3, 1, 2].sorted_by(fn (x) int { return -x }), [3.5, 1, 2].sorted_with(fn (a, b) int { return if a < b { 1 } else { -1 } }))
+// expect: [3, 2, 1] [3.5, 2, 1]
+println([]any([2, 1.5, 1]).sorted(), [Meters(2), Meters(1)].sorted(), [Color.Blue, Color.Red].sorted())
+// expect: [1, 1.5, 2] [1, 2] [Red, Blue]
+var numbers = [3, 1, 2]
+numbers.sort()
+println(numbers, numbers.has(3), numbers.position(2), [1.0, 2].has(2), [true].has(false))
+// expect: [1, 2, 3] true 1 true false
+println([1, 2, 1, 3, 2].unique(), [1.5, 1.5].unique(), []?int([nil, 5, nil]).without_nil())
+// expect: [1, 2, 3] [1.5] [5]
+println([1, 2, 3].map_all(fn (x) float { return x / 2.0 }), [1, 2].map_all(fn (x) bool { return x == 1 }), [1, 2].map_all(fn (x) string { return "n${x}" }))
+// expect: [0.5, 1, 1.5] [true, false] ["n1", "n2"]
+println([1, 2, 3, 4].group_by(fn (x) bool { return x % 2 == 0 }), [1, 2].join("-"), [true, false].join(" "))
+// expect: {false: [1, 3], true: [2, 4]} 1-2 true false
+
+// Conversions, JSON, and the arrays that are created by the language.
+println([]float([1, 2]), []int([1.9, -1.9]), []any([1, 2]), []int([]any([1, 2.5])), []byte([256, 1]))
+// expect: [1, 2] [1, -1] [1, 2] [1, 2] [0, 1]
+println([]byte("hé"), string([]byte([104, 105])), json.encode([[1, 2], []]), json.encode([1.0, 2.5]), json.encode([true]))
+// expect: [104, 195, 169] hi [[1,2],[]] [1.0,2.5] [true]
+var squares map[int]bool = {1: true, 4: false}
+println(squares.keys(), squares.values())
+// expect: [1, 4] [true, false]
+fn total(first int, rest ...int) int { return rest.reduce(first, fn (a, b) int { return a + b }) }
+println(total(1), total(1, 2, 3), total(1, [5, 6]...), max(2.5, [1.5, 9]...))
+// expect: 1 6 12 9
+
+// Two variables can share an array, but a slice and a clone are copies.
+var a = [1, 2, 3]
+var b = a
+var c = a[0:2]
+var d = clone(a)
+b[0] = 10
+c[1] = 20
+d.push(30)
+println(a, b, c, d, a == b, a == clone(a))
+// expect: [10, 2, 3] [10, 2, 3] [1, 20] [1, 2, 3, 30] true false
+
+// Dynamic code: numbers are converted to the type of the elements, and the other
+// values are refused.
+fn dynamic(items any, i any, value any) {
+  items[i] = value // expect runtime error: TypeError
+  items.push(value)
+}
+var floats = [1.5]
+dynamic(floats, 0, 2)
+println(floats, floats[0] / 4)
+// expect: [2, 2] 0.5
+var bools = [true]
+try { dynamic(bools, 0, 1) } catch e { println(e.message(), bools) }
+// expect: cannot use int as bool in the array [true]
+var bytes = []byte([1])
+try { dynamic(bytes, 0, 300) } catch e { println(e.message(), bytes) }
+// expect: cannot use int as byte in the array [1]
+
+// An array can change while it is visited.
+var growing = [1, 2]
+for x in growing {
+  if growing.length < 5 { growing.push(x * 10) }
+}
+println(growing)
+// expect: [1, 2, 10, 20, 100]
+var ints = [1]
+dynamic(ints, 0, "a")

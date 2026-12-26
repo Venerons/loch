@@ -208,20 +208,22 @@ func mapMethod(name string) fixedFunction {
 	case "keys":
 		return func(_ token.Position, x, _, _ Value) Value {
 			m := x.asMap()
-			var keys []Value
+			t := types.ArrayOf(x.typ.Key)
+			keys := newArray(t, m.length())
 			for entry := m.first(); entry != nil; entry = m.after(entry) {
-				keys = append(keys, entry.key)
+				keys.push(entry.key)
 			}
-			return arrayValue(types.ArrayOf(x.typ.Key), keys)
+			return Value{typ: t, ref: keys}
 		}
 	case "values":
 		return func(_ token.Position, x, _, _ Value) Value {
 			m := x.asMap()
-			var values []Value
+			t := types.ArrayOf(x.typ.Element)
+			values := newArray(t, m.length())
 			for entry := m.first(); entry != nil; entry = m.after(entry) {
-				values = append(values, entry.value)
+				values.push(entry.value)
 			}
-			return arrayValue(types.ArrayOf(x.typ.Element), values)
+			return Value{typ: t, ref: values}
 		}
 	case "clear":
 		return func(_ token.Position, x, _, _ Value) Value {

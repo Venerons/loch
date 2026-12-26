@@ -398,8 +398,8 @@ func (in *Interpreter) directElementUpdate(n *ast.Update) executor {
 		return func(f *frame) outcome {
 			array := object(f).asArray()
 			i := index(f)
-			current := array.get(checkRange(place, i, array.length()))
-			result := integerOperation(pos, operator, current.verifiedInt(), value(f))
+			current := int64(array.getBits(checkRange(place, i, array.length())))
+			result := integerOperation(pos, operator, current, value(f))
 			array.setBits(checkRange(place, i, array.length()), uint64(result))
 			return outcome{}
 		}
@@ -411,7 +411,7 @@ func (in *Interpreter) directElementUpdate(n *ast.Update) executor {
 		return func(f *frame) outcome {
 			array := object(f).asArray()
 			i := index(f)
-			current := array.get(checkRange(place, i, array.length())).asFloat()
+			current := math.Float64frombits(array.getBits(checkRange(place, i, array.length())))
 			result, _ := floatOperation(operator, current, value(f))
 			array.setBits(checkRange(place, i, array.length()), math.Float64bits(result))
 			return outcome{}
