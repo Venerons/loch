@@ -560,7 +560,7 @@ func (c *Checker) typeAssertion(n *ast.TypeAssertion, s *scope) *types.Type {
 
 func (c *Checker) index(n *ast.Index, s *scope) *types.Type {
 	object := c.presentInChain(n.Object, c.expression(n.Object, s), s)
-	n.ObjectType = object
+	n.ObjectType = c.certain(object)
 	c.key(n, object, "__index", s)
 	switch object.Kind {
 	case types.String:
@@ -584,7 +584,7 @@ func (c *Checker) key(n *ast.Index, object *types.Type, metamethod string, s *sc
 	}
 	switch object.Kind {
 	case types.String, types.Array:
-		n.KeyType = c.integer(n.Key, "an index", s)
+		n.KeyType = c.certain(c.integer(n.Key, "an index", s))
 	case types.Map:
 		c.expect(n.Key, object.Key, s)
 	default:

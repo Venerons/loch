@@ -95,9 +95,7 @@ func (c *Checker) callFor(n *ast.Call, wanted *types.Type, s *scope) results {
 // callSymbol checks a call to the function denoted by a name. The receiver is not nil
 // if the call has the form receiver.name(...).
 func (c *Checker) callSymbol(n *ast.Call, name string, sym *symbol, receiver *argument, wanted *types.Type, s *scope) results {
-	if !c.module.scope.redeclarable {
-		// In the interactive session, the name can be given to something else by
-		// a later entry, and the functions already declared must see it.
+	if !c.inSession() {
 		n.Native = sym.native
 	}
 	if sym.builtin == "next" {
@@ -120,7 +118,7 @@ func (c *Checker) callMember(n *ast.Call, selector *ast.Selector, s *scope) resu
 	object := c.expression(selector.Object, s)
 	selector.Uniform = false
 	if t := member(object, selector.Name); t != nil {
-		selector.ObjectType = base(object)
+		selector.ObjectType = c.certain(base(object))
 		if c.presentInChain(selector.Object, object, s); t.Kind == types.Any {
 			// Even if the actual value has no such member, there may be a function.
 			if sym := s.lookup(selector.Name); sym != nil && sym.builtin == "" && sym.typ != nil && base(sym.typ).Kind == types.Function &&
@@ -524,7 +522,7 @@ func (c *Checker) selector(n *ast.Selector, s *scope) *types.Type {
 		return c.enumerator(n, t)
 	}
 	object := c.expression(n.Object, s)
-	n.ObjectType = base(object)
+	n.ObjectType = c.certain(base(object))
 	if t := member(object, n.Name); t != nil {
 		c.presentInChain(n.Object, object, s)
 		return t

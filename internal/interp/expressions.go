@@ -343,7 +343,13 @@ func (in *Interpreter) translateObject(n *ast.OptionalChain) func(f *frame) bool
 func (in *Interpreter) translateIndex(n *ast.Index) evaluator {
 	pos, object := n.Pos(), in.translate(n.Object)
 	if instance := n.Instance; instance != nil {
-		return func(f *frame) Value { return in.instantiate(object(f), instance, f) }
+		return func(f *frame) Value {
+			function := object(f)
+			if function.kind() != types.Function { // the interactive session can declare the name again
+				throw(pos, types.TypeError, "%s does not accept type arguments", function.typeName())
+			}
+			return in.instantiate(function, instance, f)
+		}
 	}
 	if index := in.directIndex(n); index != nil {
 		return func(f *frame) Value {

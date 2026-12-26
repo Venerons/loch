@@ -206,7 +206,7 @@ func (c *Checker) target(expr ast.Expr, s *scope) *types.Type {
 		return c.memberTarget(n, s)
 	case *ast.Index:
 		object := c.present(n.Object, c.expression(n.Object, s), s)
-		n.ObjectType = object
+		n.ObjectType = c.certain(object)
 		c.key(n, object, "__setindex", s)
 		switch object.Kind {
 		case types.Array, types.Map:
@@ -248,8 +248,9 @@ func (c *Checker) memberTarget(n *ast.Selector, s *scope) *types.Type {
 		c.fail(n.Pos(), "cannot assign to %s: it belongs to another module", n.Name)
 		return types.AnyType
 	}
-	n.ObjectType = c.present(n.Object, c.expression(n.Object, s), s)
-	return c.fieldOf(n, n.ObjectType)
+	object := c.present(n.Object, c.expression(n.Object, s), s)
+	n.ObjectType = c.certain(object)
+	return c.fieldOf(n, object)
 }
 
 // fieldOf returns the type of the field of an object that a selector refers to,
@@ -319,7 +320,7 @@ func (c *Checker) update(n *ast.Update, s *scope) {
 		c.fail(n.Pos(), "++ and -- can only be applied to numbers, not to %v", current)
 		return
 	}
-	n.Operands = operandsType(current, value)
+	n.Operands = c.certain(operandsType(current, value))
 	result := c.operation(n.Pos(), n.Operator, current, value)
 	if target != nil && !types.Assignable(result, target) {
 		c.fail(n.Pos(), "cannot use %v as %v", result, target)

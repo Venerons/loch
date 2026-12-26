@@ -80,6 +80,25 @@ func (c *Checker) Check(main *loader.Module) []*token.Error {
 	return c.errors
 }
 
+// inSession reports whether the code being checked belongs to the interactive
+// session. There, a later entry can declare a name again with another type, while
+// the functions already declared continue to use it. What the checker finds out
+// about a name is then not certain, and must not be recorded for the direct
+// operations of the interpreter: the general ones examine the actual values, and
+// throw an exception if they are of the wrong type.
+func (c *Checker) inSession() bool {
+	return c.module.scope.redeclarable
+}
+
+// certain returns a type to be recorded in the syntax tree for the direct
+// operations, or nil if they cannot rely on it: see inSession.
+func (c *Checker) certain(t *types.Type) *types.Type {
+	if c.inSession() {
+		return nil
+	}
+	return t
+}
+
 // CheckEntry checks an entry of the interactive session. All the entries belong
 // to the same module, but those with mistakes leave no trace in it, because
 // they are not executed.

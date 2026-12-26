@@ -254,7 +254,7 @@ func (c *Checker) equality(n *ast.Binary, s *scope) (yes, no flow) {
 	}
 	if variable == nil || variable.typ.Kind != types.Optional && c.flow.typeOf(variable).Kind != types.Optional {
 		x, y = c.adapt(left, x, y), c.adapt(right, y, x)
-		n.Operands = operandsType(x, y)
+		n.Operands = c.certain(operandsType(x, y))
 		c.comparison(n.Pos(), x, y)
 		return c.flow, c.flow
 	}

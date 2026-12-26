@@ -51,7 +51,7 @@ func (c *Checker) binary(n *ast.Binary, s *scope) *types.Type {
 		left = c.expressionFor(n.Left, m.Parameters[0], s)
 	}
 	left, right = c.adapt(n.Left, left, right), c.adapt(n.Right, right, left)
-	n.Operands = operandsType(left, right)
+	n.Operands = c.certain(operandsType(left, right))
 	switch n.Operator {
 	case token.Less, token.LessEqual, token.Greater, token.GreaterEqual:
 		c.ordered(n.Pos(), n.Operator, left, right)
@@ -87,7 +87,7 @@ func (c *Checker) adapt(expr ast.Expr, t, other *types.Type) *types.Type {
 
 // logicalOperands checks the types of the operands of && or ||.
 func (c *Checker) logicalOperands(n *ast.Binary, left, right *types.Type, s *scope) {
-	n.Operands = operandsType(left, right)
+	n.Operands = c.certain(operandsType(left, right))
 	for _, t := range []*types.Type{c.present(n.Left, left, s), c.present(n.Right, right, s)} {
 		if t.Kind != types.Bool && t.Kind != types.Any {
 			c.fail(n.Pos(), "the operands of %v must be bool, not %v", n.Operator, t)

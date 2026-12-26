@@ -219,7 +219,7 @@ type (
 		Static      *types.Type // of the result, only for ??
 		// Operands is the type in which the operation is performed, if both
 		// operands certainly have a predeclared type: it is float for an int
-		// and a float. Otherwise, it is nil.
+		// and a float. Otherwise, and in the interactive session, it is nil.
 		Operands *types.Type
 	}
 
@@ -249,8 +249,9 @@ type (
 		Object Expr
 		Name   string
 		Static *types.Type // of the enum, if this is one of its enumerators
-		// ObjectType is the type of x. It is nil if x is a module or a type, and
-		// for the calls that use uniform function call syntax.
+		// ObjectType is the type of x. It is nil if x is a module or a type, for
+		// the calls that use uniform function call syntax, and in the interactive
+		// session.
 		ObjectType *types.Type
 
 		// Uniform is set by the checker, for the function of a call. It is true
@@ -289,7 +290,8 @@ type (
 		Object Expr
 		Key    Expr
 		Others []Expr
-		// ObjectType is the type of x, if it is a value.
+		// ObjectType is the type of x, if it is a value. It is nil in the
+		// interactive session, like KeyType.
 		ObjectType *types.Type
 		// KeyType is the type of key, if x is an array or a string.
 		KeyType *types.Type
@@ -326,7 +328,7 @@ type (
 		// without type arguments, which the checker has inferred.
 		Instance *types.Instance
 		// Native is the function to call, if it is certainly one that is
-		// implemented in Go. In a call x.f(...), x is its first argument if
+		// implemented in Go, which is never the case in the interactive session. In a call x.f(...), x is its first argument if
 		// Uniform is true in the selector.
 		Native *NativeFunction
 	}

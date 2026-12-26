@@ -65,6 +65,29 @@ func TestInteract(t *testing.T) {
 		{"hidden library names", "import . \"std/strings\"\nfn f() any { return upper(\"a\") + \"a\".upper() }\nf()\n" +
 			"fn upper(s string) string { return \"mine \" }\nf()\n",
 			"> > > \"AA\"\n> > \"mine mine \"\n> \n"},
+		// Functions continue to use a name that has been declared again with another
+		// type: they work if they can, and otherwise throw a TypeError.
+		{"other types of operands", "var x = 1\nfn f() { return x + 1 }\nfn g() { x++; return x < 5 }\nfn h() int { return x }\n" +
+			"f()\nvar x = 1.5\nf()\ng()\nh()\nvar x = \"a\"\nf()\ng()\n",
+			"> > > > > 2\n> > 2.5\n> true\n" +
+				"> TypeError: cannot use float as int in the result of the function\n  at h (input:1:21)\n  at input:1:2\n" +
+				"> > TypeError: cannot add string and int\n  at f (input:1:19)\n  at input:1:2\n" +
+				"> TypeError: cannot add string and int\n  at g (input:1:11)\n  at input:1:2\n> \n"},
+		{"other types of collections", "var xs = [1, 2]\nfn f() { return xs[0] }\nfn g() { return xs.get(1) }\nfn h() { xs.push(3) }\nfn n() { return xs.length }\n" +
+			"f()\ng()\nvar xs = {}\nn()\nf()\nvar xs = 7\nf()\ng()\nh()\nn()\n",
+			"> > > > > > 1\n> 2\n> > 0\n" +
+				"> TypeError: cannot use int as string in a key of the map\n  at f (input:1:19)\n  at input:1:2\n" +
+				"> > TypeError: cannot index int\n  at f (input:1:19)\n  at input:1:2\n" +
+				"> TypeError: int has no member get\n  at g (input:1:20)\n  at input:1:2\n" +
+				"> TypeError: int has no member push\n  at h (input:1:13)\n  at input:1:2\n" +
+				"> TypeError: int has no member length\n  at n (input:1:20)\n  at input:1:2\n> \n"},
+		{"other types of fields", "type P struct { a int }\nvar p = P{a: 1}\nfn f() { return p.a }\nfn g() { p.a = 2 }\n" +
+			"type P struct { b, a string }\nvar p = P{b: \"b\", a: \"a\"}\nf()\ng()\n",
+			"> > > > > > > \"a\"\n> TypeError: cannot use int as string in field a\n  at g (input:1:12)\n  at input:1:2\n> \n"},
+		{"other types of functions", "fn g() int { return 1 }\nfn id[T any](x T) T { return x }\nfn f() { return g() + 1 }\nfn h() { return id[int](1) }\n" +
+			"fn g() string { return \"a\" }\nf()\nvar id = 5\nh()\n",
+			"> > > > > > TypeError: cannot add string and int\n  at f (input:1:21)\n  at input:1:2\n" +
+				"> > TypeError: int does not accept type arguments\n  at h (input:1:19)\n  at input:1:2\n> \n"},
 		{"short declarations", "max, a := 1, 2\nmax, b := 3, 4\nmax + a + b\nmin(a, b)\n", "> > > 9\n> 2\n> \n"},
 		{"rejected import", "import \"./wrong\"\nimport \"./wrong\"\n",
 			"> check error: undefined: x\n> check error: undefined: x\n> \n"},
