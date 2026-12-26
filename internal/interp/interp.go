@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/jit"
 	"github.com/venerons/loch/internal/loader"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
@@ -61,6 +62,8 @@ type Interpreter struct {
 	modules          map[*loader.Module]*Module          // the modules already executed
 
 	codes map[*ast.FunctionLit]*code // see codeOf
+
+	machine *jit.Machine // nil until the first function is compiled
 }
 
 // call is a call to a function written in Loch, or the import of a file.

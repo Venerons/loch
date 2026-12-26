@@ -1,0 +1,16 @@
+//go:build !arm64 || !(darwin || linux)
+
+package jit
+
+import "errors"
+
+// Machine does nothing on the systems that are not supported.
+type Machine struct{}
+
+func NewMachine(int) (*Machine, error) { return nil, errors.New("this system is not supported") }
+
+func (*Machine) Compile(*Function) (*Code, []uint32, error) {
+	return nil, nil, unsupported("this system")
+}
+func (*Machine) SetArgument(int, uint64)        {}
+func (*Machine) Call(*Code, int) (uint64, bool) { return 0, false }

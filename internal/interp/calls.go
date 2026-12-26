@@ -40,9 +40,12 @@ func (in *Interpreter) codeOf(literal *ast.FunctionLit) *code {
 }
 
 // bodyOf returns the executor of the body of a function.
-func (in *Interpreter) bodyOf(c *code) executor {
+func (in *Interpreter) bodyOf(function *Function) executor {
+	c := function.code
 	if c.body == nil {
-		c.body = in.translateBlock(c.literal.Body)
+		if c.body = in.compiled(function); c.body == nil {
+			c.body = in.translateBlock(c.literal.Body)
+		}
 	}
 	return c.body
 }
@@ -395,7 +398,7 @@ func (in *Interpreter) run(pos token.Position, f *frame) {
 		return
 	}
 	in.current.calls = append(in.current.calls, call{name: name, pos: pos})
-	in.bodyOf(function.code)(f)
+	in.bodyOf(function)(f)
 	// If the body throws an exception this line is not reached: see attempt.
 	in.current.calls = in.current.calls[:len(in.current.calls)-1]
 }

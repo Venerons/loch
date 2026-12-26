@@ -1,0 +1,667 @@
+//go:build darwin || linux
+
+package jit
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/venerons/loch/internal/ast"
+	"github.com/venerons/loch/internal/token"
+	"github.com/venerons/loch/internal/types"
+)
+
+// variableRegisters contains the variables of a function, by index. A function
+// that needs more of them is not compiled. They keep their values during a call,
+// because each function saves on the stack those that it uses.
+var variableRegisters = []register{19, 20, 21, 22, 23, 24, 25, 27}
+
+// maxFrameSize is the most stack that a call can use: the return address, the
+// variables, and the temporary values, each of which takes 16 bytes.
+const maxFrameSize = 16 + 64 + 16*(int(lastTemporary)+1)
+
+// compiler translates a function and those that it calls, directly or not.
+type compiler struct {
+	assembler
+	labels map[*ast.FunctionLit]*label // the beginning of each function
+	queue  []*Function                 // those still to be compiled
+
+	pause  *label // the common code that suspends the execution
+	giveUp *label
+
+	// For the function being compiled:
+	function  *Function
+	variables int   // the registers in use: more than Frame.Size inside some loops
+	needed    int   // the maximum of variables
+	saved     int   // how many registers the function saves
+	fixed     []int // the variables of the enclosing loops on a range
+	loops     []loop
+	live      []register // the temporary values to be used after the current expression
+	slow      []slowPath
+}
+
+type loop struct {
+	label                 string
+	breakTo, continueWith *label
+}
+
+// slowPath is code that is rarely executed, and is far from the rest.
+type slowPath struct{ start, resume *label }
+
+func fail(format string, arguments ...any) { panic(unsupported(fmt.Sprintf(format, arguments...))) }
+
+// Compile translates a function to machine code.
+func (m *Machine) Compile(f *Function) (code *Code, instructions []uint32, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			reason, ok := r.(unsupported)
+			if !ok {
+				panic(r)
+			}
+			code, err = nil, reason
+		}
+	}()
+	c := &compiler{labels: make(map[*ast.FunctionLit]*label), pause: newLabel(), giveUp: newLabel()}
+	c.entry(c.labelOf(f), len(f.Literal.Parameters))
+	for len(c.queue) > 0 {
+		next := c.queue[0]
+		c.queue = c.queue[1:]
+		c.compile(next)
+	}
+	address, err := m.install(c.code)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &Code{address, len(f.Literal.Parameters), f.Literal.Static.Results[0], len(c.code) * 4}, c.code, nil
+}
+
+// labelOf returns the label of a function, which will be compiled if it has not
+// been already.
+func (c *compiler) labelOf(f *Function) *label {
+	l := c.labels[f.Literal]
+	if l == nil {
+		l = newLabel()
+		c.labels[f.Literal] = l
+		c.queue = append(c.queue, f)
+	}
+	return l
+}
+
+// entry emits the code called by the function enter, and that which returns to it.
+func (c *compiler) entry(function *label, parameters int) {
+	c.write(linkRegister, contextPointer, contextReturnTo)
+	c.read(depthLeft, contextPointer, contextDepth)
+	c.read(fuel, contextPointer, contextFuel)
+	for i := range parameters {
+		c.read(register(i), contextPointer, contextValues+8*uint32(i))
+	}
+	c.call(function)
+	c.write(0, contextPointer, contextValues)
+	c.load(scratch, finished)
+
+	leave := newLabel()
+	c.bind(leave)
+	c.write(scratch, contextPointer, contextStatus)
+	c.read(scratch, contextPointer, contextGoStack)
+	c.constant(opAddConstant, stackPointer, scratch, 0)
+	c.read(linkRegister, contextPointer, contextReturnTo)
+	c.ret()
+
+	c.bind(c.giveUp)
+	c.load(scratch, gaveUp)
+	c.jump(leave)
+
+	// This is called like a function, and returns to its caller when the execution
+	// resumes, with a new return address towards Go. No temporary value is in use.
+	c.bind(c.pause)
+	c.push(framePointer, linkRegister)
+	for i := 0; i < len(variableRegisters); i += 2 {
+		c.push(variableRegisters[i], variableRegisters[i+1])
+	}
+	c.write(depthLeft, contextPointer, contextDepth)
+	c.constant(opAddConstant, scratch, stackPointer, 0)
+	c.write(scratch, contextPointer, contextNativeStack)
+	c.address(scratch, 4) // the instruction after the jump
+	c.write(scratch, contextPointer, contextPC)
+	c.load(scratch, paused)
+	c.jump(leave)
+	c.write(linkRegister, contextPointer, contextReturnTo)
+	c.read(depthLeft, contextPointer, contextDepth)
+	c.read(fuel, contextPointer, contextFuel)
+	for i := len(variableRegisters) - 2; i >= 0; i -= 2 {
+		c.pop(variableRegisters[i], variableRegisters[i+1])
+	}
+	c.pop(framePointer, linkRegister)
+	c.ret()
+}
+
+func (c *compiler) compile(f *Function) {
+	l := f.Literal
+	switch {
+	case l.Body == nil || l.Yields > 0 || l.Frame.HasCells || len(l.Captured) > 0:
+		fail("it captures variables, is an iterator or is implemented in Go")
+	case len(l.Static.Results) != 1 || !isScalar(l.Static.Results[0]):
+		fail("its result is not an int or a bool")
+	case l.Static.Variadic || len(l.Static.Parameters) != len(l.Parameters) || len(l.Parameters) > maxParameters:
+		fail("its parameters")
+	}
+	for _, t := range l.Static.Parameters {
+		if !isScalar(t) {
+			fail("a parameter of type %v", t)
+		}
+	}
+
+	// The number of registers to be saved is only known at the end: the function is
+	// translated twice, and the first translation is discarded.
+	c.function, c.needed = f, 0
+	discarded := *c
+	discarded.code = slices.Clone(c.code)
+	discarded.labels, discarded.pause, discarded.giveUp = map[*ast.FunctionLit]*label{}, newLabel(), newLabel()
+	discarded.queue = nil
+	discarded.body(l)
+	c.saved = discarded.needed
+	c.bind(c.labels[l])
+	c.body(l)
+}
+
+func (c *compiler) body(l *ast.FunctionLit) {
+	c.variables, c.needed = 0, 0
+	c.loops, c.live, c.slow, c.fixed = nil, nil, nil, nil
+	c.reserve(l.Frame.Size)
+
+	c.jumpIfZero(depthLeft, c.giveUp)
+	c.push(framePointer, linkRegister)
+	c.constant(opAddConstant, framePointer, stackPointer, 0)
+	for i := 0; i < c.saved; i += 2 {
+		c.push(variableRegisters[i], variableRegisters[i+1])
+	}
+	c.constant(opSubConstant, depthLeft, depthLeft, 1)
+	for i := range l.Parameters {
+		c.move(variableRegisters[i], register(i))
+	}
+	c.useFuel()
+	c.block(l.Body)
+	c.jump(c.giveUp) // the end of a function without a return statement
+
+	for _, s := range c.slow {
+		c.bind(s.start)
+		c.call(c.pause)
+		c.jump(s.resume)
+	}
+}
+
+// reserve reserves registers for some variables, and returns the first index.
+func (c *compiler) reserve(count int) int {
+	first := c.variables
+	c.variables += count
+	if c.variables > len(variableRegisters) {
+		fail("too many variables")
+	}
+	c.needed = max(c.needed, c.variables)
+	return first
+}
+
+// useFuel suspends the execution every now and then: see fuelPerTurn.
+func (c *compiler) useFuel() {
+	s := slowPath{newLabel(), newLabel()}
+	c.constant(opDecrement, fuel, fuel, 1)
+	c.jumpIf(equal, s.start)
+	c.bind(s.resume)
+	c.slow = append(c.slow, s)
+}
+
+// Statements.
+
+func (c *compiler) block(n *ast.Block) {
+	if n.HasDefer {
+		fail("defer")
+	}
+	for _, statement := range n.Statements {
+		c.statement(statement)
+	}
+}
+
+func (c *compiler) statement(statement ast.Stmt) {
+	switch n := statement.(type) {
+	case nil:
+	case *ast.Block:
+		c.block(n)
+	case *ast.VarDecl:
+		targets := make([]ast.Expr, len(n.Names))
+		for i, name := range n.Names {
+			targets[i] = name
+		}
+		if n.Values != nil {
+			c.assign(targets, n.Values)
+		}
+	case *ast.Assignment:
+		c.assign(n.Targets, n.Values)
+	case *ast.Update:
+		if n.Operands != types.IntType {
+			fail("an update of type %v", n.Operands)
+		}
+		value := &ast.Binary{At: n.At, Operator: n.Operator, Left: n.Target, Right: n.Value, Operands: n.Operands}
+		c.assign([]ast.Expr{n.Target}, []ast.Expr{value})
+	case *ast.If:
+		c.statement(n.Init)
+		otherwise, end := newLabel(), newLabel()
+		c.branchIf(n.Condition, false, otherwise)
+		c.block(n.Then)
+		if n.Else != nil {
+			c.jump(end)
+		}
+		c.bind(otherwise)
+		c.statement(n.Else)
+		c.bind(end)
+	case *ast.For:
+		c.loop(n)
+	case *ast.ForIn:
+		c.loopOnRange(n)
+	case *ast.Break:
+		c.jump(c.enclosing(n.Label).breakTo)
+	case *ast.Continue:
+		c.jump(c.enclosing(n.Label).continueWith)
+	case *ast.Return:
+		if len(n.Values) != 1 || c.typeOf(n.Values[0]) != c.function.Literal.Static.Results[0] {
+			fail("a return statement")
+		}
+		c.compute(n.Values[0], 0, 0)
+		c.constant(opAddConstant, depthLeft, depthLeft, 1)
+		for i := (c.saved - 1) / 2 * 2; i >= 0 && c.saved > 0; i -= 2 {
+			c.pop(variableRegisters[i], variableRegisters[i+1])
+		}
+		c.pop(framePointer, linkRegister)
+		c.ret()
+	default:
+		fail("%T", statement)
+	}
+}
+
+func (c *compiler) enclosing(name string) loop {
+	for _, l := range slices.Backward(c.loops) {
+		if name == "" || name == l.label {
+			return l
+		}
+	}
+	fail("a jump to %s", name)
+	return loop{}
+}
+
+func (c *compiler) assign(targets, values []ast.Expr) {
+	if len(targets) != len(values) {
+		fail("a call with many results")
+	}
+	registers := make([]register, len(targets))
+	for i, target := range targets {
+		name, ok := target.(*ast.Ident)
+		if !ok || name.Location == nil {
+			fail("an assignment to something else than a variable")
+		}
+		if c.typeOf(name) != c.typeOf(values[i]) {
+			fail("an assignment that converts its value")
+		}
+		if slices.Contains(c.fixed, name.Location.Index) {
+			fail("an assignment to the variable of a loop")
+		}
+		registers[i] = variableRegisters[name.Location.Index]
+	}
+	if len(values) == 1 {
+		c.compute(values[0], registers[0], 0)
+		return
+	}
+	// All the values are computed before the assignments: a, b = b, a.
+	for i, value := range values {
+		c.compute(value, register(i), register(i))
+		c.live = append(c.live, register(i))
+	}
+	c.live = c.live[:0]
+	for i, r := range registers {
+		c.move(r, register(i))
+	}
+}
+
+// loop translates a for statement. The condition is at the end, so that each
+// iteration executes only one jump.
+func (c *compiler) loop(n *ast.For) {
+	c.statement(n.Init)
+	l := loop{n.Label, newLabel(), newLabel()}
+	top, test := newLabel(), newLabel()
+	c.jump(test)
+	c.bind(top)
+	c.loops = append(c.loops, l)
+	c.block(n.Body)
+	c.loops = c.loops[:len(c.loops)-1]
+	c.bind(l.continueWith)
+	c.statement(n.Post)
+	c.bind(test)
+	c.useFuel()
+	if n.Condition != nil {
+		c.branchIf(n.Condition, true, top)
+	} else {
+		c.jump(top)
+	}
+	c.bind(l.breakTo)
+}
+
+func (c *compiler) loopOnRange(n *ast.ForIn) {
+	limits, ok := n.Value.(*ast.Range)
+	if !ok || len(n.Names) != 1 || c.typeOf(limits.Low) != types.IntType || c.typeOf(limits.High) != types.IntType {
+		fail("a loop on something else than a range")
+	}
+	outer := c.variables
+	var variable register
+	if location := n.Names[0].Location; location != nil {
+		variable = variableRegisters[location.Index]
+		// Otherwise, the loop would need a separate counter.
+		c.fixed = append(c.fixed, location.Index)
+		defer func() { c.fixed = c.fixed[:len(c.fixed)-1] }()
+	} else {
+		variable = variableRegisters[c.reserve(1)]
+	}
+	high := variableRegisters[c.reserve(1)]
+	c.compute(limits.Low, variable, 0)
+	c.compute(limits.High, high, 0)
+
+	l := loop{n.Label, newLabel(), newLabel()}
+	c.loops = append(c.loops, l)
+	top, test := newLabel(), newLabel()
+	if limits.HalfOpen {
+		c.jump(test)
+		c.bind(top)
+		c.block(n.Body)
+		c.bind(l.continueWith)
+		c.constant(opAddConstant, variable, variable, 1)
+		c.bind(test)
+		c.useFuel()
+		c.compare(variable, high)
+		c.jumpIf(less, top)
+	} else {
+		// The last value can be the largest int, after which there is no other.
+		c.compare(variable, high)
+		c.jumpIf(greater, l.breakTo)
+		c.jump(test)
+		c.bind(top)
+		c.constant(opAddConstant, variable, variable, 1)
+		c.bind(test)
+		c.block(n.Body)
+		c.bind(l.continueWith)
+		c.useFuel()
+		c.compare(variable, high)
+		c.jumpIf(less, top)
+	}
+	c.bind(l.breakTo)
+	c.loops = c.loops[:len(c.loops)-1]
+	c.variables = outer
+}
+
+// Expressions.
+
+// typeOf returns the type of an expression, which must be int or bool.
+func (c *compiler) typeOf(expr ast.Expr) *types.Type {
+	var t *types.Type
+	switch n := expr.(type) {
+	case *ast.Ident:
+		switch {
+		case n.Location == nil:
+		case n.Location.Kind == ast.Local:
+			t = n.Location.Static
+		case n.Location.Kind == ast.Predeclared && (n.Name == "true" || n.Name == "false"):
+			return types.BoolType
+		}
+	case *ast.IntLit:
+		t = n.Static
+	case *ast.Unary:
+		t = n.Static
+	case *ast.Binary:
+		switch {
+		case !isScalar(n.Operands) || c.typeOf(n.Left) != n.Operands || c.typeOf(n.Right) != n.Operands:
+			fail("an operation of type %v", n.Operands)
+		case isComparison(n.Operator):
+			return types.BoolType
+		}
+		t = n.Operands
+	case *ast.Call:
+		t = c.callee(n).Literal.Static.Results[0]
+	}
+	if t == nil || !isScalar(t) {
+		fail("%T of type %v", expr, t)
+	}
+	return t
+}
+
+// callee returns the function called by an expression, which must be certain.
+func (c *compiler) callee(n *ast.Call) *Function {
+	name, ok := n.Function.(*ast.Ident)
+	if !ok || n.Static != nil || n.Spread || n.Instance != nil || n.Native != nil ||
+		name.Location == nil || name.Location.Kind != ast.Global {
+		fail("a call")
+	}
+	f := c.function.Callee(name.Location)
+	if f == nil || len(f.Literal.Static.Results) != 1 || len(f.Literal.Static.Parameters) != len(n.Arguments) {
+		fail("a call to %s", name.Name)
+	}
+	return f
+}
+
+// operand returns a register with the value of an expression: the one of a
+// variable, or the given temporary one.
+func (c *compiler) operand(expr ast.Expr, temporary register) register {
+	if n, ok := expr.(*ast.Ident); ok && n.Location.Kind == ast.Local {
+		return variableRegisters[n.Location.Index]
+	}
+	c.compute(expr, temporary, temporary)
+	return temporary
+}
+
+// operands computes two expressions.
+func (c *compiler) operands(left, right ast.Expr, temporary register) (x, y register) {
+	x = c.operand(left, temporary)
+	if x == temporary {
+		c.live = append(c.live, x)
+		defer func() { c.live = c.live[:len(c.live)-1] }()
+		temporary++
+	}
+	return x, c.operand(right, temporary)
+}
+
+// compute puts the value of an expression in a register, which is only modified by
+// the last instruction, so that it can be the one of a variable used by the
+// expression. The temporary registers from the given one onwards are free.
+func (c *compiler) compute(expr ast.Expr, target, temporary register) {
+	if temporary >= lastTemporary {
+		fail("an expression that is too complex")
+	}
+	switch n := expr.(type) {
+	case *ast.Ident:
+		if n.Location.Kind == ast.Predeclared {
+			value := uint64(0)
+			if n.Name == "true" {
+				value = 1
+			}
+			c.load(target, value)
+			return
+		}
+		c.move(target, variableRegisters[n.Location.Index])
+	case *ast.IntLit:
+		c.load(target, uint64(n.Value))
+	case *ast.Unary:
+		x := c.operand(n.Operand, temporary)
+		switch n.Operator {
+		case token.Minus:
+			c.three(opSub, target, zero, x)
+		case token.Not:
+			c.compareConstant(x, 0)
+			c.set(target, equal)
+		default:
+			fail("the operator %v", n.Operator)
+		}
+	case *ast.Binary:
+		c.binary(n, target, temporary)
+	case *ast.Call:
+		c.functionCall(n, target, temporary)
+	default:
+		fail("%T", expr)
+	}
+}
+
+// constantOf returns the value of a literal that fits in an instruction.
+func constantOf(expr ast.Expr) (value uint32, ok bool) {
+	n, isInt := expr.(*ast.IntLit)
+	if !isInt || n.Value < 0 || n.Value > maxImmediate {
+		return 0, false
+	}
+	return uint32(n.Value), true
+}
+
+func (c *compiler) binary(n *ast.Binary, target, temporary register) {
+	c.typeOf(n)
+	if n.Operator == token.AndAnd || n.Operator == token.OrOr {
+		no, end := newLabel(), newLabel()
+		c.branchIf(n, false, no)
+		c.load(target, 1)
+		c.jump(end)
+		c.bind(no)
+		c.load(target, 0)
+		c.bind(end)
+		return
+	}
+	if isComparison(n.Operator) {
+		c.set(target, c.comparison(n, temporary))
+		return
+	}
+
+	constant, isConstant := constantOf(n.Right)
+	switch {
+	case isConstant && n.Operator == token.Plus:
+		c.constant(opAddConstant, target, c.operand(n.Left, temporary), constant)
+		return
+	case isConstant && n.Operator == token.Minus:
+		c.constant(opSubConstant, target, c.operand(n.Left, temporary), constant)
+		return
+	case isConstant && constant < 64 && n.Operator == token.ShiftLeft:
+		c.shiftLeft(target, c.operand(n.Left, temporary), constant)
+		return
+	case isConstant && constant < 64 && n.Operator == token.ShiftRight:
+		c.shiftRight(target, c.operand(n.Left, temporary), constant)
+		return
+	}
+
+	x, y := c.operands(n.Left, n.Right, temporary)
+	switch n.Operator {
+	case token.Plus:
+		c.three(opAdd, target, x, y)
+	case token.Minus:
+		c.three(opSub, target, x, y)
+	case token.Star:
+		c.three(opMul, target, x, y)
+	case token.Amp:
+		c.three(opAnd, target, x, y)
+	case token.Pipe:
+		c.three(opOr, target, x, y)
+	case token.Caret:
+		c.three(opXor, target, x, y)
+	case token.Slash, token.Percent:
+		// The processor does not fail: it gives 0.
+		if literal, ok := n.Right.(*ast.IntLit); !ok || literal.Value == 0 {
+			c.jumpIfZero(y, c.giveUp)
+		}
+		if n.Operator == token.Slash {
+			c.three(opDiv, target, x, y)
+		} else {
+			c.three(opDiv, scratch, x, y)
+			c.remainder(target, x, y, scratch)
+		}
+	default:
+		fail("the operator %v", n.Operator)
+	}
+}
+
+func isComparison(operator token.Kind) bool {
+	_, ok := conditions[operator]
+	return ok
+}
+
+var conditions = map[token.Kind]condition{
+	token.Equal: equal, token.NotEqual: notEqual, token.Less: less,
+	token.LessEqual: lessOrEqual, token.Greater: greater, token.GreaterEqual: greaterOrEqual,
+}
+
+// comparison compares two values, and returns the condition to be verified.
+func (c *compiler) comparison(n *ast.Binary, temporary register) condition {
+	if constant, ok := constantOf(n.Right); ok {
+		c.compareConstant(c.operand(n.Left, temporary), constant)
+	} else {
+		c.compare(c.operands(n.Left, n.Right, temporary))
+	}
+	return conditions[n.Operator]
+}
+
+// branchIf jumps to a label if the value of a condition is the given one. No
+// temporary value is in use, or they are all in c.live.
+func (c *compiler) branchIf(expr ast.Expr, value bool, target *label) {
+	if c.typeOf(expr) != types.BoolType {
+		fail("a condition")
+	}
+	temporary := register(0)
+	for _, r := range c.live {
+		temporary = max(temporary, r+1)
+	}
+	if n, ok := expr.(*ast.Unary); ok && n.Operator == token.Not {
+		c.branchIf(n.Operand, !value, target)
+		return
+	}
+	n, ok := expr.(*ast.Binary)
+	switch {
+	case ok && (n.Operator == token.AndAnd || n.Operator == token.OrOr):
+		// x && y is false as soon as x is false, and x || y true if x is true.
+		decisive := n.Operator == token.OrOr
+		if value == decisive {
+			c.branchIf(n.Left, value, target)
+			c.branchIf(n.Right, value, target)
+			return
+		}
+		end := newLabel()
+		c.branchIf(n.Left, decisive, end)
+		c.branchIf(n.Right, value, target)
+		c.bind(end)
+	case ok:
+		condition := c.comparison(n, temporary)
+		if !value {
+			condition = condition.opposite()
+		}
+		c.jumpIf(condition, target)
+	default:
+		if x := c.operand(expr, temporary); value {
+			c.jumpIfNot0(x, target)
+		} else {
+			c.jumpIfZero(x, target)
+		}
+	}
+}
+
+func (c *compiler) functionCall(n *ast.Call, target, temporary register) {
+	f := c.callee(n)
+	inUse := slices.Clone(c.live)
+	for i, argument := range n.Arguments {
+		if c.typeOf(argument) != f.Literal.Static.Parameters[i] {
+			fail("an argument that must be converted")
+		}
+		r := temporary + register(i)
+		c.compute(argument, r, r)
+		c.live = append(c.live, r)
+	}
+	c.live = c.live[:len(inUse)]
+
+	// The function can use all the temporary registers.
+	for _, r := range inUse {
+		c.push(r, zero)
+	}
+	for i := range n.Arguments {
+		c.move(register(i), temporary+register(i))
+	}
+	c.call(c.labelOf(f))
+	c.move(target, 0)
+	for _, r := range slices.Backward(inUse) {
+		c.pop(r, zero)
+	}
+}
