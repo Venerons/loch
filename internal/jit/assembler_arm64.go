@@ -2,14 +2,23 @@
 
 package jit
 
-// register is a general register of the processor, X0 to X30. The number 31 is
-// the stack pointer or a register that is always zero, depending on the
-// instruction.
+import "math"
+
+// register is a general register of the processor, X0 to X30, or one for floats,
+// from D0 to D31, whose numbers begin from firstFloat. The number 31 is the stack
+// pointer or a register that is always zero, depending on the instruction.
 type register uint32
 
+const firstFloat register = 32
+
+func (r register) isFloat() bool { return r >= firstFloat }
+
+// bits returns the number of the register in its group, as instructions need it.
+func (r register) bits() uint32 { return uint32(r) % 32 }
+
 const (
-	// X0 to X13 contain arguments, results and temporary values.
-	lastTemporary register = 13
+	// X0 to X13 contain arguments, results and temporary values, and D0 to D13 too.
+	lastTemporary          = 13
 	depthLeft     register = 14 // how many other nested calls are possible
 	fuel          register = 15 // see context.fuel
 	scratch       register = 16 // for a single operation
@@ -22,6 +31,8 @@ const (
 	linkRegister register = 30
 	zero         register = 31
 	stackPointer register = 31
+	// D14 to D29 contain the variables: see floatRegisters.
+	floatScratch register = firstFloat + 30
 )
 
 // condition is the condition of a branch. Changing the lowest bit gives the
@@ -35,6 +46,9 @@ const (
 	less           condition = 11
 	greater        condition = 12
 	lessOrEqual    condition = 13
+	// For floats, less and lessOrEqual would be true if one of the operands is NaN.
+	floatLess        condition = 4
+	floatLessOrEqual condition = 9
 )
 
 func (c condition) opposite() condition { return c ^ 1 }
@@ -93,7 +107,12 @@ func (a *assembler) ret()                            { a.emit(0xD65F03C0) }     
 
 // three emits an instruction such as ADD d, n, m.
 func (a *assembler) three(instruction uint32, d, n, m register) {
-	a.emit(instruction | uint32(m)<<16 | uint32(n)<<5 | uint32(d))
+	a.emit(instruction | m.bits()<<16 | n.bits()<<5 | d.bits())
+}
+
+// two emits an instruction with one operand, such as FNEG d, n.
+func (a *assembler) two(instruction uint32, d, n register) {
+	a.emit(instruction | n.bits()<<5 | d.bits())
 }
 
 const (
@@ -104,12 +123,41 @@ const (
 	opXor = 0xCA000000
 	opMul = 0x9B007C00
 	opDiv = 0x9AC00C00
+
+	opAddFloat = 0x1E602800
+	opSubFloat = 0x1E603800
+	opMulFloat = 0x1E600800
+	opDivFloat = 0x1E601800
+
+	opMoveFloat  = 0x1E604000 // between two float registers
+	opNegFloat   = 0x1E614000
+	opSqrtFloat  = 0x1E61C000
+	opToBits     = 0x9E660000 // from a float register to a general one, as it is
+	opFromBits   = 0x9E670000
+	opIntToFloat = 0x9E620000 // SCVTF, which converts the number
+	opFloatToInt = 0x9E780000 // FCVTZS, which gives the nearest int if there is none
 )
 
-func (a *assembler) compare(n, m register) { a.three(0xEB000000, zero, n, m) }
+func (a *assembler) compare(n, m register) {
+	if n.isFloat() {
+		a.emit(0x1E602000 | m.bits()<<16 | n.bits()<<5)
+	} else {
+		a.three(0xEB000000, zero, n, m)
+	}
+}
 
+// move copies a register to another one. If they belong to different groups, the
+// bits are the same but not the number that they represent.
 func (a *assembler) move(d, m register) {
-	if d != m {
+	switch {
+	case d == m:
+	case d.isFloat() && m.isFloat():
+		a.two(opMoveFloat, d, m)
+	case d.isFloat():
+		a.two(opFromBits, d, m)
+	case m.isFloat():
+		a.two(opToBits, d, m)
+	default:
 		a.three(opOr, d, zero, m)
 	}
 }
@@ -170,14 +218,36 @@ func (a *assembler) write(s, base register, offset uint32) {
 	a.emit(0xF9000000 | offset/8<<10 | uint32(base)<<5 | uint32(s))
 }
 
-// push and pop move two registers to and from the stack, whose pointer must always
-// be a multiple of 16.
-func (a *assembler) push(x, y register) {
-	a.emit(0xA9BF0000 | uint32(y)<<10 | uint32(stackPointer)<<5 | uint32(x))
+// loadFloat puts a constant in a float register. The most common ones, such as 1, 2
+// and 0.5, are part of the instruction: a sign, an exponent from -3 to 4 and 4 bits
+// of fraction.
+func (a *assembler) loadFloat(d register, value float64) {
+	bits := math.Float64bits(value)
+	sign, exponent, fraction := bits>>63, int(bits>>52&0x7FF)-1023, bits&(1<<52-1)
+	if exponent >= -3 && exponent <= 4 && fraction&(1<<48-1) == 0 {
+		encoded := uint32(sign<<7 | uint64((exponent-1)&7)<<4 | fraction>>48)
+		a.emit(0x1E601000 | encoded<<13 | d.bits())
+		return
+	}
+	if bits == 0 {
+		a.move(d, zero)
+		return
+	}
+	a.load(scratch, bits)
+	a.move(d, scratch)
 }
 
-func (a *assembler) pop(x, y register) {
-	a.emit(0xA8C10000 | uint32(y)<<10 | uint32(stackPointer)<<5 | uint32(x))
+// push and pop move two registers of the same group to and from the stack, whose
+// pointer must always be a multiple of 16.
+func (a *assembler) push(x, y register) { a.pair(0xA9BF0000, 0x6DBF0000, x, y) }
+func (a *assembler) pop(x, y register)  { a.pair(0xA8C10000, 0x6CC10000, x, y) }
+
+func (a *assembler) pair(general, float uint32, x, y register) {
+	instruction := general
+	if x.isFloat() {
+		instruction = float
+	}
+	a.emit(instruction | y.bits()<<10 | stackPointer.bits()<<5 | x.bits())
 }
 
 // address puts the address of a label that follows in a register.

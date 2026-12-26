@@ -27,7 +27,23 @@ fn loop(n int) int {
   for i in 0..<n { total = (total * 31 + i) % 1000003 }
   return total
 }
-println(loop(100000000), fib(40))
+fn mandelbrot(n int) int {
+  var inside = 0
+  for row in 0..<n {
+    var b = 2.0 * row / n - 1
+    for column in 0..<n {
+      var a = 3.0 * column / n - 2
+      var x, y, steps = 0.0, 0.0, 0
+      for steps < 50 && x * x + y * y <= 4 {
+        x, y = x * x - y * y + a, 2 * x * y + b
+        steps++
+      }
+      if steps == 50 { inside++ }
+    }
+  }
+  return inside
+}
+println(loop(100000000), fib(40), mandelbrot(500))
 `
 	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
@@ -62,7 +78,7 @@ println(loop(100000000), fib(40))
 	elapsed := time.Since(start)
 	close(done)
 	<-finished
-	if err != nil || text.String() != "863789 102334155\n" {
+	if err != nil || text.String() != "863789 102334155 66358\n" {
 		t.Errorf("got %q and error %v", text.String(), err)
 	}
 	t.Logf("%v, %d collections, the longest took %v", elapsed, collections, longest)

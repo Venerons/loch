@@ -1,7 +1,7 @@
 // Package jit translates some functions to machine code.
 //
 // This is a prototype. It only compiles the functions whose variables, parameters
-// and result are of type int or bool, and which only use arithmetic, conditions,
+// and result are of type int, float or bool, and which only use arithmetic, conditions,
 // loops and calls to other functions of the same kind. For the others, Compile
 // returns an error that tells why, and the interpreter executes them as usual.
 //
@@ -42,4 +42,6 @@ type unsupported string
 
 func (u unsupported) Error() string { return "not compiled: " + string(u) }
 
-func isScalar(t *types.Type) bool { return t == types.IntType || t == types.BoolType }
+func isScalar(t *types.Type) bool {
+	return t == types.IntType || t == types.FloatType || t == types.BoolType
+}

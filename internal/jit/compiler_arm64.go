@@ -11,14 +11,17 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
-// variableRegisters contains the variables of a function, by index. A function
+// intRegisters and floatRegisters contain the variables of a function. A function
 // that needs more of them is not compiled. They keep their values during a call,
 // because each function saves on the stack those that it uses.
-var variableRegisters = []register{19, 20, 21, 22, 23, 24, 25, 27}
+var (
+	intRegisters   = []register{19, 20, 21, 22, 23, 24, 25, 27}
+	floatRegisters = []register{46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61}
+)
 
 // maxFrameSize is the most stack that a call can use: the return address, the
 // variables, and the temporary values, each of which takes 16 bytes.
-const maxFrameSize = 16 + 64 + 16*(int(lastTemporary)+1)
+const maxFrameSize = 16 + 64 + 128 + 16*(lastTemporary+1)
 
 // compiler translates a function and those that it calls, directly or not.
 type compiler struct {
@@ -31,13 +34,20 @@ type compiler struct {
 
 	// For the function being compiled:
 	function  *Function
-	variables int   // the registers in use: more than Frame.Size inside some loops
-	needed    int   // the maximum of variables
-	saved     int   // how many registers the function saves
-	fixed     []int // the variables of the enclosing loops on a range
+	variables map[variable]register
+	free      [2][]register // the registers still available, for int and float
+	saved     [2]int        // how many of them the function saves
+	fixed     []register    // the variables of the enclosing loops on a range
 	loops     []loop
 	live      []register // the temporary values to be used after the current expression
 	slow      []slowPath
+}
+
+// variable identifies a variable of a function. Two variables of different blocks
+// can have the same index, but if one is a float they need different registers.
+type variable struct {
+	index   int
+	isFloat bool
 }
 
 type loop struct {
@@ -62,7 +72,8 @@ func (m *Machine) Compile(f *Function) (code *Code, instructions []uint32, err e
 		}
 	}()
 	c := &compiler{labels: make(map[*ast.FunctionLit]*label), pause: newLabel(), giveUp: newLabel()}
-	c.entry(c.labelOf(f), len(f.Literal.Parameters))
+	c.check(f.Literal)
+	c.entry(c.labelOf(f), f.Literal.Static)
 	for len(c.queue) > 0 {
 		next := c.queue[0]
 		c.queue = c.queue[1:]
@@ -88,14 +99,16 @@ func (c *compiler) labelOf(f *Function) *label {
 }
 
 // entry emits the code called by the function enter, and that which returns to it.
-func (c *compiler) entry(function *label, parameters int) {
+func (c *compiler) entry(function *label, signature *types.Type) {
 	c.write(linkRegister, contextPointer, contextReturnTo)
 	c.read(depthLeft, contextPointer, contextDepth)
 	c.read(fuel, contextPointer, contextFuel)
-	for i := range parameters {
+	for i, t := range signature.Parameters {
 		c.read(register(i), contextPointer, contextValues+8*uint32(i))
+		c.move(temporary(i, t), register(i))
 	}
 	c.call(function)
+	c.move(0, temporary(0, signature.Results[0]))
 	c.write(0, contextPointer, contextValues)
 	c.load(scratch, finished)
 
@@ -115,9 +128,7 @@ func (c *compiler) entry(function *label, parameters int) {
 	// resumes, with a new return address towards Go. No temporary value is in use.
 	c.bind(c.pause)
 	c.push(framePointer, linkRegister)
-	for i := 0; i < len(variableRegisters); i += 2 {
-		c.push(variableRegisters[i], variableRegisters[i+1])
-	}
+	c.save(len(intRegisters), len(floatRegisters))
 	c.write(depthLeft, contextPointer, contextDepth)
 	c.constant(opAddConstant, scratch, stackPointer, 0)
 	c.write(scratch, contextPointer, contextNativeStack)
@@ -128,20 +139,38 @@ func (c *compiler) entry(function *label, parameters int) {
 	c.write(linkRegister, contextPointer, contextReturnTo)
 	c.read(depthLeft, contextPointer, contextDepth)
 	c.read(fuel, contextPointer, contextFuel)
-	for i := len(variableRegisters) - 2; i >= 0; i -= 2 {
-		c.pop(variableRegisters[i], variableRegisters[i+1])
-	}
+	c.restore(len(intRegisters), len(floatRegisters))
 	c.pop(framePointer, linkRegister)
 	c.ret()
 }
 
-func (c *compiler) compile(f *Function) {
-	l := f.Literal
+// save puts the first registers of the two groups on the stack, and restore does
+// the opposite.
+func (c *compiler) save(ints, floats int) {
+	for i := 0; i < ints; i += 2 {
+		c.push(intRegisters[i], intRegisters[i+1])
+	}
+	for i := 0; i < floats; i += 2 {
+		c.push(floatRegisters[i], floatRegisters[i+1])
+	}
+}
+
+func (c *compiler) restore(ints, floats int) {
+	for i := (floats+1)/2*2 - 2; i >= 0; i -= 2 {
+		c.pop(floatRegisters[i], floatRegisters[i+1])
+	}
+	for i := (ints+1)/2*2 - 2; i >= 0; i -= 2 {
+		c.pop(intRegisters[i], intRegisters[i+1])
+	}
+}
+
+// check verifies that a function has a form that can be compiled.
+func (c *compiler) check(l *ast.FunctionLit) {
 	switch {
 	case l.Body == nil || l.Yields > 0 || l.Frame.HasCells || len(l.Captured) > 0:
 		fail("it captures variables, is an iterator or is implemented in Go")
 	case len(l.Static.Results) != 1 || !isScalar(l.Static.Results[0]):
-		fail("its result is not an int or a bool")
+		fail("its result is not an int, a float or a bool")
 	case l.Static.Variadic || len(l.Static.Parameters) != len(l.Parameters) || len(l.Parameters) > maxParameters:
 		fail("its parameters")
 	}
@@ -150,34 +179,34 @@ func (c *compiler) compile(f *Function) {
 			fail("a parameter of type %v", t)
 		}
 	}
+}
 
+func (c *compiler) compile(f *Function) {
 	// The number of registers to be saved is only known at the end: the function is
 	// translated twice, and the first translation is discarded.
-	c.function, c.needed = f, 0
+	c.function, c.saved = f, [2]int{}
 	discarded := *c
 	discarded.code = slices.Clone(c.code)
 	discarded.labels, discarded.pause, discarded.giveUp = map[*ast.FunctionLit]*label{}, newLabel(), newLabel()
 	discarded.queue = nil
-	discarded.body(l)
-	c.saved = discarded.needed
-	c.bind(c.labels[l])
-	c.body(l)
+	discarded.body(f.Literal)
+	c.saved = discarded.saved
+	c.bind(c.labels[f.Literal])
+	c.body(f.Literal)
 }
 
 func (c *compiler) body(l *ast.FunctionLit) {
-	c.variables, c.needed = 0, 0
+	c.variables = make(map[variable]register)
+	c.free = [2][]register{intRegisters, floatRegisters}
 	c.loops, c.live, c.slow, c.fixed = nil, nil, nil, nil
-	c.reserve(l.Frame.Size)
 
 	c.jumpIfZero(depthLeft, c.giveUp)
 	c.push(framePointer, linkRegister)
 	c.constant(opAddConstant, framePointer, stackPointer, 0)
-	for i := 0; i < c.saved; i += 2 {
-		c.push(variableRegisters[i], variableRegisters[i+1])
-	}
+	c.save(c.saved[0], c.saved[1])
 	c.constant(opSubConstant, depthLeft, depthLeft, 1)
-	for i := range l.Parameters {
-		c.move(variableRegisters[i], register(i))
+	for i, t := range l.Static.Parameters {
+		c.move(c.registerOf(i, t), temporary(i, t))
 	}
 	c.useFuel()
 	c.block(l.Body)
@@ -190,15 +219,39 @@ func (c *compiler) body(l *ast.FunctionLit) {
 	}
 }
 
-// reserve reserves registers for some variables, and returns the first index.
-func (c *compiler) reserve(count int) int {
-	first := c.variables
-	c.variables += count
-	if c.variables > len(variableRegisters) {
+// temporary returns the register for a temporary value of the given type. The first
+// ones contain the arguments of a call, and then its result.
+func temporary(i int, t *types.Type) register {
+	if t == types.FloatType {
+		return firstFloat + register(i)
+	}
+	return register(i)
+}
+
+// registerOf returns the register of a variable, given its index and type.
+func (c *compiler) registerOf(index int, t *types.Type) register {
+	v := variable{index, t == types.FloatType}
+	r, ok := c.variables[v]
+	if !ok {
+		r = c.reserve(v.isFloat)
+		c.variables[v] = r
+	}
+	return r
+}
+
+// reserve returns a register that is not in use.
+func (c *compiler) reserve(isFloat bool) register {
+	group, all := 0, intRegisters
+	if isFloat {
+		group, all = 1, floatRegisters
+	}
+	if len(c.free[group]) == 0 {
 		fail("too many variables")
 	}
-	c.needed = max(c.needed, c.variables)
-	return first
+	r := c.free[group][0]
+	c.free[group] = c.free[group][1:]
+	c.saved[group] = max(c.saved[group], slices.Index(all, r)+1)
+	return r
 }
 
 // useFuel suspends the execution every now and then: see fuelPerTurn.
@@ -237,15 +290,12 @@ func (c *compiler) statement(statement ast.Stmt) {
 	case *ast.Assignment:
 		c.assign(n.Targets, n.Values)
 	case *ast.Update:
-		if n.Operands != types.IntType {
-			fail("an update of type %v", n.Operands)
-		}
 		value := &ast.Binary{At: n.At, Operator: n.Operator, Left: n.Target, Right: n.Value, Operands: n.Operands}
 		c.assign([]ast.Expr{n.Target}, []ast.Expr{value})
 	case *ast.If:
 		c.statement(n.Init)
 		otherwise, end := newLabel(), newLabel()
-		c.branchIf(n.Condition, false, otherwise)
+		c.branchIf(n.Condition, false, otherwise, 0)
 		c.block(n.Then)
 		if n.Else != nil {
 			c.jump(end)
@@ -262,14 +312,13 @@ func (c *compiler) statement(statement ast.Stmt) {
 	case *ast.Continue:
 		c.jump(c.enclosing(n.Label).continueWith)
 	case *ast.Return:
-		if len(n.Values) != 1 || c.typeOf(n.Values[0]) != c.function.Literal.Static.Results[0] {
+		if len(n.Values) != 1 {
 			fail("a return statement")
 		}
-		c.compute(n.Values[0], 0, 0)
+		result := c.function.Literal.Static.Results[0]
+		c.compute(n.Values[0], result, temporary(0, result), 0)
 		c.constant(opAddConstant, depthLeft, depthLeft, 1)
-		for i := (c.saved - 1) / 2 * 2; i >= 0 && c.saved > 0; i -= 2 {
-			c.pop(variableRegisters[i], variableRegisters[i+1])
-		}
+		c.restore(c.saved[0], c.saved[1])
 		c.pop(framePointer, linkRegister)
 		c.ret()
 	default:
@@ -291,32 +340,30 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 	if len(targets) != len(values) {
 		fail("a call with many results")
 	}
-	registers := make([]register, len(targets))
+	registers, list := make([]register, len(targets)), make([]*types.Type, len(targets))
 	for i, target := range targets {
 		name, ok := target.(*ast.Ident)
 		if !ok || name.Location == nil {
 			fail("an assignment to something else than a variable")
 		}
-		if c.typeOf(name) != c.typeOf(values[i]) {
-			fail("an assignment that converts its value")
-		}
-		if slices.Contains(c.fixed, name.Location.Index) {
+		list[i] = c.typeOf(name)
+		registers[i] = c.registerOf(name.Location.Index, list[i])
+		if slices.Contains(c.fixed, registers[i]) {
 			fail("an assignment to the variable of a loop")
 		}
-		registers[i] = variableRegisters[name.Location.Index]
 	}
 	if len(values) == 1 {
-		c.compute(values[0], registers[0], 0)
+		c.compute(values[0], list[0], registers[0], 0)
 		return
 	}
 	// All the values are computed before the assignments: a, b = b, a.
 	for i, value := range values {
-		c.compute(value, register(i), register(i))
-		c.live = append(c.live, register(i))
+		c.compute(value, list[i], temporary(i, list[i]), i)
+		c.live = append(c.live, temporary(i, list[i]))
 	}
 	c.live = c.live[:0]
 	for i, r := range registers {
-		c.move(r, register(i))
+		c.move(r, temporary(i, list[i]))
 	}
 }
 
@@ -336,7 +383,7 @@ func (c *compiler) loop(n *ast.For) {
 	c.bind(test)
 	c.useFuel()
 	if n.Condition != nil {
-		c.branchIf(n.Condition, true, top)
+		c.branchIf(n.Condition, true, top, 0)
 	} else {
 		c.jump(top)
 	}
@@ -348,19 +395,17 @@ func (c *compiler) loopOnRange(n *ast.ForIn) {
 	if !ok || len(n.Names) != 1 || c.typeOf(limits.Low) != types.IntType || c.typeOf(limits.High) != types.IntType {
 		fail("a loop on something else than a range")
 	}
-	outer := c.variables
 	var variable register
 	if location := n.Names[0].Location; location != nil {
-		variable = variableRegisters[location.Index]
-		// Otherwise, the loop would need a separate counter.
-		c.fixed = append(c.fixed, location.Index)
-		defer func() { c.fixed = c.fixed[:len(c.fixed)-1] }()
+		variable = c.registerOf(location.Index, types.IntType)
 	} else {
-		variable = variableRegisters[c.reserve(1)]
+		variable = c.reserve(false)
 	}
-	high := variableRegisters[c.reserve(1)]
-	c.compute(limits.Low, variable, 0)
-	c.compute(limits.High, high, 0)
+	// If the body could assign the variable, the loop would need a separate counter.
+	c.fixed = append(c.fixed, variable)
+	high := c.reserve(false)
+	c.compute(limits.Low, types.IntType, variable, 0)
+	c.compute(limits.High, types.IntType, high, 0)
 
 	l := loop{n.Label, newLabel(), newLabel()}
 	c.loops = append(c.loops, l)
@@ -391,12 +436,15 @@ func (c *compiler) loopOnRange(n *ast.ForIn) {
 	}
 	c.bind(l.breakTo)
 	c.loops = c.loops[:len(c.loops)-1]
-	c.variables = outer
+	c.fixed = c.fixed[:len(c.fixed)-1]
+	c.free[0] = append([]register{high}, c.free[0]...)
 }
 
 // Expressions.
 
-// typeOf returns the type of an expression, which must be int or bool.
+// typeOf returns the type of an expression, which must be int, float or bool. It
+// also verifies that its operands have the types that they need, so the functions
+// that follow do not have to.
 func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 	var t *types.Type
 	switch n := expr.(type) {
@@ -410,23 +458,57 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 		}
 	case *ast.IntLit:
 		t = n.Static
-	case *ast.Unary:
+	case *ast.FloatLit:
 		t = n.Static
+	case *ast.Unary:
+		t = c.typeOf(n.Operand)
+		if (n.Operator == token.Not) != (t == types.BoolType) {
+			fail("the operator %v", n.Operator)
+		}
 	case *ast.Binary:
-		switch {
-		case !isScalar(n.Operands) || c.typeOf(n.Left) != n.Operands || c.typeOf(n.Right) != n.Operands:
+		if !isScalar(n.Operands) || !fits(c.typeOf(n.Left), n.Operands) || !fits(c.typeOf(n.Right), n.Operands) {
 			fail("an operation of type %v", n.Operands)
-		case isComparison(n.Operator):
+		}
+		if isComparison(n.Operator) {
 			return types.BoolType
 		}
 		t = n.Operands
 	case *ast.Call:
+		if from := c.conversion(n); from != nil || isSquareRoot(n) {
+			if from == types.BoolType || from == nil && !fits(c.typeOf(n.Arguments[0]), types.FloatType) {
+				fail("a conversion")
+			}
+			if from == nil {
+				return types.FloatType
+			}
+			return n.Static
+		}
 		t = c.callee(n).Literal.Static.Results[0]
 	}
 	if t == nil || !isScalar(t) {
 		fail("%T of type %v", expr, t)
 	}
 	return t
+}
+
+// fits reports whether a value can be used where a type is required: an int is
+// converted to float.
+func fits(from, to *types.Type) bool {
+	return from == to || from == types.IntType && to == types.FloatType
+}
+
+// conversion returns the type of x in int(x) and float(x), and nil if the call is
+// something else.
+func (c *compiler) conversion(n *ast.Call) *types.Type {
+	if n.Static != types.IntType && n.Static != types.FloatType || len(n.Arguments) != 1 {
+		return nil
+	}
+	return c.typeOf(n.Arguments[0])
+}
+
+// isSquareRoot reports whether a call is math.sqrt(x), which is an instruction.
+func isSquareRoot(n *ast.Call) bool {
+	return n.Native != nil && n.Native.Module == "std/math" && n.Native.Name == "sqrt" && len(n.Arguments) == 1
 }
 
 // callee returns the function called by an expression, which must be certain.
@@ -437,87 +519,132 @@ func (c *compiler) callee(n *ast.Call) *Function {
 		fail("a call")
 	}
 	f := c.function.Callee(name.Location)
-	if f == nil || len(f.Literal.Static.Results) != 1 || len(f.Literal.Static.Parameters) != len(n.Arguments) {
+	if f == nil || len(f.Literal.Static.Parameters) != len(n.Arguments) {
 		fail("a call to %s", name.Name)
 	}
+	c.check(f.Literal)
 	return f
 }
 
-// operand returns a register with the value of an expression: the one of a
-// variable, or the given temporary one.
-func (c *compiler) operand(expr ast.Expr, temporary register) register {
-	if n, ok := expr.(*ast.Ident); ok && n.Location.Kind == ast.Local {
-		return variableRegisters[n.Location.Index]
+// operand returns a register with the value of an expression, converted to type t:
+// the one of a variable, or the temporary one with the given index.
+func (c *compiler) operand(expr ast.Expr, t *types.Type, free int) register {
+	if n, ok := expr.(*ast.Ident); ok && n.Location.Kind == ast.Local && n.Location.Static == t {
+		return c.registerOf(n.Location.Index, t)
 	}
-	c.compute(expr, temporary, temporary)
-	return temporary
+	r := temporary(free, t)
+	c.compute(expr, t, r, free)
+	return r
 }
 
 // operands computes two expressions.
-func (c *compiler) operands(left, right ast.Expr, temporary register) (x, y register) {
-	x = c.operand(left, temporary)
-	if x == temporary {
+func (c *compiler) operands(left, right ast.Expr, t *types.Type, free int) (x, y register) {
+	x = c.operand(left, t, free)
+	if x == temporary(free, t) {
 		c.live = append(c.live, x)
 		defer func() { c.live = c.live[:len(c.live)-1] }()
-		temporary++
+		free++
 	}
-	return x, c.operand(right, temporary)
+	return x, c.operand(right, t, free)
 }
 
-// compute puts the value of an expression in a register, which is only modified by
-// the last instruction, so that it can be the one of a variable used by the
-// expression. The temporary registers from the given one onwards are free.
-func (c *compiler) compute(expr ast.Expr, target, temporary register) {
-	if temporary >= lastTemporary {
+// compute puts the value of an expression, converted to type t, in a register,
+// which is only modified by the last instruction: it can be the one of a variable
+// used by the expression. The temporary registers from the index free onwards, of
+// both groups, are available.
+func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free int) {
+	if free >= lastTemporary {
 		fail("an expression that is too complex")
 	}
+	from := c.typeOf(expr)
+	switch {
+	case !fits(from, t):
+		fail("a value of type %v instead of %v", from, t)
+	case from != t:
+		c.two(opIntToFloat, target, c.operand(expr, from, free))
+		return
+	}
+
 	switch n := expr.(type) {
 	case *ast.Ident:
-		if n.Location.Kind == ast.Predeclared {
-			value := uint64(0)
-			if n.Name == "true" {
-				value = 1
-			}
-			c.load(target, value)
-			return
+		switch {
+		case n.Location.Kind == ast.Local:
+			c.move(target, c.registerOf(n.Location.Index, t))
+		case n.Name == "true":
+			c.load(target, 1)
+		default:
+			c.load(target, 0)
 		}
-		c.move(target, variableRegisters[n.Location.Index])
 	case *ast.IntLit:
-		c.load(target, uint64(n.Value))
+		if t == types.FloatType {
+			c.loadFloat(target, float64(n.Value))
+		} else {
+			c.load(target, uint64(n.Value))
+		}
+	case *ast.FloatLit:
+		c.loadFloat(target, n.Value)
 	case *ast.Unary:
-		x := c.operand(n.Operand, temporary)
-		switch n.Operator {
-		case token.Minus:
-			c.three(opSub, target, zero, x)
-		case token.Not:
+		x := c.operand(n.Operand, t, free)
+		switch {
+		case n.Operator == token.Not:
 			c.compareConstant(x, 0)
 			c.set(target, equal)
-		default:
+		case n.Operator != token.Minus:
 			fail("the operator %v", n.Operator)
+		case t == types.FloatType:
+			c.two(opNegFloat, target, x)
+		default:
+			c.three(opSub, target, zero, x)
 		}
 	case *ast.Binary:
-		c.binary(n, target, temporary)
+		c.binary(n, target, free)
 	case *ast.Call:
-		c.functionCall(n, target, temporary)
+		switch from := c.conversion(n); {
+		case from == nil && isSquareRoot(n):
+			c.two(opSqrtFloat, target, c.operand(n.Arguments[0], types.FloatType, free))
+		case from == nil:
+			c.functionCall(n, target, free)
+		case from == types.FloatType && t == types.IntType:
+			c.truncate(target, c.operand(n.Arguments[0], from, free))
+		default:
+			c.compute(n.Arguments[0], t, target, free)
+		}
 	default:
 		fail("%T", expr)
 	}
 }
 
-// constantOf returns the value of a literal that fits in an instruction.
+// truncate converts a float to int. If it is too large, or NaN, the interpreter
+// must throw an exception, but the processor gives the nearest int, or 0.
+func (c *compiler) truncate(target, x register) {
+	c.compare(x, x) // only NaN is different from itself
+	c.jumpIf(notEqual, c.giveUp)
+	c.two(opFloatToInt, scratch, x)
+	// The largest and the smallest int are the results for the numbers out of range.
+	// They can also be correct results, but so rarely that the interpreter can take
+	// care of them.
+	c.load(scratch2, 1<<63-1)
+	c.compare(scratch, scratch2)
+	c.jumpIf(equal, c.giveUp)
+	c.load(scratch2, 1<<63)
+	c.compare(scratch, scratch2)
+	c.jumpIf(equal, c.giveUp)
+	c.move(target, scratch)
+}
+
+// constantOf returns the value of an int literal that fits in an instruction.
 func constantOf(expr ast.Expr) (value uint32, ok bool) {
 	n, isInt := expr.(*ast.IntLit)
-	if !isInt || n.Value < 0 || n.Value > maxImmediate {
+	if !isInt || n.Static != types.IntType || n.Value < 0 || n.Value > maxImmediate {
 		return 0, false
 	}
 	return uint32(n.Value), true
 }
 
-func (c *compiler) binary(n *ast.Binary, target, temporary register) {
-	c.typeOf(n)
+func (c *compiler) binary(n *ast.Binary, target register, free int) {
 	if n.Operator == token.AndAnd || n.Operator == token.OrOr {
 		no, end := newLabel(), newLabel()
-		c.branchIf(n, false, no)
+		c.branchIf(n, false, no, free)
 		c.load(target, 1)
 		c.jump(end)
 		c.bind(no)
@@ -526,40 +653,38 @@ func (c *compiler) binary(n *ast.Binary, target, temporary register) {
 		return
 	}
 	if isComparison(n.Operator) {
-		c.set(target, c.comparison(n, temporary))
+		c.set(target, c.comparison(n, free))
+		return
+	}
+	if n.Operands == types.FloatType {
+		instruction, ok := floatOperations[n.Operator]
+		if !ok {
+			fail("the operator %v", n.Operator)
+		}
+		x, y := c.operands(n.Left, n.Right, types.FloatType, free)
+		c.three(instruction, target, x, y)
 		return
 	}
 
-	constant, isConstant := constantOf(n.Right)
-	switch {
-	case isConstant && n.Operator == token.Plus:
-		c.constant(opAddConstant, target, c.operand(n.Left, temporary), constant)
-		return
-	case isConstant && n.Operator == token.Minus:
-		c.constant(opSubConstant, target, c.operand(n.Left, temporary), constant)
-		return
-	case isConstant && constant < 64 && n.Operator == token.ShiftLeft:
-		c.shiftLeft(target, c.operand(n.Left, temporary), constant)
-		return
-	case isConstant && constant < 64 && n.Operator == token.ShiftRight:
-		c.shiftRight(target, c.operand(n.Left, temporary), constant)
-		return
+	if constant, ok := constantOf(n.Right); ok {
+		switch {
+		case n.Operator == token.Plus:
+			c.constant(opAddConstant, target, c.operand(n.Left, n.Operands, free), constant)
+			return
+		case n.Operator == token.Minus:
+			c.constant(opSubConstant, target, c.operand(n.Left, n.Operands, free), constant)
+			return
+		case constant < 64 && n.Operator == token.ShiftLeft:
+			c.shiftLeft(target, c.operand(n.Left, n.Operands, free), constant)
+			return
+		case constant < 64 && n.Operator == token.ShiftRight:
+			c.shiftRight(target, c.operand(n.Left, n.Operands, free), constant)
+			return
+		}
 	}
 
-	x, y := c.operands(n.Left, n.Right, temporary)
+	x, y := c.operands(n.Left, n.Right, n.Operands, free)
 	switch n.Operator {
-	case token.Plus:
-		c.three(opAdd, target, x, y)
-	case token.Minus:
-		c.three(opSub, target, x, y)
-	case token.Star:
-		c.three(opMul, target, x, y)
-	case token.Amp:
-		c.three(opAnd, target, x, y)
-	case token.Pipe:
-		c.three(opOr, target, x, y)
-	case token.Caret:
-		c.three(opXor, target, x, y)
 	case token.Slash, token.Percent:
 		// The processor does not fail: it gives 0.
 		if literal, ok := n.Right.(*ast.IntLit); !ok || literal.Value == 0 {
@@ -572,8 +697,21 @@ func (c *compiler) binary(n *ast.Binary, target, temporary register) {
 			c.remainder(target, x, y, scratch)
 		}
 	default:
-		fail("the operator %v", n.Operator)
+		instruction, ok := intOperations[n.Operator]
+		if !ok {
+			fail("the operator %v", n.Operator)
+		}
+		c.three(instruction, target, x, y)
 	}
+}
+
+var intOperations = map[token.Kind]uint32{
+	token.Plus: opAdd, token.Minus: opSub, token.Star: opMul,
+	token.Amp: opAnd, token.Pipe: opOr, token.Caret: opXor,
+}
+
+var floatOperations = map[token.Kind]uint32{
+	token.Plus: opAddFloat, token.Minus: opSubFloat, token.Star: opMulFloat, token.Slash: opDivFloat,
 }
 
 func isComparison(operator token.Kind) bool {
@@ -587,27 +725,30 @@ var conditions = map[token.Kind]condition{
 }
 
 // comparison compares two values, and returns the condition to be verified.
-func (c *compiler) comparison(n *ast.Binary, temporary register) condition {
-	if constant, ok := constantOf(n.Right); ok {
-		c.compareConstant(c.operand(n.Left, temporary), constant)
+func (c *compiler) comparison(n *ast.Binary, free int) condition {
+	if constant, ok := constantOf(n.Right); ok && n.Operands == types.IntType {
+		c.compareConstant(c.operand(n.Left, n.Operands, free), constant)
 	} else {
-		c.compare(c.operands(n.Left, n.Right, temporary))
+		c.compare(c.operands(n.Left, n.Right, n.Operands, free))
+	}
+	if n.Operands == types.FloatType {
+		switch n.Operator {
+		case token.Less:
+			return floatLess
+		case token.LessEqual:
+			return floatLessOrEqual
+		}
 	}
 	return conditions[n.Operator]
 }
 
-// branchIf jumps to a label if the value of a condition is the given one. No
-// temporary value is in use, or they are all in c.live.
-func (c *compiler) branchIf(expr ast.Expr, value bool, target *label) {
+// branchIf jumps to a label if the value of a condition is the given one.
+func (c *compiler) branchIf(expr ast.Expr, value bool, target *label, free int) {
 	if c.typeOf(expr) != types.BoolType {
 		fail("a condition")
 	}
-	temporary := register(0)
-	for _, r := range c.live {
-		temporary = max(temporary, r+1)
-	}
-	if n, ok := expr.(*ast.Unary); ok && n.Operator == token.Not {
-		c.branchIf(n.Operand, !value, target)
+	if n, ok := expr.(*ast.Unary); ok {
+		c.branchIf(n.Operand, !value, target, free)
 		return
 	}
 	n, ok := expr.(*ast.Binary)
@@ -616,22 +757,22 @@ func (c *compiler) branchIf(expr ast.Expr, value bool, target *label) {
 		// x && y is false as soon as x is false, and x || y true if x is true.
 		decisive := n.Operator == token.OrOr
 		if value == decisive {
-			c.branchIf(n.Left, value, target)
-			c.branchIf(n.Right, value, target)
+			c.branchIf(n.Left, value, target, free)
+			c.branchIf(n.Right, value, target, free)
 			return
 		}
 		end := newLabel()
-		c.branchIf(n.Left, decisive, end)
-		c.branchIf(n.Right, value, target)
+		c.branchIf(n.Left, decisive, end, free)
+		c.branchIf(n.Right, value, target, free)
 		c.bind(end)
 	case ok:
-		condition := c.comparison(n, temporary)
+		condition := c.comparison(n, free)
 		if !value {
 			condition = condition.opposite()
 		}
 		c.jumpIf(condition, target)
 	default:
-		if x := c.operand(expr, temporary); value {
+		if x := c.operand(expr, types.BoolType, free); value {
 			c.jumpIfNot0(x, target)
 		} else {
 			c.jumpIfZero(x, target)
@@ -639,29 +780,30 @@ func (c *compiler) branchIf(expr ast.Expr, value bool, target *label) {
 	}
 }
 
-func (c *compiler) functionCall(n *ast.Call, target, temporary register) {
+func (c *compiler) functionCall(n *ast.Call, target register, free int) {
 	f := c.callee(n)
-	inUse := slices.Clone(c.live)
+	parameters, inUse := f.Literal.Static.Parameters, slices.Clone(c.live)
 	for i, argument := range n.Arguments {
-		if c.typeOf(argument) != f.Literal.Static.Parameters[i] {
-			fail("an argument that must be converted")
-		}
-		r := temporary + register(i)
-		c.compute(argument, r, r)
+		r := temporary(free+i, parameters[i])
+		c.compute(argument, parameters[i], r, free+i)
 		c.live = append(c.live, r)
 	}
 	c.live = c.live[:len(inUse)]
 
 	// The function can use all the temporary registers.
 	for _, r := range inUse {
-		c.push(r, zero)
+		c.push(r, r)
 	}
-	for i := range n.Arguments {
-		c.move(register(i), temporary+register(i))
+	for i, t := range parameters {
+		c.move(temporary(i, t), temporary(free+i, t))
 	}
 	c.call(c.labelOf(f))
-	c.move(target, 0)
+	c.move(target, temporary(0, f.Literal.Static.Results[0]))
 	for _, r := range slices.Backward(inUse) {
-		c.pop(r, zero)
+		if r.isFloat() {
+			c.pop(r, floatScratch)
+		} else {
+			c.pop(r, zero)
+		}
 	}
 }

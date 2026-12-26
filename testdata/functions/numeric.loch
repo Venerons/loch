@@ -1,0 +1,67 @@
+// Functions that only work on numbers, which can be compiled to machine code: the
+// results must be the same as those of the interpreter.
+import "std/math"
+
+fn mix(n int, x float) float { return n * x - x / n }
+fn truncate(x float) int { return int(x) }
+fn root(n int) float { return math.sqrt(n) }
+
+// compare returns one bit for each comparison that is true.
+fn compare(a, b float) int {
+  var bits = 0
+  if a < b { bits += 1 }
+  if a <= b { bits += 2 }
+  if a > b { bits += 4 }
+  if a >= b { bits += 8 }
+  if a == b { bits += 16 }
+  if a != b { bits += 32 }
+  if !(a < b) { bits += 64 }
+  if !(a >= b) { bits += 128 }
+  return bits
+}
+
+// Two variables of different types can use the same place.
+fn blocks(n int) float {
+  var total = 0.0
+  for i in 0..<n {
+    if i % 2 == 0 {
+      var half = i * 0.5
+      total += half
+    } else {
+      var triple = i * 3
+      total += triple
+    }
+  }
+  return total
+}
+
+// The value of x / 2 is needed after the calls.
+fn nested(x float, n int) float {
+  if n == 0 { return x }
+  return x / 2 + nested(x + 1, n - 1) * nested(x - 1, n - 1)
+}
+
+fn divide(a, b int) int { return a / b } // expect runtime error: DivisionError
+
+var infinite = 1e300 * 1e300
+var nan = infinite - infinite
+
+println(mix(3, 1.5), mix(-2, 0.5))                           // expect: 4 -0.75
+println(root(2), root(-1))                                   // expect: 1.4142135623730951 nan
+println(blocks(7))                                           // expect: 33
+println(nested(3, 1), nested(3, 2))                          // expect: 9.5 69.5
+println(compare(1, 2), compare(2, 1), compare(2, 2))         // expect: 163 108 90
+println(compare(nan, 1), compare(1, nan), compare(nan, nan)) // expect: 224 224 224
+println(compare(0.0, -0.0), compare(infinite, 1))            // expect: 90 108
+println(truncate(2.9), truncate(-2.9))                       // expect: 2 -2
+println(truncate(-9223372036854775808.0))                    // expect: -9223372036854775808
+
+for x in [nan, infinite, 1e19] {
+  try { truncate(x) } catch e { println(e.message()) }
+}
+// expect: nan is too large for int
+// expect: inf is too large for int
+// expect: 1e+19 is too large for int
+
+println(divide(7, 2)) // expect: 3
+divide(1, 0)
