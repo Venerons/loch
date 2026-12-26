@@ -1,0 +1,50 @@
+// Arrays whose elements all have the same type are sorted in a faster way, which
+// must give the same results as the general one.
+import . "std/arrays"
+import "std/math"
+
+fn is_sorted(xs []any) bool {
+  for i in 1..<xs.length {
+    if xs[i - 1] > xs[i] { return false }
+  }
+  return true
+}
+
+// Enough elements for the algorithms to do more than with a few of them.
+var numbers []any = []
+var texts []any = []
+var fractions []any = []
+var x = 1
+for i in 0..<1000 {
+  x = x * 7919 % 10007
+  numbers.push(x - 5000)
+  texts.push("${x}")
+  fractions.push(x / 8)
+}
+println(is_sorted(numbers), is_sorted(numbers.sorted()), numbers.sorted().length) // expect: false true 1000
+println(is_sorted(texts.sorted()), is_sorted(fractions.sorted()))                 // expect: true true
+
+// Different types of numbers, and values of a declared type.
+type Size int
+var small byte = 2
+var mixed []any = [3, small, 1.5, -1]
+println(mixed.sorted(), [Size(3), Size(1), Size(2)].sorted()) // expect: [-1, 1.5, 2, 3] [1, 2, 3]
+var with_nil []any = [2, nil, 1]
+try { with_nil.sort() } catch e { println(e) } // expect: TypeError: cannot compare nil and int with <
+
+// NaN comes before the other numbers, and equal elements keep their order.
+println([2.5, math.nan, 1].sorted()) // expect: [nan, 1, 2.5]
+type Item struct {
+  key any
+  name string
+}
+var items = [Item{key: 2, name: "a"}, Item{key: 1, name: "b"}, Item{key: 2, name: "c"}, Item{key: 1, name: "d"}]
+fn names(items []Item) string {
+  return items.reduce("", fn (text, item) string { return text + item.name })
+}
+println(names(items.sorted_by(fn (i) any { return i.key }))) // expect: bdac
+items[0].key = 2.0
+items[1].key = small
+println(names(items.sorted_by(fn (i) any { return i.key })))  // expect: dabc
+println(names(items.sorted_by(fn (i) string { return "" })))  // expect: abcd
+println(names(items.sorted_by(fn (i) float { return -1.5 }))) // expect: abcd

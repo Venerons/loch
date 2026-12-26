@@ -262,7 +262,22 @@ func (in *Interpreter) shuffle(elements []Value) {
 // sorted returns a sorted copy of some elements.
 func (in *Interpreter) sorted(pos token.Position, elements []Value) []Value {
 	elements = slices.Clone(elements)
-	slices.SortStableFunc(elements, func(x, y Value) int { return in.compare(pos, x, y) })
+	var t *types.Type // that all the elements have, or nil
+	for i, element := range elements {
+		if i > 0 && element.typ != t {
+			t = nil
+			break
+		}
+		t = element.typ
+	}
+	compare := in.comparison(pos, t)
+	if t == types.IntType || t == types.StringType {
+		// Nobody can tell the difference between two equal elements, so a faster
+		// algorithm, which can exchange them, gives the same result.
+		slices.SortFunc(elements, compare)
+	} else {
+		slices.SortStableFunc(elements, compare)
+	}
 	return elements
 }
 
@@ -271,10 +286,18 @@ func (in *Interpreter) sorted(pos token.Position, elements []Value) []Value {
 func (in *Interpreter) sortedBy(pos token.Position, array, key Value) []Value {
 	type item struct{ key, element Value }
 	var items []item
+	var t *types.Type // that all the keys have, or nil
 	for x := range elementsOf(array) {
-		items = append(items, item{in.callback(pos, key, x), x})
+		k := in.callback(pos, key, x)
+		if len(items) == 0 {
+			t = k.typ
+		} else if k.typ != t {
+			t = nil
+		}
+		items = append(items, item{k, x})
 	}
-	slices.SortStableFunc(items, func(x, y item) int { return in.compare(pos, x.key, y.key) })
+	compare := in.comparison(pos, t)
+	slices.SortStableFunc(items, func(x, y item) int { return compare(x.key, y.key) })
 	elements := make([]Value, len(items))
 	for i, item := range items {
 		elements[i] = item.element
@@ -290,6 +313,21 @@ func (in *Interpreter) sortedWith(pos token.Position, elements []Value, function
 		return cmp.Compare(in.callback(pos, function, x, y).asInt(), 0)
 	})
 	return elements
+}
+
+// comparison returns the function that compares values to sort them, given the type
+// that they all have, or nil if there is none. For the most common types, it does
+// not need to examine the types of the values, as compare does each time.
+func (in *Interpreter) comparison(pos token.Position, t *types.Type) func(x, y Value) int {
+	switch t {
+	case types.IntType:
+		return func(x, y Value) int { return cmp.Compare(x.asInt(), y.asInt()) }
+	case types.FloatType:
+		return func(x, y Value) int { return cmp.Compare(x.asFloat(), y.asFloat()) }
+	case types.StringType:
+		return func(x, y Value) int { return strings.Compare(x.asString(), y.asString()) }
+	}
+	return func(x, y Value) int { return in.compare(pos, x, y) }
 }
 
 // compare returns a negative number if x < y, a positive one if x > y, and 0 if
