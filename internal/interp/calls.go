@@ -182,6 +182,12 @@ func newInvocation(function *Function, arguments []Value) invocation {
 	if function.code == nil {
 		return invocation{function: function, arguments: arguments}
 	}
+	return invocation{function: function, frame: newCallFrame(function, arguments)}
+}
+
+// newCallFrame returns the frame for a call to a function written in Loch, with
+// arguments that have already been verified, which are copied.
+func newCallFrame(function *Function, arguments []Value) *frame {
 	f := function.code.newFrame(function)
 	parameters := f.locals
 	if function.isMethod {
@@ -196,7 +202,7 @@ func newInvocation(function *Function, arguments []Value) invocation {
 	}
 	copy(parameters, arguments)
 	f.moveToCells()
-	return invocation{function: function, frame: f}
+	return f
 }
 
 // translateCallee returns a function that evaluates the function of a call. In

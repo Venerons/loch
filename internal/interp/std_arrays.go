@@ -125,7 +125,7 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			return slices.DeleteFunc(slices.Clone(arguments[0].asArray().elements), Value.isNil)
 		}),
 		"map_all": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			var changed []Value
+			changed := make([]Value, 0, len(arguments[0].asArray().elements))
 			for x := range elementsOf(arguments[0]) {
 				changed = append(changed, in.callback(pos, arguments[1], x))
 			}
@@ -201,8 +201,19 @@ func (in *Interpreter) resultType() *types.Type {
 // callback calls a function received as an argument, and returns its result.
 // The checker, or checkArguments, has verified that its type is exactly the
 // required one, so neither the arguments nor the result need to be checked.
+//
+// This is called for each element of an array. A function written in Loch only
+// needs a copy of the arguments in its frame, so Go can keep the slice on the
+// stack, without allocating memory. One written in Go could keep the slice, and
+// receives its own.
 func (in *Interpreter) callback(pos token.Position, function Value, arguments ...Value) Value {
-	return in.result(pos, newInvocation(function.asFunction(), arguments), pos)
+	call := invocation{function: function.asFunction()}
+	if call.function.code != nil {
+		call.frame = newCallFrame(call.function, arguments)
+	} else {
+		call.arguments = slices.Clone(arguments)
+	}
+	return in.result(pos, call, pos)
 }
 
 // elementsOf returns the elements of an array one by one. Like the for statement
