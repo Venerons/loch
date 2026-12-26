@@ -1,0 +1,253 @@
+// The programs that compare Loch with other languages: see README.md.
+//
+//   loch run bench.loch NAME SIZE TIMES
+//
+// It prints the result of the program and, for each time, the milliseconds.
+import . "std/arrays"
+import "std/math"
+import "std/os"
+import . "std/strings"
+import "std/time"
+
+fn fib(n int) int {
+  if n < 2 { return n }
+  return fib(n - 1) + fib(n - 2)
+}
+
+fn loop(n int) int {
+  var total = 0
+  for i in 0..<n { total = (total * 31 + i) % 1000003 }
+  return total
+}
+
+fn mandelbrot(n int) int {
+  var inside = 0
+  for row in 0..<n {
+    var b = 2.0 * row / n - 1
+    for column in 0..<n {
+      var a = 3.0 * column / n - 2
+      var x, y = 0.0, 0.0
+      var steps = 0
+      for steps < 50 && x * x + y * y <= 4 {
+        var next = x * x - y * y + a
+        y = 2 * x * y + b
+        x = next
+        steps++
+      }
+      if steps == 50 { inside++ }
+    }
+  }
+  return inside
+}
+
+type Body struct { x, y, z, vx, vy, vz, mass float }
+
+fn energy(bodies []Body) float {
+  var total = 0.0
+  for i, a in bodies {
+    total += 0.5 * a.mass * (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz)
+    for j := i + 1; j < bodies.length; j++ {
+      var b = bodies[j]
+      var dx = a.x - b.x
+      var dy = a.y - b.y
+      var dz = a.z - b.z
+      total -= a.mass * b.mass / math.sqrt(dx * dx + dy * dy + dz * dz)
+    }
+  }
+  return total
+}
+
+fn nbody(n int) int {
+  var bodies = [
+    Body{x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 40},
+    Body{x: 5, y: 1, z: 0.1, vx: 0.5, vy: 2.5, vz: 0, mass: 0.04},
+    Body{x: 8, y: -4, z: 0.3, vx: 1, vy: 1.8, vz: 0.1, mass: 0.01},
+    Body{x: -13, y: 15, z: 0.2, vx: -1, vy: -0.9, vz: 0, mass: 0.002},
+    Body{x: 15, y: -26, z: 0.2, vx: 1, vy: 0.6, vz: -0.1, mass: 0.002},
+  ]
+  var dt = 0.01
+  for step in 0..<n {
+    for i := 0; i < bodies.length; i++ {
+      var a = bodies[i]
+      for j := i + 1; j < bodies.length; j++ {
+        var b = bodies[j]
+        var dx = a.x - b.x
+        var dy = a.y - b.y
+        var dz = a.z - b.z
+        var squared = dx * dx + dy * dy + dz * dz
+        var force = dt / (squared * math.sqrt(squared))
+        a.vx -= dx * b.mass * force
+        a.vy -= dy * b.mass * force
+        a.vz -= dz * b.mass * force
+        b.vx += dx * a.mass * force
+        b.vy += dy * a.mass * force
+        b.vz += dz * a.mass * force
+      }
+    }
+    for b in bodies {
+      b.x += dt * b.vx
+      b.y += dt * b.vy
+      b.z += dt * b.vz
+    }
+  }
+  return math.floor(energy(bodies) * 1000000)
+}
+
+fn sieve(n int) int {
+  var composite []bool = []
+  for i in 0..<n { composite.push(false) }
+  var count = 0
+  for i in 2..<n {
+    if !composite[i] {
+      count++
+      for j := i * i; j < n; j += i { composite[j] = true }
+    }
+  }
+  return count
+}
+
+fn new_matrix(n int, seed int) [][]float {
+  var rows [][]float = []
+  for i in 0..<n {
+    var row []float = []
+    for j in 0..<n { row.push((i * seed + j) % 10) }
+    rows.push(row)
+  }
+  return rows
+}
+
+fn matrix(n int) int {
+  var a = new_matrix(n, 3)
+  var b = new_matrix(n, 7)
+  var trace = 0.0
+  for i in 0..<n {
+    var row = a[i]
+    var result []float = []
+    for j in 0..<n {
+      var sum = 0.0
+      for k in 0..<n { sum += row[k] * b[k][j] }
+      result.push(sum)
+    }
+    trace += result[i]
+  }
+  return int(trace)
+}
+
+type Node struct { left, right ?Node }
+
+fn new_tree(depth int) Node {
+  if depth == 0 { return Node{} }
+  return Node{left: new_tree(depth - 1), right: new_tree(depth - 1)}
+}
+
+fn (n Node) size() int {
+  var left = n.left
+  var right = n.right
+  if left == nil || right == nil { return 1 }
+  return 1 + left.size() + right.size()
+}
+
+fn trees(n int) int {
+  var total = 0
+  for i in 0..<n { total += new_tree(12).size() }
+  return total
+}
+
+fn maps(n int) int {
+  var counts map[string]int = {}
+  var x = 1
+  for i in 0..<n {
+    x = x * 7919 % 1000003
+    var key = "k${x % 5000}"
+    counts[key] = (counts[key] ?? 0) + 1
+  }
+  var total = 0
+  for key, count in counts { total += key.length * count }
+  return total
+}
+
+fn strings(n int) int {
+  var parts []string = []
+  for i in 0..<n { parts.push("item${i % 1000}") }
+  var text = parts.join(",").upper().replace("ITEM1", "x")
+  var total = 0
+  for part in text.split(",") {
+    if part.starts_with("x") { total += part.length }
+  }
+  return total
+}
+
+type Item struct { key, value int }
+
+fn sorting(n int) int {
+  var numbers []int = []
+  var items []Item = []
+  var x = 1
+  for i in 0..<n {
+    x = x * 7919 % 1000003
+    numbers.push(x)
+    items.push(Item{key: x, value: i})
+  }
+  numbers.sort()
+  items.sort_by(fn (item) int { return item.key })
+  var total = 0
+  for i in 0..<n { total = (total * 31 + numbers[i] + items[i].key) % 1000003 }
+  return total
+}
+
+fn closures(n int) int {
+  var xs []int = []
+  for i in 0..<n { xs.push(i) }
+  return xs
+    .map_all(fn (x) int { return x * 2 })
+    .filter(fn (x) bool { return x % 3 == 0 })
+    .reduce(0, fn (a, b) int { return a + b })
+}
+
+fn numbers_to(n int) iter[int] {
+  for i in 0..<n { yield i }
+}
+
+fn evens(numbers iter[int]) iter[int] {
+  for i in numbers {
+    if i % 2 == 0 { yield i }
+  }
+}
+
+fn generators(n int) int {
+  var total = 0
+  for i in evens(numbers_to(n)) { total += i }
+  return total
+}
+
+var programs map[string]fn(int) int = {
+  fib: fib,
+  loop: loop,
+  mandelbrot: mandelbrot,
+  nbody: nbody,
+  sieve: sieve,
+  matrix: matrix,
+  trees: trees,
+  maps: maps,
+  strings: strings,
+  sorting: sorting,
+  closures: closures,
+  generators: generators,
+}
+
+var name = os.args()[0]
+var size = int(os.args()[1])
+var run = programs[name]
+if run == nil {
+  println("unknown program ${name}")
+  os.exit(2)
+} else {
+  var result = 0
+  var times []float = []
+  for i in 0..<int(os.args()[2]) {
+    var start = time.clock()
+    result = run(size)
+    times.push((time.clock() - start) * 1000)
+  }
+  println(result, times.join(" "))
+}

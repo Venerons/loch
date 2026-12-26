@@ -39,6 +39,7 @@ internal/stdlib/   standard library modules, as .loch files that declare the fun
 testdata/          Loch test scripts with expected output
 examples/          real programs written in Loch, one for each directory
 benchmarks/        a Loch program that measures the speed of the interpreter
+                   (compare/ compares it with other languages, with Docker)
 ```
 
 The checker records the types that it finds in the fields `Static` of the syntax tree, and the interpreter relies on them: a program must always be checked before it is executed. Both use the types of `internal/types`.
