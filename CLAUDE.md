@@ -71,7 +71,13 @@ Stage 7 translates each node of the syntax tree once into a Go function (a closu
 4. direct operations where the checker knows the types, such as two `int` operands;
 5. combined operations, only where the benchmarks show a benefit: operands that are local variables or literals, and the update of a local `int`.
 
-The result is that `fib` is 6 times as fast as before, and `loop` more than 30 times. After a change to the interpreter, run `loch run benchmarks/main.loch` and compare the times with those of the previous version, on the same computer. The start of the interpreter must continue to take only a few milliseconds. These optimizations were tried and rejected, because they gained too little for the code they need: remembering the last method found by each call, a separate path for the calls of a plain name, and an `if` without `else` as a special case.
+The result is that `fib` is 6 times as fast as before, and `loop` more than 30 times. After a change to the interpreter, run `loch run benchmarks/main.loch` and compare the times with those of the previous version, on the same computer. The start of the interpreter must continue to take only a few milliseconds. These optimizations were tried and rejected, because they gained too little for the code they need: remembering the last method found by each call, a separate path for the calls of a plain name, an `if` without `else` as a special case, passing positions by pointer, an `outcome` without the text of the label, and a `Value` of 24 bytes instead of 32, which requires `unsafe`.
+
+`cmd/loch/default.pgo` is a profile of the benchmarks, which `go build` uses by itself to optimize the interpreter (profile-guided optimization). It is not necessary to update it at every change: an old profile only makes the optimization less effective. To create it again, after important changes to the interpreter, run this command from the root of the repository. `-trimpath` makes the paths of the source files independent of the computer.
+
+```
+go test ./cmd/loch -trimpath -run '^$' -bench Interpreter -benchtime 5x -o /dev/null -cpuprofile cmd/loch/default.pgo
+```
 
 **Current status:** all the stages completed, and the planned modules of the standard library: `std/errors`, `std/sync`, `std/time`, `std/math`, `std/random`, `std/strings`, `std/arrays`, `std/os`, `std/io`, `std/json`, `std/fmt` and `std/cli`. Update this line when something is added.
 

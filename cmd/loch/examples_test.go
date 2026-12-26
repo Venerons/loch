@@ -14,13 +14,13 @@ import (
 
 // runExample executes one of the programs in the directory examples, and returns
 // all its output and its exit status. The programs must be valid in strict mode.
-func runExample(t *testing.T, path string, arguments ...string) (output string, status int) {
+func runExample(t testing.TB, path string, arguments ...string) (output string, status int) {
 	t.Helper()
 	return runExampleWithInput(t, path, "", arguments...)
 }
 
 // runExampleWithInput is like runExample, but it also provides the standard input.
-func runExampleWithInput(t *testing.T, path, input string, arguments ...string) (output string, status int) {
+func runExampleWithInput(t testing.TB, path, input string, arguments ...string) (output string, status int) {
 	t.Helper()
 	program, err := loader.New().Load(filepath.Join("..", "..", "examples", path))
 	if err != nil {
@@ -379,6 +379,15 @@ func TestBenchmarks(t *testing.T) {
 	}
 	if output, status := runExample(t, path, "fibs"); status != 2 || output != "unknown benchmark fibs\n" {
 		t.Errorf("got status %d and output\n%s", status, output)
+	}
+}
+
+// BenchmarkInterpreter executes the program that measures the speed of the
+// interpreter. It is used to create the file default.pgo, from which "go build"
+// learns what is worth optimizing: see CLAUDE.md.
+func BenchmarkInterpreter(b *testing.B) {
+	for b.Loop() {
+		runExample(b, "../benchmarks/main.loch")
 	}
 }
 
