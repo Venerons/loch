@@ -145,6 +145,14 @@ func floatOperation(operator token.Kind, x, y float64) (result float64, ok bool)
 
 // equal implements the == operator (SPEC.md, "Comparison").
 func (in *Interpreter) equal(pos token.Position, x, y Value) bool {
+	if x.typ == y.typ { // the most common cases, which need no other examination
+		switch x.typ {
+		case types.IntType:
+			return x.asInt() == y.asInt()
+		case types.StringType:
+			return x.asString() == y.asString()
+		}
+	}
 	if result, ok := in.equalityMetamethod(pos, x, y); ok {
 		return result
 	}
