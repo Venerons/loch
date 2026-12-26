@@ -33,6 +33,9 @@ type Function struct {
 	isMethod bool
 	receiver Value
 
+	// generic is set for generic functions. They can only be called after giving
+	// them the type arguments, which instance contains: see instantiate.
+	generic *types.Generic
 	// instance contains the type arguments, if the function is generic, is a
 	// method of a generic type or was created by one of them.
 	instance *types.Instance

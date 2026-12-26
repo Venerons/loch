@@ -18,14 +18,40 @@ func (f *frame) actual(t *types.Type) *types.Type {
 }
 
 // instantiate gives to a generic function the type arguments found by the
-// checker.
-func (in *Interpreter) instantiate(generic Value, instance *types.Instance, f *frame) Value {
-	if current := f.function.instance; current != nil {
+// checker. They are explicit if the program has written them in brackets.
+func (in *Interpreter) instantiate(pos token.Position, generic *Function, instance *types.Instance, explicit bool, f *frame) *Function {
+	if current := f.function.instance; current != nil && instance != nil {
 		instance = current.ActualInstance(instance)
 	}
-	function := *generic.asFunction()
+	if instance == nil || instance.Generic != generic.generic {
+		instance = instantiateAgain(pos, generic.generic, instance, explicit)
+	}
+	function := *generic
 	function.typ, function.instance = instance.Type, instance
-	return functionValue(&function)
+	return &function
+}
+
+// instantiateAgain returns the instance to use when a function that has already
+// been checked calls a generic one, and the interactive session has declared the
+// latter again in the meantime. The old instance is nil if it was not generic.
+//
+// If the number of type parameters has not changed, neither do the arguments:
+// probably, only the body of the function is different. Otherwise they are any,
+// as in the dynamic code, unless the program has written them.
+func instantiateAgain(pos token.Position, g *types.Generic, old *types.Instance, explicit bool) *types.Instance {
+	arguments := slices.Repeat([]*types.Type{types.AnyType}, len(g.Parameters))
+	if old != nil && len(old.Arguments) == len(g.Parameters) {
+		arguments = old.Arguments
+	} else if explicit {
+		throw(pos, types.TypeError, "wrong number of type arguments for %s: %d instead of %d", g.Name, len(old.Arguments), len(g.Parameters))
+	}
+	instance := g.Instantiate(arguments)
+	for i, parameter := range g.Parameters {
+		if constraint := instance.Actual(parameter.Constraint); !arguments[i].Satisfies(constraint) {
+			throw(pos, types.TypeError, "%v does not satisfy %v, the constraint of %s", arguments[i], constraint, parameter.Name)
+		}
+	}
+	return instance
 }
 
 // hasType reports whether a value is of the given type, without converting it.

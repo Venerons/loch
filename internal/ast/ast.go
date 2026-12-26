@@ -428,6 +428,7 @@ type (
 		At
 		Name           string
 		TypeParameters []TypeParameter
+		Generic        *types.Generic // nil if there are no type parameters
 		Function       *FunctionLit
 		Exported       bool
 		Location       *Location

@@ -344,11 +344,12 @@ func (in *Interpreter) translateIndex(n *ast.Index) evaluator {
 	pos, object := n.Pos(), in.translate(n.Object)
 	if instance := n.Instance; instance != nil {
 		return func(f *frame) Value {
-			function := object(f)
-			if function.kind() != types.Function { // the interactive session can declare the name again
-				throw(pos, types.TypeError, "%s does not accept type arguments", function.typeName())
+			value := object(f)
+			if value.kind() != types.Function || value.asFunction().generic == nil {
+				// The interactive session has declared the name again.
+				throw(pos, types.TypeError, "%s does not accept type arguments", value.typeName())
 			}
-			return in.instantiate(function, instance, f)
+			return functionValue(in.instantiate(pos, value.asFunction(), instance, true, f))
 		}
 	}
 	if index := in.directIndex(n); index != nil {

@@ -88,6 +88,18 @@ func TestInteract(t *testing.T) {
 			"fn g() string { return \"a\" }\nf()\nvar id = 5\nh()\n",
 			"> > > > > > TypeError: cannot add string and int\n  at f (input:1:21)\n  at input:1:2\n" +
 				"> > TypeError: int does not accept type arguments\n  at h (input:1:19)\n  at input:1:2\n> \n"},
+		{"generic functions", "fn g[T any](x T) []T { return [x] }\nfn f(x int) []int { return g(x) }\nfn h() { return g[string](\"a\") }\nfn u(x) { return x.g() }\n" +
+			"fn g[T any](x T) []T { return [x, x] }\nf(1)\ntypeof(h())\nu(2)\n" +
+			"fn g[T number](x T) []T { return [x * 2] }\nf(1)\nh()\n" +
+			"fn g[T, U any](x T) []T { return [] }\ntypeof(u(1))\nh()\n" +
+			"fn g(x int) []int { return [x] }\nf(1)\nh()\n",
+			"> > > > > > [1, 1]\n> \"[]string\"\n> [2, 2]\n" +
+				"> > [2]\n> TypeError: string does not satisfy number, the constraint of T\n  at h (input:1:18)\n  at input:1:2\n" +
+				"> > \"[]any\"\n> TypeError: wrong number of type arguments for g: 1 instead of 2\n  at h (input:1:18)\n  at input:1:2\n" +
+				"> > [1]\n> TypeError: fn(int) []int does not accept type arguments\n  at h (input:1:18)\n  at input:1:2\n> \n"},
+		{"functions that become generic", "import . \"std/arrays\"\nfn g(x int) int { return x }\nfn f() { return g(1) }\nfn h() { return [1].has(1) }\n" +
+			"fn g[T any](x T) []T { return [x] }\nfn has[T any](xs []T, x T) string { return typeof(xs) }\nf()\nh()\n",
+			"> > > > > > > [1]\n> \"[]int\"\n> \n"},
 		{"short declarations", "max, a := 1, 2\nmax, b := 3, 4\nmax + a + b\nmin(a, b)\n", "> > > 9\n> 2\n> \n"},
 		{"rejected import", "import \"./wrong\"\nimport \"./wrong\"\n",
 			"> check error: undefined: x\n> check error: undefined: x\n> \n"},

@@ -49,8 +49,8 @@ func (c *Checker) declareFunction(n *ast.FunctionDecl, s *scope) {
 		c.constraints(n.TypeParameters, sym.generic.Parameters, inner)
 	}
 	sym.typ = c.functionType(n.Function, nil, inner)
-	if sym.generic != nil {
-		sym.generic.Type = sym.typ
+	if n.Generic = sym.generic; n.Generic != nil {
+		n.Generic.Type = sym.typ
 	}
 	if n.Function.Body == nil {
 		// The name of the file is the path of the module.

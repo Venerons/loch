@@ -122,9 +122,9 @@ func (in *Interpreter) translateCall(n *ast.Call) func(f *frame) invocation {
 
 		function := c.value.asFunction()
 		// In x.f(...), if x is dynamic, the instance is that of the function f,
-		// but x may have a member f.
-		if instance != nil && function.typ == instance.Generic.Type {
-			function = in.instantiate(c.value, instance, f).asFunction()
+		// but x may have a member f, which is not generic.
+		if function.generic != nil && function.instance == nil {
+			function = in.instantiate(pos, function, instance, false, f)
 		}
 		if function.code == nil || function.typ.Variadic || spread {
 			list := make([]Value, 0, count+1)
