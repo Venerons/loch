@@ -50,7 +50,7 @@ func (in *Interpreter) findMember(pos token.Position, x Value, name string) (val
 	case types.Array:
 		return arrayMember(x, name)
 	case types.Map:
-		value, found = in.mapMember(x, name)
+		value, found = mapMember(x, name)
 		if !found && x.typ.IsObject() {
 			value, found = x.asMap().get(stringValue(name))
 		}
@@ -105,104 +105,151 @@ func stringMember(s, name string) (value Value, found bool) {
 }
 
 func arrayMember(x Value, name string) (value Value, found bool) {
-	a := x.asArray()
+	array := x.asArray()
 	switch name {
 	case "length":
-		return intValue(int64(len(a.elements))), true
-	case "get":
-		return builtinMethod(x, name, func(_ token.Position, arguments []Value) []Value {
-			i := arguments[0].asInt()
-			if i < 0 || i >= int64(len(a.elements)) {
-				return []Value{nilValue}
-			}
-			return []Value{a.elements[i]}
-		})
+		return intValue(int64(len(array.elements))), true
 	case "push":
 		return builtinMethod(x, name, func(_ token.Position, values []Value) []Value {
-			a.elements = append(a.elements, values...)
+			array.elements = append(array.elements, values...)
 			return nil
 		})
+	}
+	return arrayMethod(name).of(x, name)
+}
+
+func mapMember(x Value, name string) (value Value, found bool) {
+	if name == "length" {
+		return intValue(int64(x.asMap().length())), true
+	}
+	return mapMethod(name).of(x, name)
+}
+
+// collectionMethod is a method that all the arrays, or all the maps, have. It
+// receives the object x and the arguments, which have already been verified and
+// are at most two: those that the method does not have are nil. The result is
+// ignored if the type of the method has none.
+//
+// Most calls execute it directly, without creating a function that remembers x,
+// nor slices for the arguments and the results: see directCall. The only method
+// with any number of arguments is push, which is apart: see directPush.
+type collectionMethod func(pos token.Position, x, first, second Value) Value
+
+// of returns the method as a function that remembers its object. It is not found
+// if the method is nil.
+func (method collectionMethod) of(x Value, name string) (value Value, found bool) {
+	if method == nil {
+		return nilValue, false
+	}
+	hasResult := len(x.typ.BuiltinMember(name).Results) > 0
+	return builtinMethod(x, name, func(pos token.Position, arguments []Value) []Value {
+		var both [2]Value
+		copy(both[:], arguments)
+		result := method(pos, x, both[0], both[1])
+		if !hasResult {
+			return nil
+		}
+		return []Value{result}
+	})
+}
+
+// arrayMethod returns the method of arrays with the given name, or nil if there
+// is none.
+func arrayMethod(name string) collectionMethod {
+	switch name {
+	case "get":
+		return func(_ token.Position, x, index, _ Value) Value {
+			elements, i := x.asArray().elements, index.asInt()
+			if i < 0 || i >= int64(len(elements)) {
+				return nilValue
+			}
+			return elements[i]
+		}
 	case "pop":
-		return builtinMethod(x, name, func(pos token.Position, _ []Value) []Value {
+		return func(pos token.Position, x, _, _ Value) Value {
+			a := x.asArray()
 			if len(a.elements) == 0 {
 				throw(pos, types.IndexError, "pop on an empty array")
 			}
 			last := len(a.elements) - 1
 			value := a.elements[last]
 			a.elements = slices.Delete(a.elements, last, last+1)
-			return []Value{value}
-		})
+			return value
+		}
 	case "insert":
-		return builtinMethod(x, name, func(pos token.Position, arguments []Value) []Value {
+		return func(pos token.Position, x, index, value Value) Value {
+			a := x.asArray()
 			// Inserting at the end is allowed, hence the + 1.
-			i := checkIndex(pos, arguments[0], len(a.elements)+1)
-			a.elements = slices.Insert(a.elements, i, arguments[1])
-			return nil
-		})
+			i := checkIndex(pos, index, len(a.elements)+1)
+			a.elements = slices.Insert(a.elements, i, value)
+			return nilValue
+		}
 	case "remove":
-		return builtinMethod(x, name, func(pos token.Position, arguments []Value) []Value {
-			i := checkIndex(pos, arguments[0], len(a.elements))
+		return func(pos token.Position, x, index, _ Value) Value {
+			a := x.asArray()
+			i := checkIndex(pos, index, len(a.elements))
 			value := a.elements[i]
 			a.elements = slices.Delete(a.elements, i, i+1)
-			return []Value{value}
-		})
+			return value
+		}
 	case "clear":
-		return builtinMethod(x, name, func(token.Position, []Value) []Value {
-			a.elements = nil
-			return nil
-		})
+		return func(_ token.Position, x, _, _ Value) Value {
+			x.asArray().elements = nil
+			return nilValue
+		}
 	}
-	return nilValue, false
+	return nil
 }
 
-func (in *Interpreter) mapMember(x Value, name string) (value Value, found bool) {
-	m := x.asMap()
+// mapMethod returns the method of maps with the given name, or nil if there is
+// none.
+func mapMethod(name string) collectionMethod {
 	switch name {
-	case "length":
-		return intValue(int64(m.length())), true
 	case "get":
-		return builtinMethod(x, name, func(pos token.Position, arguments []Value) []Value {
-			value, _ := m.get(checkKey(pos, arguments[0]))
-			return []Value{value}
-		})
+		return func(pos token.Position, x, key, _ Value) Value {
+			value, _ := x.asMap().get(checkKey(pos, key))
+			return value
+		}
 	case "set":
-		return builtinMethod(x, name, func(pos token.Position, arguments []Value) []Value {
-			in.setIndex(pos, x, arguments[0], arguments[1])
-			return nil
-		})
+		return func(pos token.Position, x, key, value Value) Value {
+			x.asMap().set(checkKey(pos, key), value)
+			return nilValue
+		}
 	case "has":
-		return builtinMethod(x, name, func(pos token.Position, arguments []Value) []Value {
-			_, found := m.get(checkKey(pos, arguments[0]))
-			return []Value{boolValue(found)}
-		})
+		return func(pos token.Position, x, key, _ Value) Value {
+			_, found := x.asMap().get(checkKey(pos, key))
+			return boolValue(found)
+		}
 	case "delete":
-		return builtinMethod(x, name, func(pos token.Position, arguments []Value) []Value {
-			m.delete(checkKey(pos, arguments[0]))
-			return nil
-		})
+		return func(pos token.Position, x, key, _ Value) Value {
+			x.asMap().delete(checkKey(pos, key))
+			return nilValue
+		}
 	case "keys":
-		return builtinMethod(x, name, func(token.Position, []Value) []Value {
+		return func(_ token.Position, x, _, _ Value) Value {
+			m := x.asMap()
 			var keys []Value
 			for entry := m.first(); entry != nil; entry = m.after(entry) {
 				keys = append(keys, entry.key)
 			}
-			return []Value{arrayValue(types.ArrayOf(x.typ.Key), keys)}
-		})
+			return arrayValue(types.ArrayOf(x.typ.Key), keys)
+		}
 	case "values":
-		return builtinMethod(x, name, func(token.Position, []Value) []Value {
+		return func(_ token.Position, x, _, _ Value) Value {
+			m := x.asMap()
 			var values []Value
 			for entry := m.first(); entry != nil; entry = m.after(entry) {
 				values = append(values, entry.value)
 			}
-			return []Value{arrayValue(types.ArrayOf(x.typ.Element), values)}
-		})
+			return arrayValue(types.ArrayOf(x.typ.Element), values)
+		}
 	case "clear":
-		return builtinMethod(x, name, func(token.Position, []Value) []Value {
-			m.clear()
-			return nil
-		})
+		return func(_ token.Position, x, _, _ Value) Value {
+			x.asMap().clear()
+			return nilValue
+		}
 	}
-	return nilValue, false
+	return nil
 }
 
 // checkIndex verifies that index is an integer from 0 to length - 1.

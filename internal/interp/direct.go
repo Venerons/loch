@@ -1,6 +1,8 @@
 package interp
 
 import (
+	"fmt"
+
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
@@ -354,6 +356,51 @@ func (in *Interpreter) directIndex(n *ast.Index) direct[int64] {
 		return nil
 	}
 	return in.translateInt(n.Key)
+}
+
+// directCall translates a call x.method(...), if x is certainly an array or a map
+// and the method is one of those that all of them have. In the other cases, and
+// for push, it returns nil. The checker has verified that the result is used only
+// if there is one.
+func (in *Interpreter) directCall(n *ast.Call) evaluator {
+	selector, ok := n.Function.(*ast.Selector)
+	if !ok || selector.ObjectType == nil || n.Spread {
+		return nil
+	}
+	t, name := selector.ObjectType, selector.Name
+	var method collectionMethod
+	switch t.Kind {
+	case types.Array:
+		method = arrayMethod(name)
+	case types.Map:
+		method = mapMethod(name)
+	}
+	if method == nil || t.Member(name) != nil { // a declared type can have its own
+		return nil
+	}
+	parameters := t.BuiltinMember(name).Parameters
+	if len(n.Arguments) != len(parameters) {
+		return nil // a single call can give both the arguments
+	}
+
+	type argument struct {
+		value evaluator
+		typ   *types.Type
+		where string
+	}
+	pos, object := n.Pos(), in.translate(selector.Object)
+	arguments := [2]argument{{constant(nilValue), types.AnyType, ""}, {constant(nilValue), types.AnyType, ""}}
+	for i, parameter := range parameters {
+		arguments[i] = argument{in.translateValue(n.Arguments[i], pos), parameter, fmt.Sprintf("argument %d of %s", i+1, name)}
+	}
+	first, second := arguments[0], arguments[1]
+	return func(f *frame) Value {
+		x := object(f)
+		a, b := first.value(f), second.value(f)
+		a = store(pos, a, f.actual(first.typ), first.where)
+		b = store(pos, b, f.actual(second.typ), second.where)
+		return method(pos, x, a, b)
+	}
 }
 
 // directPush translates the statement x.push(values), if x is certainly an array.

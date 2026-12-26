@@ -1,0 +1,89 @@
+// The interpreter has a faster way to call the methods of arrays and maps, when
+// it knows the types. The results must be the same as in general, which is what
+// happens when the object is dynamic or the method is used as a value.
+fn index() int { return 1 }
+
+var xs = [10, 20, 30]
+var dynamic any = xs
+println(xs.get(index()), dynamic.get(index()), xs.get(3), xs.get(-1)) // expect: 20 20 nil nil
+println(xs.pop(), dynamic.pop(), xs)                                  // expect: 30 20 [10]
+xs.insert(0, 5)
+xs.insert(xs.length, 40)
+dynamic.insert(1, 7)
+println(xs, xs.remove(index()), dynamic.remove(0), xs) // expect: [10, 40] 7 5 [10, 40]
+
+// Methods as values remember their object.
+var get, pop, push = xs.get, xs.pop, xs.push
+push(50, 60)
+println(get(2), pop(), xs) // expect: 50 60 [10, 40, 50]
+xs.clear()
+println(xs, get(0)) // expect: [] nil
+
+var m map[string]float = {}
+var small byte = 2
+m.set("a", 1)
+m.set("b", small)
+println(m, typeof(m["a"]), typeof(m.get("b")))      // expect: {a: 1, b: 2} float float
+println(m.has("a"), m.has("c"), m.get("c") ?? -1.0) // expect: true false -1
+println(m.keys(), m.values(), typeof(m.values()))   // expect: ["a", "b"] [1, 2] []float
+m.delete("a")
+var has = m.has
+println(has("a"), has("b"), m) // expect: false true {b: 2}
+m.clear()
+println(m.length, m) // expect: 0 {}
+
+// A single call can give both arguments.
+fn entry() (string, float) { return "x", 1.5 }
+m.set(entry())
+println(m) // expect: {x: 1.5}
+
+// The key is converted to the type of those of the map.
+var by_number map[float]string = {}
+by_number.set(1, "one")
+println(by_number.has(1), typeof(by_number.keys()[0])) // expect: true float
+
+// An object can have an entry with the name of a method, which is not called.
+var o = {has: 1, name: "x"}
+println(o.has("name"), o["has"]) // expect: true 1
+
+// A declared type can have its own methods, and use the others.
+type Stack []int
+
+fn (s Stack) pop() int { return -1 }
+
+var stack = Stack([1, 2])
+println(stack.pop(), stack.get(1), stack.length) // expect: -1 2 2
+
+// Optional objects, and generic functions.
+var none ?[]int = nil
+var some ?map[string]float = m
+println(none?.get(0), some?.has("x"), some?.get("x")) // expect: nil true 1.5
+fn take[T any](values []T, instead T) T {
+  return if values.length > 0 { values.pop() } else { instead }
+}
+var floats = [1.5]
+println(take(floats, 1), take(floats, 1)) // expect: 1.5 1
+
+// The arguments are all evaluated before they are verified.
+fn show(value any) any {
+  println("show", value)
+  return value
+}
+fn attempt(f fn()) {
+  try { f() } catch e { println(e) }
+}
+attempt(fn () { m.set(show(1), show("a")) })
+// expect: show 1
+// expect: show a
+// expect: TypeError: cannot use int as string in argument 1 of set
+attempt(fn () { m.set("y", show(true)) })
+// expect: show true
+// expect: TypeError: cannot use bool as float in argument 2 of set
+attempt(fn () { xs.get(show("0")) })
+// expect: show 0
+// expect: TypeError: cannot use string as int in argument 1 of get
+attempt(fn () { xs.pop() })        // expect: IndexError: pop on an empty array
+attempt(fn () { xs.remove(0) })    // expect: IndexError: index 0 out of range
+attempt(fn () { xs.insert(1, 0) }) // expect: IndexError: index 1 out of range
+var mixed map[any]int = {}
+attempt(fn () { mixed.set([1], 1) }) // expect: TypeError: []int cannot be the key of a map

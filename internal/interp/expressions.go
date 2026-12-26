@@ -386,6 +386,9 @@ func (in *Interpreter) translateSingle(n *ast.Call, user token.Position) evaluat
 	if n.Static != nil {
 		return in.translateConversion(n)
 	}
+	if call := in.directCall(n); call != nil {
+		return call
+	}
 	pos, call := n.Pos(), in.translateCall(n)
 	return func(f *frame) Value { return in.result(pos, call(f), user) }
 }
@@ -433,6 +436,9 @@ func positionsOf(list []ast.Expr) []token.Position {
 func (in *Interpreter) translateArguments(list []ast.Expr) func(f *frame, values []Value) []Value {
 	if len(list) == 1 {
 		if n, ok := list[0].(*ast.Call); ok && n.Static == nil {
+			if call := in.directCall(n); call != nil {
+				return func(f *frame, values []Value) []Value { return append(values, call(f)) }
+			}
 			pos, call := n.Pos(), in.translateCall(n)
 			return func(f *frame, values []Value) []Value {
 				c := call(f)
@@ -509,6 +515,9 @@ func (in *Interpreter) translateExpression(expr ast.Expr) executor {
 	if n, ok := expr.(*ast.Call); ok && n.Static == nil {
 		if push := in.directPush(n); push != nil {
 			return push
+		}
+		if call := in.directCall(n); call != nil {
+			return func(f *frame) outcome { call(f); return outcome{} }
 		}
 		pos, call := n.Pos(), in.translateCall(n)
 		return func(f *frame) outcome { in.execute(pos, call(f)); return outcome{} }
