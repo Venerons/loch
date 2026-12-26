@@ -398,9 +398,9 @@ func (in *Interpreter) directElementUpdate(n *ast.Update) executor {
 		return func(f *frame) outcome {
 			array := object(f).asArray()
 			i := index(f)
-			current := array.elements[checkRange(place, i, len(array.elements))].verifiedInt()
-			result := integerOperation(pos, operator, current, value(f))
-			array.elements[checkRange(place, i, len(array.elements))].bits = uint64(result)
+			current := array.get(checkRange(place, i, array.length()))
+			result := integerOperation(pos, operator, current.verifiedInt(), value(f))
+			array.setBits(checkRange(place, i, array.length()), uint64(result))
 			return outcome{}
 		}
 	case types.FloatType:
@@ -411,9 +411,9 @@ func (in *Interpreter) directElementUpdate(n *ast.Update) executor {
 		return func(f *frame) outcome {
 			array := object(f).asArray()
 			i := index(f)
-			current := array.elements[checkRange(place, i, len(array.elements))].asFloat()
+			current := array.get(checkRange(place, i, array.length())).asFloat()
 			result, _ := floatOperation(operator, current, value(f))
-			array.elements[checkRange(place, i, len(array.elements))].bits = math.Float64bits(result)
+			array.setBits(checkRange(place, i, array.length()), math.Float64bits(result))
 			return outcome{}
 		}
 	}
@@ -435,7 +435,7 @@ func directMember(n *ast.Selector) func(x Value) Value {
 	case types.String:
 		return func(x Value) Value { return intValue(int64(len(x.asString()))) }
 	case types.Array:
-		return func(x Value) Value { return intValue(int64(len(x.asArray().elements))) }
+		return func(x Value) Value { return intValue(int64(x.asArray().length())) }
 	}
 	return nil
 }
@@ -563,8 +563,7 @@ func (in *Interpreter) directPush(n *ast.Call) executor {
 			return func(f *frame) outcome {
 				x := object(f)
 				v := store(pos, value(f), x.typ.Element, "argument 1 of push")
-				array := x.asArray()
-				array.elements = append(array.elements, v)
+				x.asArray().push(v)
 				return outcome{}
 			}
 		}
@@ -575,8 +574,7 @@ func (in *Interpreter) directPush(n *ast.Call) executor {
 		x := object(f)
 		values := arguments(f, make([]Value, 0, count))
 		checkArguments(pos, &Function{name: "push", typ: x.typ.BuiltinMember("push")}, values)
-		array := x.asArray()
-		array.elements = append(array.elements, values...)
+		x.asArray().pushAll(values)
 		return outcome{}
 	}
 }

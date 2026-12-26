@@ -115,16 +115,16 @@ func (c *conversion) convert(v Value, t *types.Type) Value {
 		return arrayValue(t, elements)
 
 	case from == types.Array && v.typ.Element.Kind == types.Byte && t.Kind == types.String:
-		bytes := make([]byte, len(v.asArray().elements))
-		for i, element := range v.asArray().elements {
+		bytes := make([]byte, v.asArray().length())
+		for i, element := range v.asArray().values() {
 			bytes[i] = byte(element.asInt())
 		}
 		return Value{typ: t, ref: string(bytes)}
 
 	case from == types.Array && t.Kind == types.Array:
 		// Always a new array, even if the type is the same.
-		elements := make([]Value, len(v.asArray().elements))
-		for i, element := range v.asArray().elements {
+		elements := make([]Value, v.asArray().length())
+		for i, element := range v.asArray().values() {
 			elements[i] = c.part(step{key: intValue(int64(i))}, element, t.Element)
 		}
 		return arrayValue(t, elements)

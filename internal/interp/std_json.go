@@ -329,7 +329,7 @@ func (e *jsonEncoder) value(v Value) {
 	case types.Enum:
 		e.str(enumeratorName(v))
 	case types.Array:
-		elements := v.asArray().elements
+		elements := v.asArray().values()
 		e.list(v, '[', ']', len(elements), func(i int) { e.value(elements[i]) })
 	case types.Map:
 		m := v.asMap()

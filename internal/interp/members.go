@@ -1,8 +1,6 @@
 package interp
 
 import (
-	"slices"
-
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
 )
@@ -108,10 +106,10 @@ func arrayMember(x Value, name string) (value Value, found bool) {
 	array := x.asArray()
 	switch name {
 	case "length":
-		return intValue(int64(len(array.elements))), true
+		return intValue(int64(array.length())), true
 	case "push":
 		return builtinMethod(x, name, func(_ token.Position, values []Value) []Value {
-			array.elements = append(array.elements, values...)
+			array.pushAll(values)
 			return nil
 		})
 	}
@@ -148,42 +146,35 @@ func arrayMethod(name string) fixedFunction {
 	switch name {
 	case "get":
 		return func(_ token.Position, x, index, _ Value) Value {
-			elements, i := x.asArray().elements, index.asInt()
-			if i < 0 || i >= int64(len(elements)) {
+			array, i := x.asArray(), index.asInt()
+			if i < 0 || i >= int64(array.length()) {
 				return nilValue
 			}
-			return elements[i]
+			return array.get(int(i))
 		}
 	case "pop":
 		return func(pos token.Position, x, _, _ Value) Value {
-			a := x.asArray()
-			if len(a.elements) == 0 {
+			array := x.asArray()
+			if array.length() == 0 {
 				throw(pos, types.IndexError, "pop on an empty array")
 			}
-			last := len(a.elements) - 1
-			value := a.elements[last]
-			a.elements = slices.Delete(a.elements, last, last+1)
-			return value
+			return array.remove(array.length() - 1)
 		}
 	case "insert":
 		return func(pos token.Position, x, index, value Value) Value {
-			a := x.asArray()
+			array := x.asArray()
 			// Inserting at the end is allowed, hence the + 1.
-			i := checkIndex(pos, index, len(a.elements)+1)
-			a.elements = slices.Insert(a.elements, i, value)
+			array.insert(checkIndex(pos, index, array.length()+1), value)
 			return nilValue
 		}
 	case "remove":
 		return func(pos token.Position, x, index, _ Value) Value {
-			a := x.asArray()
-			i := checkIndex(pos, index, len(a.elements))
-			value := a.elements[i]
-			a.elements = slices.Delete(a.elements, i, i+1)
-			return value
+			array := x.asArray()
+			return array.remove(checkIndex(pos, index, array.length()))
 		}
 	case "clear":
 		return func(_ token.Position, x, _, _ Value) Value {
-			x.asArray().elements = nil
+			x.asArray().clear()
 			return nilValue
 		}
 	}
@@ -287,8 +278,8 @@ func (in *Interpreter) getIndex(pos token.Position, x, key Value) Value {
 		s := x.asString()
 		return byteValue(s[checkIndex(pos, key, len(s))])
 	case types.Array:
-		elements := x.asArray().elements
-		return elements[checkIndex(pos, key, len(elements))]
+		array := x.asArray()
+		return array.get(checkIndex(pos, key, array.length()))
 	case types.Map:
 		key = store(pos, key, x.typ.Key, "a key of the map")
 		value, _ := x.asMap().get(checkKey(pos, key))
@@ -307,9 +298,9 @@ func (in *Interpreter) getIndex(pos token.Position, x, key Value) Value {
 func (in *Interpreter) setIndex(pos token.Position, x, key, value Value) {
 	switch x.kind() {
 	case types.Array:
-		elements := x.asArray().elements
-		index := checkIndex(pos, key, len(elements))
-		elements[index] = store(pos, value, x.typ.Element, "the array")
+		array := x.asArray()
+		index := checkIndex(pos, key, array.length())
+		array.set(index, store(pos, value, x.typ.Element, "the array"))
 	case types.Map:
 		key = checkKey(pos, store(pos, key, x.typ.Key, "a key of the map"))
 		x.asMap().set(key, store(pos, value, x.typ.Element, "the map"))
@@ -331,7 +322,7 @@ func getSlice(pos token.Position, x Value, low, high *Value) Value {
 	case types.String:
 		length = len(x.asString())
 	case types.Array:
-		length = len(x.asArray().elements)
+		length = x.asArray().length()
 	case types.Nil:
 		throw(pos, types.NilError, "cannot slice nil")
 	default:
@@ -352,5 +343,5 @@ func getSlice(pos token.Position, x Value, low, high *Value) Value {
 	if x.kind() == types.String {
 		return Value{typ: x.typ, ref: x.asString()[from:to]}
 	}
-	return arrayValue(x.typ, slices.Clone(x.asArray().elements[from:to]))
+	return Value{typ: x.typ, ref: x.asArray().slice(int(from), int(to))}
 }

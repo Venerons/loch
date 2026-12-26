@@ -341,7 +341,7 @@ func spread(pos token.Position, function *Function, arguments []Value) []Value {
 	if last.kind() != types.Array {
 		throw(pos, types.TypeError, "the argument followed by ... must be an array, not %s", last.typeName())
 	}
-	return slices.Concat(arguments[:len(arguments)-1], last.asArray().elements)
+	return slices.Concat(arguments[:len(arguments)-1], last.asArray().values())
 }
 
 // checkArguments compares the arguments of a call with the parameters of the

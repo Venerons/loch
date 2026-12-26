@@ -17,11 +17,6 @@ type Value struct {
 	ref  any         // string, *Array, *Map, *Function, *Struct, *Error, *Task, *Channel, *Iterator, *Mutex
 }
 
-// Array is the object that array values refer to.
-type Array struct {
-	elements []Value
-}
-
 // Function is the object that function values refer to: either a function
 // written in Loch, with its code, or one implemented in Go.
 type Function struct {
@@ -74,10 +69,6 @@ func floatValue(f float64) Value      { return Value{typ: types.FloatType, bits:
 func byteValue(b byte) Value          { return Value{typ: types.ByteType, bits: uint64(b)} }
 func stringValue(s string) Value      { return Value{typ: types.StringType, ref: s} }
 func functionValue(f *Function) Value { return Value{typ: f.typ, ref: f} }
-
-func arrayValue(t *types.Type, elements []Value) Value {
-	return Value{typ: t, ref: &Array{elements: elements}}
-}
 
 func mapValue(t *types.Type, m *Map) Value { return Value{typ: t, ref: m} }
 

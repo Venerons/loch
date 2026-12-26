@@ -82,7 +82,8 @@ func (in *Interpreter) joinValues(pos token.Position, values []Value) string {
 func clone(v Value) Value {
 	switch v.kind() {
 	case types.Array:
-		return arrayValue(v.typ, slices.Clone(v.asArray().elements))
+		array := v.asArray()
+		return Value{typ: v.typ, ref: array.slice(0, array.length())}
 	case types.Struct:
 		return structValue(v.typ, slices.Clone(v.asStruct().fields))
 	case types.Map:

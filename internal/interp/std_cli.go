@@ -153,7 +153,7 @@ func listOf(v Value) []Value {
 	if v.isNil() {
 		return nil
 	}
-	return v.asArray().elements
+	return v.asArray().values()
 }
 
 func stringsOf(v Value) []string {

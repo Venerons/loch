@@ -356,7 +356,7 @@ func (in *Interpreter) translateIndex(n *ast.Index) evaluator {
 		return func(f *frame) Value {
 			array := object(f).asArray()
 			i := index(f)
-			return array.elements[checkRange(pos, i, len(array.elements))]
+			return array.get(checkRange(pos, i, array.length()))
 		}
 	}
 	key := in.translate(n.Key)
@@ -364,7 +364,7 @@ func (in *Interpreter) translateIndex(n *ast.Index) evaluator {
 		return func(f *frame) Value {
 			array := object(f).asArray()
 			i := key(f)
-			return array.elements[checkIndex(pos, i, len(array.elements))]
+			return array.get(checkIndex(pos, i, array.length()))
 		}
 	}
 	return func(f *frame) Value {

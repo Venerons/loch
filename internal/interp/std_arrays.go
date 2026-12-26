@@ -21,53 +21,59 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 	return map[string]nativeFunction{
 		"sort": func(pos token.Position, arguments []Value) []Value {
 			array := arguments[0].asArray()
-			array.elements = in.sorted(pos, array.elements)
+			array.replace(in.sorted(pos, array.values()))
 			return nil
 		},
 		"sort_by": func(pos token.Position, arguments []Value) []Value {
 			array := arguments[0].asArray()
-			array.elements = in.sortedBy(pos, arguments[0], arguments[1])
+			array.replace(in.sortedBy(pos, arguments[0], arguments[1]))
 			return nil
 		},
 		"sort_with": func(pos token.Position, arguments []Value) []Value {
 			array := arguments[0].asArray()
-			array.elements = in.sortedWith(pos, array.elements, arguments[1])
+			array.replace(in.sortedWith(pos, array.values(), arguments[1]))
 			return nil
 		},
 		"sorted": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			return in.sorted(pos, arguments[0].asArray().elements)
+			return in.sorted(pos, arguments[0].asArray().values())
 		}),
 		"sorted_by": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
 			return in.sortedBy(pos, arguments[0], arguments[1])
 		}),
 		"sorted_with": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			return in.sortedWith(pos, arguments[0].asArray().elements, arguments[1])
+			return in.sortedWith(pos, arguments[0].asArray().values(), arguments[1])
 		}),
 		"reverse": func(_ token.Position, arguments []Value) []Value {
-			slices.Reverse(arguments[0].asArray().elements)
+			array := arguments[0].asArray()
+			for i, j := 0, array.length()-1; i < j; i, j = i+1, j-1 {
+				array.swap(i, j)
+			}
 			return nil
 		},
 		"reversed": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
-			elements := slices.Clone(arguments[0].asArray().elements)
+			elements := slices.Clone(arguments[0].asArray().values())
 			slices.Reverse(elements)
 			return elements
 		}),
 
 		"shuffle": func(_ token.Position, arguments []Value) []Value {
-			in.shuffle(arguments[0].asArray().elements)
+			array := arguments[0].asArray()
+			in.random.Shuffle(array.length(), array.swap)
 			return nil
 		},
 		"shuffled": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
-			elements := slices.Clone(arguments[0].asArray().elements)
-			in.shuffle(elements)
+			elements := slices.Clone(arguments[0].asArray().values())
+			in.random.Shuffle(len(elements), func(i, j int) {
+				elements[i], elements[j] = elements[j], elements[i]
+			})
 			return elements
 		}),
 		"random_item": func(pos token.Position, arguments []Value) []Value {
-			elements := arguments[0].asArray().elements
-			if len(elements) == 0 {
+			array := arguments[0].asArray()
+			if array.length() == 0 {
 				throw(pos, types.ArgumentError, "cannot choose an item of an empty array")
 			}
-			return []Value{elements[in.random.IntN(len(elements))]}
+			return []Value{array.get(in.random.IntN(array.length()))}
 		},
 
 		"find": func(pos token.Position, arguments []Value) []Value {
@@ -114,10 +120,10 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			return kept
 		}),
 		"without_nil": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
-			return slices.DeleteFunc(slices.Clone(arguments[0].asArray().elements), Value.isNil)
+			return slices.DeleteFunc(slices.Clone(arguments[0].asArray().values()), Value.isNil)
 		}),
 		"map_all": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
-			changed := make([]Value, 0, len(arguments[0].asArray().elements))
+			changed := make([]Value, 0, arguments[0].asArray().length())
 			for x := range elementsOf(arguments[0]) {
 				changed = append(changed, in.callback(pos, arguments[1], x))
 			}
@@ -151,8 +157,7 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 					group = arrayValue(t.Element, nil)
 					groups.set(key, group)
 				}
-				array := group.asArray()
-				array.elements = append(array.elements, x)
+				group.asArray().push(x)
 			}
 			return []Value{mapValue(t, groups)}
 		},
@@ -160,7 +165,7 @@ func (in *Interpreter) arrayFunctions() map[string]nativeFunction {
 			return concatenate(arguments)
 		}),
 		"flatten": in.arrayResult(func(_ token.Position, arguments []Value) []Value {
-			return concatenate(arguments[0].asArray().elements)
+			return concatenate(arguments[0].asArray().values())
 		}),
 		"filled": in.arrayResult(func(pos token.Position, arguments []Value) []Value {
 			length := arguments[0].asInt()
@@ -231,8 +236,8 @@ func (in *Interpreter) callback(pos token.Position, function Value, arguments ..
 func elementsOf(array Value) iter.Seq[Value] {
 	return func(yield func(Value) bool) {
 		a := array.asArray()
-		for i := 0; i < len(a.elements); i++ {
-			if !yield(a.elements[i]) {
+		for i := 0; i < a.length(); i++ {
+			if !yield(a.get(i)) {
 				return
 			}
 		}
@@ -255,16 +260,9 @@ func (in *Interpreter) position(pos token.Position, array, item Value) int {
 func concatenate(arrays []Value) []Value {
 	var elements []Value
 	for _, array := range arrays {
-		elements = append(elements, array.asArray().elements...)
+		elements = append(elements, array.asArray().values()...)
 	}
 	return elements
-}
-
-// shuffle puts some elements in a random order.
-func (in *Interpreter) shuffle(elements []Value) {
-	in.random.Shuffle(len(elements), func(i, j int) {
-		elements[i], elements[j] = elements[j], elements[i]
-	})
 }
 
 // sorted returns a sorted copy of some elements.

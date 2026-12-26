@@ -240,9 +240,9 @@ func (in *Interpreter) translateElementAssignment(target *ast.Index, index direc
 		v := value(f)
 		// The length is read after the evaluation of the value, which may
 		// change it.
-		elements := x.asArray().elements
-		position := checkRange(pos, i, len(elements))
-		elements[position] = store(pos, v, x.typ.Element, "the array")
+		array := x.asArray()
+		position := checkRange(pos, i, array.length())
+		array.set(position, store(pos, v, x.typ.Element, "the array"))
 		return outcome{}
 	}
 }

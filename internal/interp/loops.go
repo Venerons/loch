@@ -98,8 +98,8 @@ func (in *Interpreter) eachValue(n *ast.ForIn, collection Value, iterate func(si
 	case types.Array:
 		// The length is read at each iteration, because the body may change it.
 		array := collection.asArray()
-		for i := 0; i < len(array.elements); i++ {
-			element := array.elements[i]
+		for i := 0; i < array.length(); i++ {
+			element := array.get(i)
 			if !iterate(element, intValue(int64(i)), element) {
 				break
 			}

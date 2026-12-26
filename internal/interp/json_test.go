@@ -87,7 +87,7 @@ func goValue(v Value) any {
 		return v.asString()
 	case types.Array:
 		list := []any{}
-		for _, element := range v.asArray().elements {
+		for _, element := range v.asArray().values() {
 			list = append(list, goValue(element))
 		}
 		return list

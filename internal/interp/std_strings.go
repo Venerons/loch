@@ -93,7 +93,7 @@ func (in *Interpreter) fixedStringFunctions() map[string]fixedFunction {
 		},
 		"join": func(pos token.Position, array, separator, _ Value) Value {
 			// A metamethod __tostring could modify the array in the meantime.
-			items := slices.Clone(array.asArray().elements)
+			items := slices.Clone(array.asArray().values())
 			texts := make([]string, len(items))
 			for i, item := range items {
 				texts[i] = in.toString(pos, item)
