@@ -1,0 +1,19 @@
+/*
+# On your computer
+
+Loch is a single executable, that you can [download](https://github.com/Venerons/loch#getting-started) for macOS, Linux and Windows. Save a program in a file, such as `hello.loch`, and use the command `loch`:
+
+- `loch run hello.loch Isla` executes it; what follows the file are its arguments
+- `loch check --strict hello.loch` only looks for mistakes
+- `loch fmt hello.loch` does what **Format** does here
+- `loch build hello.loch` creates an executable, for those who do not have Loch
+- `loch` alone starts an interactive session, to try one line at a time
+
+This program reads its arguments with `os.args()`. In this page there are none.
+*/
+import "std/os"
+
+var names = os.args()
+if names.length == 0 { names.push("whoever you are") }
+
+for name in names { println("Hello, ${name}!") }

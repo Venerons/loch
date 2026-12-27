@@ -1,0 +1,25 @@
+/*
+# Modules
+
+When a program grows, divide it into several files. Each file is a **module**, and what it declares is private, unless `export` comes before it.
+
+If `lakes.loch` contains `export fn deepest() string { ... }`, a file in the same directory can use it with `import "./lakes"`, and then `lakes.deepest()`. The paths that begin with `std/` are those of the standard library.
+
+There are three ways to import a module, and the program shows them all: with its own name, with another name, or with a period, to use its functions without any prefix.
+
+This page has only one file, so there is nothing to import from another one: on your computer, you will be able to try.
+*/
+import "std/math"
+import r "std/random"
+import . "std/strings"
+
+var line = "~".repeat(5)
+
+// Other modules could use this function, but not the variable.
+export fn banner(text string) string {
+  return "${line} ${text.upper()} ${line}"
+}
+
+println(banner("welcome"))
+println("square root:", math.sqrt(81))
+println("dice:", r.between(1, 6))

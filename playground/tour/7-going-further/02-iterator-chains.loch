@@ -1,0 +1,39 @@
+/*
+# From one iterator to another
+
+An iterator can be an argument, so a function can take the values of one and produce others. If it is generic, it works with all of them: `keep` and `first` can be used with every sequence.
+
+`primes` never ends, but `first` stops asking after ten numbers. Nothing is computed beyond them, and no array is created along the way.
+
+Each function is short, and does only one thing. As with every function, the first argument can go before the name.
+*/
+fn from(start int) iter[int] {
+  for n := start; ; n++ { yield n }
+}
+
+fn keep[T any](values iter[T], test fn(T) bool) iter[T] {
+  for v in values {
+    if test(v) { yield v }
+  }
+}
+
+fn first[T any](values iter[T], count int) iter[T] {
+  if count <= 0 { return }
+  var left = count
+  for v in values {
+    yield v
+    left--
+    if left == 0 { return }
+  }
+}
+
+fn is_prime(n int) bool {
+  for d := 2; d * d <= n; d++ {
+    if n % d == 0 { return false }
+  }
+  return true
+}
+
+var primes = from(2).keep(is_prime)
+for p in primes.first(10) { print("${p} ") }
+println()

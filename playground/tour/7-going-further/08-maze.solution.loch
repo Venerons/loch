@@ -1,0 +1,74 @@
+import . "std/strings"
+
+var maze = [
+  "#########################",
+  "#S  #       #           #",
+  "# # # ##### # ##### ### #",
+  "# #   #       #     #   #",
+  "# ##### # ##### # ### # #",
+  "#       #       #   #   #",
+  "# ##### ### ####### ### #",
+  "#     #           #   #E#",
+  "#########################",
+]
+
+type Cell struct { x, y int }
+
+fn (c Cell) key() string { return "${c.x},${c.y}" }
+
+// The four cells around this one, except the walls.
+fn (c Cell) neighbors() iter[Cell] {
+  for move in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
+    var x, y = c.x + move[0], c.y + move[1]
+    if maze[y][x:x + 1] != "#" { yield Cell{x, y} }
+  }
+}
+
+fn find(mark string) Cell {
+  for y, row in maze {
+    var x = row.index_of(mark)
+    if x != nil { return Cell{x, y} }
+  }
+  return Cell{x: 1, y: 1}
+}
+
+fn draw(path []Cell) {
+  var on_path map[string]bool = {}
+  for c in path { on_path[c.key()] = true }
+  for y, row in maze {
+    for x, char in row {
+      print(if char == " " && on_path.has("${x},${y}") { "•" } else { char })
+    }
+    println()
+  }
+}
+
+// The cells of the shortest path, from the start to the exit. There are none if the
+// exit cannot be reached.
+fn solve(start, exit Cell) []Cell {
+  // The cell from which the water reached each one. No cell comes before the exit.
+  var from map[string]?Cell = {}
+  from[exit.key()] = nil
+  var queue = [exit]
+  for cell in queue {
+    for next in cell.neighbors() {
+      if !from.has(next.key()) {
+        from[next.key()] = cell
+        queue.push(next)
+      }
+    }
+  }
+
+  if !from.has(start.key()) { return [] }
+  var path []Cell = []
+  var cell ?Cell = start
+  for cell != nil {
+    path.push(cell)
+    cell = from[cell.key()]
+  }
+  return path
+}
+
+var path = solve(find("S"), find("E"))
+draw(path)
+println(if path.length == 0 { "no path" } else { "${path.length - 1} steps" })

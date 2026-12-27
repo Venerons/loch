@@ -1,0 +1,36 @@
+/*
+# Operators for your types
+
+A method whose name begins with two underscores is a **metamethod**: it says what an operator does with the values of your type.
+
+- `__add` is `+`; there are also `__sub`, `__mul`, `__div` and others
+- `__compare` is for all the comparisons: its result is negative, zero or positive
+- `__tostring` is the text of the value, for `println` and `${...}`
+
+A type with `__compare` is `ordered`, so `max` and `sorted` accept it too.
+
+Use them where the meaning is obvious, as for quantities: there are sixteen ounces in a pound.
+*/
+import . "std/arrays"
+
+type Weight struct { pounds, ounces int }
+
+fn (a Weight) total() int { return a.pounds * 16 + a.ounces }
+
+fn (a Weight) __add(b Weight) Weight {
+  var sum = a.total() + b.total()
+  return Weight{pounds: sum / 16, ounces: sum % 16}
+}
+
+fn (a Weight) __compare(b Weight) int { return a.total() - b.total() }
+
+fn (a Weight) __tostring() string { return "${a.pounds} lb ${a.ounces} oz" }
+
+var trout = Weight{pounds: 2, ounces: 10}
+var salmon = Weight{pounds: 9, ounces: 12}
+var char = Weight{pounds: 1, ounces: 3}
+
+println("trout and salmon:", trout + salmon)
+println("a trout is lighter:", trout < salmon)
+println("the heaviest:", max(trout, salmon, char))
+println("in order:", [trout, salmon, char].sorted())

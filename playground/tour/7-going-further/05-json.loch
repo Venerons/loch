@@ -1,0 +1,43 @@
+/*
+# Data from outside
+
+`json.decode` reads a text in the JSON format, and its result is dynamic. You already know how to convert a dynamic value to an `int`; in the same way, `Trip(...)` converts a whole structure, at any depth.
+
+A single line thus verifies all the data, and the rest of the program can rely on the types. An optional field may be missing.
+
+If something is wrong, the message says exactly where. Replace `230` with `"deep"`, quotes included.
+
+`json.encode` does the opposite. A text between backquotes can contain quotes and more than one line.
+*/
+import "std/errors"
+import "std/json"
+
+type Stop struct {
+  lake string
+  depth int
+  note ?string
+}
+
+type Trip struct {
+  title string
+  stops []Stop
+}
+
+var text = `{
+  "title": "The Highlands",
+  "stops": [
+    {"lake": "Morar", "depth": 310},
+    {"lake": "Ness", "depth": 230, "note": "bring a camera"}
+  ]
+}`
+
+try {
+  var trip = Trip(json.decode(text))
+  println(trip.title)
+  for stop in trip.stops {
+    println("-", stop.lake, stop.note ?? "")
+  }
+  println(json.encode(trip.stops[0]))
+} catch e errors.Failure {
+  println("invalid data:", e.message())
+}

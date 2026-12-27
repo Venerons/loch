@@ -1,0 +1,34 @@
+/*
+# The standard library
+
+You have met some of the modules that come with Loch. These are all of them:
+
+- `std/strings`, `std/arrays` and `std/math` for everyday work
+- `std/fmt` to write numbers in a given format
+- `std/random` and `std/time` for chance, moments and dates
+- `std/errors` and `std/sync` for errors and tasks
+- `std/io` and `std/os` for input, output, files and the system
+- `std/json` for data, and `std/cli` for programs with commands and options
+
+A web page has no files, but in the program below there is a bit of the rest. The [specification](https://github.com/Venerons/loch/blob/main/SPEC.md#standard-library) describes all the functions.
+*/
+import . "std/fmt"
+import "std/math"
+import "std/random"
+import . "std/strings"
+import "std/time"
+
+var today = time.today()
+println("today is", today)
+
+random.seed(230) // the same numbers at each execution
+var dice = [random.between(1, 6), random.between(1, 6)]
+println("dice:", dice)
+
+println("the side of a square of 56 km²:", math.sqrt(56).fixed(2), "km")
+println("water:", (7452000000).grouped(","), "m³")
+
+var depths = {"Ness": 230, "Morar": 310}
+for lake, depth in depths {
+  println(lake.pad_end(8, "."), tostring(depth).pad_start(4, " "))
+}

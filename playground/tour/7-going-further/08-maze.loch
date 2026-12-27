@@ -1,0 +1,65 @@
+/*
+# Exercise: the maze
+
+Find the shortest path from `S` to `E`, which has 36 steps. The program already draws the maze: only `solve` is missing. Imagine water that enters from `E` and spreads one cell at a time:
+
+- put the exit in an array, which is a queue: `for` also visits the elements added in the meantime
+- if the water has not reached a neighbor of the cell yet, add it to the queue, and write in a map from which cell the water came, using its `key`
+- in the end, follow the map from the start: each cell is one step closer to the exit
+
+This is the end of the tour: thank you for coming this far! The [playground](../index.html) has other programs to change, and those in the [examples](https://github.com/Venerons/loch/tree/main/examples) are larger.
+*/
+import . "std/strings"
+
+var maze = [
+  "#########################",
+  "#S  #       #           #",
+  "# # # ##### # ##### ### #",
+  "# #   #       #     #   #",
+  "# ##### # ##### # ### # #",
+  "#       #       #   #   #",
+  "# ##### ### ####### ### #",
+  "#     #           #   #E#",
+  "#########################",
+]
+
+type Cell struct { x, y int }
+
+fn (c Cell) key() string { return "${c.x},${c.y}" }
+
+// The four cells around this one, except the walls.
+fn (c Cell) neighbors() iter[Cell] {
+  for move in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
+    var x, y = c.x + move[0], c.y + move[1]
+    if maze[y][x:x + 1] != "#" { yield Cell{x, y} }
+  }
+}
+
+fn find(mark string) Cell {
+  for y, row in maze {
+    var x = row.index_of(mark)
+    if x != nil { return Cell{x, y} }
+  }
+  return Cell{x: 1, y: 1}
+}
+
+fn draw(path []Cell) {
+  var on_path map[string]bool = {}
+  for c in path { on_path[c.key()] = true }
+  for y, row in maze {
+    for x, char in row {
+      print(if char == " " && on_path.has("${x},${y}") { "•" } else { char })
+    }
+    println()
+  }
+}
+
+// The cells of the shortest path, from the start to the exit. There are none if the
+// exit cannot be reached.
+fn solve(start, exit Cell) []Cell {
+  return [] // begin here
+}
+
+var path = solve(find("S"), find("E"))
+draw(path)
+println(if path.length == 0 { "no path" } else { "${path.length - 1} steps" })

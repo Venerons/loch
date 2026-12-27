@@ -1,0 +1,31 @@
+/*
+# Iterators
+
+A function that contains `yield` returns an **iterator**: a sequence of values that is produced one at a time, while somebody asks for them. `yield` gives a value and suspends the function, which continues from there when the next one is needed.
+
+`for` takes the values. When it ends, also with `break`, the function ends too: this is why `doubles` can contain a loop without end.
+
+An array would need all its values in advance. An iterator only does the work that is necessary, as the messages show.
+*/
+fn doubles(start int) iter[int] {
+  var n = start
+  for {
+    println("  computing", n)
+    yield n
+    n *= 2
+  }
+}
+
+for n in doubles(1) {
+  if n > 20 { break }
+  println(n)
+}
+
+// With two values, for takes both.
+fn numbered(names ...string) iter[int, string] {
+  for i, name in names { yield i + 1, name }
+}
+
+for number, name in numbered("Ness", "Morar", "Awe") {
+  println("${number}. ${name}")
+}
