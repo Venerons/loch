@@ -3,8 +3,10 @@
 // This is a prototype. It only compiles the functions whose variables, parameters
 // and result are of type int, float or bool, and which only use arithmetic,
 // conditions, loops and calls to other functions of the same kind. They can also
-// read arrays of these types, or of other such arrays, and replace the elements
-// that are not arrays, but not create arrays or change their length. For the other functions, Compile returns an error that tells why, and the
+// use structs and arrays, whose fields and elements can in turn be structs and
+// arrays, and assign the fields and elements of the three basic types. They cannot
+// create structs and arrays, change the length of an array, or replace a struct or
+// an array in another one. For the other functions, Compile returns an error that tells why, and the
 // interpreter executes them as usual.
 //
 // The loops of those functions can still be compiled by themselves. The generated
@@ -20,18 +22,18 @@
 // no side effects, it gives up: the interpreter executes the call again from its
 // beginning, or the same iterations of a loop, and finds the same error.
 //
-// This would be wrong for code that has already modified an array. In this case,
+// This would be wrong for code that has already modified an object. In this case,
 // each statement verifies everything before its first side effect. If something is
 // wrong, the code returns the values of all the variables, and tells which
 // statement or expression has failed: the interpreter executes only that one, which
 // throws the exception. Such code cannot call other functions, and be called by
 // them, because their variables would also be necessary.
 //
-// The generated code refers to arrays by their address, in registers and on a stack
+// The generated code refers to objects by their address, in registers and on a stack
 // that the garbage collector does not know. This is safe because it only reaches
 // them from the values it receives, which the caller must keep alive, and nothing
-// can replace an array or change its length in the meantime: the code itself does
-// not, and the other tasks wait for it. Go never moves the objects that are not on the stack of a goroutine.
+// can replace a reference or change the length of an array in the meantime: the code
+// itself does not, and the other tasks wait for it. Go never moves the objects that are not on the stack of a goroutine.
 package jit
 
 import (
@@ -61,13 +63,18 @@ type Variable struct {
 	Type  *types.Type
 }
 
-// Layout tells where the interpreter keeps the elements of an array. All the numbers
-// are distances in bytes.
+// Layout tells where the interpreter keeps the elements of an array and the fields
+// of a struct. All the numbers are distances in bytes.
 type Layout struct {
-	Numbers   uint32 // from the array to the slice of elements, if they are scalars
-	Values    uint32 // from the array to the slice of the other elements
-	ValueSize uint32 // of each of the latter
-	Reference uint32 // from one of them to the address of the array that it contains
+	Numbers uint32 // from an array to the slice of its elements, if they are scalars
+	Values  uint32 // from an array to the slice of the other elements
+	Fields  uint32 // from a struct to the slice of its fields
+
+	// The last two slices contain values of this size, each of which contains the
+	// data of a scalar or the address of an object.
+	ValueSize uint32
+	Bits      uint32 // from a value to its data
+	Reference uint32 // from a value to the address
 }
 
 // Code is a compiled function or loop.
@@ -120,10 +127,15 @@ func isScalar(t *types.Type) bool {
 	return t == types.IntType || t == types.FloatType || t == types.BoolType
 }
 
-// isArray reports whether a type is an array that the generated code can read. The
+// isArray reports whether a type is an array that the generated code can use. The
 // declared types are excluded, because they can have metamethods.
 func isArray(t *types.Type) bool {
-	return t.Kind == types.Array && t.Name == "" && (isScalar(t.Element) || isArray(t.Element))
+	return t.Kind == types.Array && t.Name == "" && isSupported(t.Element)
 }
 
-func isSupported(t *types.Type) bool { return isScalar(t) || isArray(t) }
+// isStruct is like isArray. Some of the fields may have a type that is not
+// supported: it only matters if they are used. In a generic function, the actual
+// type of a struct can be unknown.
+func isStruct(t *types.Type) bool { return t.Kind == types.Struct && !t.HasParameters() }
+
+func isSupported(t *types.Type) bool { return isScalar(t) || isArray(t) || isStruct(t) }

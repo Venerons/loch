@@ -212,11 +212,19 @@ func (a *assembler) set(d register, c condition) {
 
 // read and write access the memory at the given distance from a register.
 func (a *assembler) read(d, base register, offset uint32) {
-	a.emit(0xF9400000 | offset/8<<10 | uint32(base)<<5 | uint32(d))
+	if d.isFloat() {
+		a.emit(0xFD400000 | offset/8<<10 | uint32(base)<<5 | d.bits())
+	} else {
+		a.emit(0xF9400000 | offset/8<<10 | uint32(base)<<5 | uint32(d))
+	}
 }
 
 func (a *assembler) write(s, base register, offset uint32) {
-	a.emit(0xF9000000 | offset/8<<10 | uint32(base)<<5 | uint32(s))
+	if s.isFloat() {
+		a.emit(0xFD000000 | offset/8<<10 | uint32(base)<<5 | s.bits())
+	} else {
+		a.emit(0xF9000000 | offset/8<<10 | uint32(base)<<5 | uint32(s))
+	}
 }
 
 // readTwo reads two consecutive words.

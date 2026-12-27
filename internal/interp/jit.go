@@ -15,11 +15,13 @@ import (
 // what happens to each one, and "dump" to also print the instructions.
 var jitMode = os.Getenv("LOCH_JIT")
 
-// arrayLayout describes Array to the generated code. An interface, such as ref,
+// layout describes Array and Struct to the generated code. An interface, such as ref,
 // consists of two words: the type of the object, and its address.
-var arrayLayout = jit.Layout{
+var layout = jit.Layout{
 	Numbers:   uint32(unsafe.Offsetof(Array{}.numbers)),
 	Values:    uint32(unsafe.Offsetof(Array{}.values)),
+	Fields:    uint32(unsafe.Offsetof(Struct{}.fields)),
+	Bits:      uint32(unsafe.Offsetof(Value{}.bits)),
 	ValueSize: uint32(unsafe.Sizeof(Value{})),
 	Reference: uint32(unsafe.Offsetof(Value{}.ref) + unsafe.Sizeof(uintptr(0))),
 }
@@ -30,7 +32,7 @@ func (in *Interpreter) jitMachine() *jit.Machine {
 		return nil
 	}
 	if in.machine == nil {
-		machine, err := jit.NewMachine(maxCallDepth, arrayLayout)
+		machine, err := jit.NewMachine(maxCallDepth, layout)
 		if err != nil {
 			jitMode = "off"
 			return nil
@@ -58,36 +60,45 @@ func traceJIT(name string, code *jit.Code, instructions []uint32, err error) {
 }
 
 // nativeBits returns what the generated code needs of a value of type t: the address
-// of an array, or the data of a scalar. A variable without a value can contain
-// anything, but the generated code never uses it.
+// of an array or a struct, or the data of a scalar. A variable without a value can
+// contain anything, but the generated code never uses it.
 func nativeBits(value *Value, t *types.Type) uint64 {
-	if t.Kind != types.Array {
-		return value.bits
+	switch t.Kind {
+	case types.Array:
+		array, _ := value.ref.(*Array)
+		return uint64(uintptr(unsafe.Pointer(array)))
+	case types.Struct:
+		object, _ := value.ref.(*Struct)
+		return uint64(uintptr(unsafe.Pointer(object)))
 	}
-	array, _ := value.ref.(*Array)
-	return uint64(uintptr(unsafe.Pointer(array)))
+	return value.bits
+}
+
+// fromNative is the opposite of nativeBits. The result is nil if there is no value.
+func fromNative(bits uint64, t *types.Type) Value {
+	if bits == 0 && (t.Kind == types.Array || t.Kind == types.Struct) {
+		return nilValue
+	}
+	switch t.Kind {
+	case types.Array:
+		return Value{typ: t, ref: *(**Array)(unsafe.Pointer(&bits))}
+	case types.Struct:
+		return Value{typ: t, ref: *(**Struct)(unsafe.Pointer(&bits))}
+	}
+	return Value{typ: t, bits: bits}
 }
 
 // setVariables gives some variables the values returned by the generated code.
 func (in *Interpreter) setVariables(f *frame, variables []jit.Variable) {
-	// The garbage collector knows an array only from the previous values of the
+	// The garbage collector may know an object only from the previous values of the
 	// variables: they must not change until all the addresses are pointers again.
-	var arrays []*Array
+	var buffer [8]Value // avoids an allocation in most cases
+	values := buffer[:0]
 	for i, v := range variables {
-		if v.Type.Kind == types.Array {
-			address := in.machine.Result(i)
-			arrays = append(arrays, *(**Array)(unsafe.Pointer(&address)))
-		}
+		values = append(values, fromNative(in.machine.Result(i), v.Type))
 	}
 	for i, v := range variables {
-		if v.Type.Kind != types.Array {
-			f.locals[v.Index] = Value{typ: v.Type, bits: in.machine.Result(i)}
-			continue
-		}
-		if arrays[0] != nil { // otherwise, the variable has no value
-			f.locals[v.Index] = Value{typ: v.Type, ref: arrays[0]}
-		}
-		arrays = arrays[1:]
+		f.locals[v.Index] = values[i]
 	}
 }
 
@@ -126,7 +137,7 @@ func (in *Interpreter) compiled(function *Function) executor {
 		}
 		// This call has already been counted by run.
 		result := machine.Call(code, maxCallDepth-len(in.current.calls)+1)
-		runtime.KeepAlive(f) // and the arrays in it
+		runtime.KeepAlive(f) // and the objects in it
 		switch result {
 		case jit.Finished:
 			f.result = Value{typ: code.Result, bits: machine.Result(0)}
@@ -204,7 +215,7 @@ func (l *hotLoop) complete(f *frame, state ...Value) bool {
 	case jit.Failed:
 		l.in.throwNative(f, l.code)
 	}
-	runtime.KeepAlive(f) // and the arrays in it
+	runtime.KeepAlive(f) // and the objects in it
 	runtime.KeepAlive(state)
 	return result == jit.Finished
 }

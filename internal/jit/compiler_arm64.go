@@ -48,7 +48,7 @@ type compiler struct {
 	slow      []slowPath
 
 	// See the description of the package about errors.
-	writes   bool     // it modifies arrays
+	writes   bool     // it modifies objects
 	calls    bool     // it calls other functions
 	scope    []*place // the variables declared by the blocks being compiled
 	node     ast.Node // what the interpreter must execute in case of error
@@ -97,12 +97,10 @@ func (m *Machine) Compile(f *Function) (code *Code, instructions []uint32, err e
 	c.begin()
 	signature := f.Literal.Static
 	for i, t := range signature.Parameters {
-		c.read(register(i), contextPointer, contextValues+8*uint32(i))
-		c.move(temporary(i, t), register(i))
+		c.read(temporary(i, t), contextPointer, contextValues+8*uint32(i))
 	}
 	c.call(c.labelOf(f))
-	c.move(0, temporary(0, signature.Results[0]))
-	c.write(0, contextPointer, contextValues)
+	c.result(0, temporary(0, signature.Results[0]))
 	c.end()
 	return c.install(m, &Code{Parameters: len(signature.Parameters), Result: signature.Results[0]})
 }
@@ -132,12 +130,7 @@ func (m *Machine) CompileLoop(l *Loop) (code *Code, instructions []uint32, err e
 	for _, v := range first.outside {
 		r := c.registerOf(v.Index, v.Type)
 		offset := contextValues + 8*uint32(len(state)+len(code.Inputs))
-		if r.isFloat() {
-			c.read(scratch, contextPointer, offset)
-			c.move(r, scratch)
-		} else {
-			c.read(r, contextPointer, offset)
-		}
+		c.read(r, contextPointer, offset)
 		code.Inputs = append(code.Inputs, v.Variable)
 	}
 	c.remaining(l, state)
@@ -299,7 +292,7 @@ func (c *compiler) compile(f *Function) {
 	discarded.body(f.Literal)
 	c.saved, c.writes = discarded.saved, discarded.writes
 	if discarded.checkWrites(); c.writes && f.Literal != c.main {
-		fail("a call to a function that modifies arrays")
+		fail("a call to a function that modifies objects")
 	}
 	c.bind(c.labels[f.Literal])
 	c.body(f.Literal)
@@ -332,16 +325,12 @@ func (c *compiler) reset() {
 // checkWrites must be called at the end of a translation.
 func (c *compiler) checkWrites() {
 	if c.writes && c.calls {
-		fail("it modifies arrays and calls other functions")
+		fail("it modifies objects and calls other functions")
 	}
 }
 
 // result writes a result of the call in the context.
 func (c *compiler) result(i int, r register) {
-	if r.isFloat() {
-		c.move(scratch, r)
-		r = scratch
-	}
 	c.write(r, contextPointer, contextValues+8*uint32(i))
 }
 
@@ -504,8 +493,8 @@ func (c *compiler) statement(statement ast.Stmt) {
 		c.assign(n.Targets, n.Values)
 	case *ast.Update:
 		c.evaluating(n)
-		if target, ok := n.Target.(*ast.Index); ok {
-			c.updateElement(n, target)
+		if _, isVariable := n.Target.(*ast.Ident); !isVariable {
+			c.updateSlot(n)
 			return
 		}
 		value := &ast.Binary{At: n.At, Operator: n.Operator, Left: n.Target, Right: n.Value, Operands: n.Operands}
@@ -567,97 +556,88 @@ func (c *compiler) enclosing(name string) loop {
 	return loop{}
 }
 
-// assign translates an assignment to variables and elements of arrays. As in the
+// assign translates an assignment to variables, elements and fields. As in the
 // interpreter, everything is computed before the first assignment: a, b = b, a.
 func (c *compiler) assign(targets, values []ast.Expr) {
 	if len(targets) != len(values) {
 		fail("a call with many results")
 	}
-	// A target is a register, or the element of an array.
 	type destination struct {
-		t, arrayType *types.Type // the second one is nil for a register
-		register     register
-		array, index register
-		value        register
+		t          *types.Type
+		isVariable bool
+		register   register // of the variable
+		slot       slot     // for the other targets
+		value      register
 	}
-	list, single := make([]destination, len(targets)), len(targets) == 1
-	free, live := 0, len(c.live)
-	// keep computes an expression in a temporary register, which remains in use. A
-	// single target does not need it, if the value is already in a variable.
-	keep := func(expr ast.Expr, t *types.Type) register {
-		r := temporary(free, t)
-		if single {
-			r = c.operand(expr, t, free)
-		} else {
-			c.compute(expr, t, r, free)
-		}
-		c.live = append(c.live, r)
-		free++
-		return r
-	}
+	list, free, single := make([]destination, len(targets)), 0, len(targets) == 1
 	for i, target := range targets {
 		d := &list[i]
 		d.t = c.typeOf(target)
-		switch n := target.(type) {
-		case *ast.Ident:
-			d.register = c.registerOf(n.Location.Index, d.t)
-			if slices.Contains(c.fixed, d.register) {
-				fail("an assignment to the variable of a loop")
-			}
-			c.variables[variable{n.Location.Index, d.register.isFloat()}].assigned = true
-		case *ast.Index:
+		n, ok := target.(*ast.Ident)
+		if !ok {
 			if !isScalar(d.t) {
-				fail("an assignment of an array to an element") // the collector must know it
+				fail("the replacement of an object in another one") // the collector must know it
 			}
 			c.writes = true
-			d.arrayType = c.typeOf(n.Object)
-			d.array = keep(n.Object, d.arrayType)
-			d.index = keep(n.Key, types.IntType)
-		default:
-			fail("an assignment to %T", target)
+			d.slot, free = c.slotOf(target, free, !single)
+			continue
 		}
+		d.isVariable, d.register = true, c.registerOf(n.Location.Index, d.t)
+		if slices.Contains(c.fixed, d.register) {
+			fail("an assignment to the variable of a loop")
+		}
+		c.variables[variable{n.Location.Index, d.register.isFloat()}].assigned = true
 	}
-	if single && list[0].arrayType == nil {
+	if single && list[0].isVariable {
 		c.compute(values[0], list[0].t, list[0].register, 0)
 		return
 	}
+
+	live := len(c.live)
 	for i, value := range values {
-		list[i].value = keep(value, list[i].t)
+		d := &list[i]
+		if single {
+			d.value = c.operand(value, d.t, free)
+			break
+		}
+		d.value = temporary(free, d.t)
+		c.compute(value, d.t, d.value, free)
+		c.live = append(c.live, d.value)
+		free++
 	}
 	c.live = c.live[:live]
 	for _, d := range list {
-		if d.arrayType != nil {
-			c.checkRange(d.array, d.index, d.arrayType)
+		if !d.isVariable {
+			c.verify(d.slot)
 		}
 	}
 	for _, d := range list {
-		if d.arrayType == nil {
+		if d.isVariable {
 			c.move(d.register, d.value)
 			continue
 		}
-		if !single { // otherwise, checkRange has just read it
-			c.read(scratch, d.array, c.elements(d.arrayType))
+		if !single { // otherwise, verify has just done it
+			c.locate(d.slot)
 		}
-		c.writeIndexed(d.value, scratch, d.index)
+		c.writeSlot(d.value, d.slot)
 	}
 }
 
-// updateElement translates xs[i] op= value.
-func (c *compiler) updateElement(n *ast.Update, target *ast.Index) {
-	t, arrayType := c.typeOf(target), c.typeOf(target.Object)
+// updateSlot translates x.name op= value and xs[i] op= value.
+func (c *compiler) updateSlot(n *ast.Update) {
+	t := c.typeOf(n.Target)
 	if t != n.Operands || !isScalar(t) {
 		fail("an update of type %v", n.Operands)
 	}
 	c.writes = true
-	const free = 2 // the array and the index can use the first two
-	array, index := c.operandsOf(target.Object, arrayType, target.Key, types.IntType, 0)
-	c.checkRange(array, index, arrayType)
+	s, free := c.slotOf(n.Target, 0, false)
+	c.verify(s)
 	result := temporary(free, t)
-	c.readIndexed(result, scratch, index)
-	operation := &ast.Binary{At: n.At, Operator: n.Operator, Left: &inRegister{target, result, t}, Right: n.Value, Operands: t}
+	c.readSlot(result, s)
+	operation := &ast.Binary{At: n.At, Operator: n.Operator, Left: &inRegister{n.Target, result, t}, Right: n.Value, Operands: t}
 	c.compute(operation, t, result, free+1)
-	c.read(scratch, array, c.elements(arrayType))
-	c.writeIndexed(result, scratch, index)
+	c.locate(s)
+	c.writeSlot(result, s)
 }
 
 // state reserves the registers for the state of a loop: see Code.
@@ -826,8 +806,9 @@ func (c *compiler) iterateOnArray(n *ast.ForIn, t *types.Type, array, index regi
 	outer := len(c.scope)
 	if location := n.Names[len(n.Names)-1].Location; location != nil {
 		element := c.declareName(location, t.Element)
-		c.read(scratch, array, c.elements(t))
-		c.element(element.register, scratch, index, t.Element)
+		s := slot{t: t.Element, object: array, slice: c.elements(t), isElement: true, index: index}
+		c.locate(s)
+		c.readSlot(element.register, s)
 		element.ready = true
 	}
 	c.block(n.Body)
@@ -886,10 +867,11 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 		}
 		t = object.Element
 	case *ast.Selector:
-		if object := c.typeOf(n.Object); !isArray(object) || n.Name != "length" {
+		if object := c.typeOf(n.Object); isStruct(object) {
+			_, _, t = fieldOf(object, n.Name)
+		} else if t = types.IntType; !isArray(object) || n.Name != "length" {
 			fail("the member %s of a value of type %v", n.Name, object)
 		}
-		t = types.IntType
 	case *ast.Call:
 		if from := c.conversion(n); from != nil || isSquareRoot(n) {
 			if from == types.BoolType || from == nil && !fits(c.typeOf(n.Arguments[0]), types.FloatType) {
@@ -1030,13 +1012,17 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 	case *ast.Binary:
 		c.binary(n, target, free)
 	case *ast.Index:
-		object := c.typeOf(n.Object)
-		array, index := c.operandsOf(n.Object, object, n.Key, types.IntType, free)
-		c.checkRange(array, index, object)
-		c.element(target, scratch, index, object.Element)
+		s, _ := c.slotOf(n, free, false)
+		c.verify(s)
+		c.readSlot(target, s)
 	case *ast.Selector:
-		object := c.typeOf(n.Object)
-		c.read(target, c.operand(n.Object, object, free), c.elements(object)+lengthOfSlice)
+		if object := c.typeOf(n.Object); isArray(object) {
+			c.read(target, c.operand(n.Object, object, free), c.elements(object)+lengthOfSlice)
+			return
+		}
+		s, _ := c.slotOf(n, free, false)
+		c.verify(s)
+		c.readSlot(target, s)
 	case *ast.Call:
 		switch from := c.conversion(n); {
 		case from == nil && isSquareRoot(n):
@@ -1065,23 +1051,110 @@ func (c *compiler) elements(array *types.Type) uint32 {
 	return c.layout.Values
 }
 
-// checkRange verifies an index of an array of type t, and puts the address of the
-// first element in the register scratch.
-func (c *compiler) checkRange(array, index register, t *types.Type) {
-	c.readTwo(scratch, scratch2, array, c.elements(t)) // the address and the length
-	c.compare(index, scratch2)
+// slot is an element of an array or a field of a struct.
+type slot struct {
+	t         *types.Type // of its value
+	object    register    // the array or the struct
+	slice     uint32      // the distance from the object to the slice of its values
+	isElement bool
+	index     register // of an element
+	field     uint32   // the distance from the first field
+}
+
+// slotOf computes the operands of xs[i] or x.name, and returns the index of the next
+// temporary register available. If copied is true, they are not in the registers of
+// variables, which can then be assigned before using the slot.
+func (c *compiler) slotOf(expr ast.Expr, free int, copied bool) (s slot, next int) {
+	switch n := expr.(type) {
+	case *ast.Index:
+		array := c.typeOf(n.Object)
+		s = slot{t: array.Element, slice: c.elements(array), isElement: true}
+		s.object, s.index = c.operandsOf(n.Object, array, n.Key, types.IntType, free)
+		if copied {
+			object, index := temporary(free, array), temporary(free+1, types.IntType)
+			// The index can already be in the register of the object.
+			c.move(index, s.index)
+			c.move(object, s.object)
+			s.object, s.index = object, index
+		}
+		return s, free + 2
+	case *ast.Selector:
+		object := c.typeOf(n.Object)
+		path, field, t := fieldOf(object, n.Name)
+		s = slot{t: t, slice: c.layout.Fields, field: field * c.layout.ValueSize}
+		s.object = c.operand(n.Object, object, free)
+		owner := temporary(free, object)
+		for _, embedded := range path {
+			c.read(scratch, s.object, c.layout.Fields)
+			c.read(owner, scratch, uint32(embedded)*c.layout.ValueSize+c.layout.Reference)
+			s.object = owner
+		}
+		if copied {
+			c.move(owner, s.object)
+			s.object = owner
+		}
+		return s, free + 1
+	}
+	fail("an assignment to %T", expr)
+	return slot{}, 0
+}
+
+// maxFields is the number of fields whose distance fits in an instruction.
+const maxFields = 1000
+
+// fieldOf finds a field of a struct of type t. It can belong to an embedded struct,
+// which is reached through the fields in path.
+func fieldOf(t *types.Type, name string) (path []int, field uint32, result *types.Type) {
+	member := t.Member(name)
+	if member == nil || !member.IsField || name == "length" && t.Metamethod("__length") != nil {
+		fail("the member %s of a value of type %v", name, t)
+	}
+	for _, embedded := range member.Path {
+		t = t.Fields[embedded].Type
+	}
+	i := slices.IndexFunc(t.Fields, func(f types.Field) bool { return f.Name == name })
+	if i >= maxFields || slices.ContainsFunc(member.Path, func(embedded int) bool { return embedded >= maxFields }) {
+		fail("too many fields")
+	}
+	return member.Path, uint32(i), member.Type
+}
+
+// locate puts the address of the first value of the slice of a slot in the register
+// scratch, as the functions that follow it need.
+func (c *compiler) locate(s slot) { c.read(scratch, s.object, s.slice) }
+
+// verify is like locate, but also verifies the index of an element.
+func (c *compiler) verify(s slot) {
+	if !s.isElement {
+		c.locate(s)
+		return
+	}
+	c.readTwo(scratch, scratch2, s.object, s.slice) // the address and the length
+	c.compare(s.index, scratch2)
 	c.jumpIf(outOfRange, c.onError())
 }
 
-// element reads an element of type t, given the address of the first one and its
-// index, which must be in the range.
-func (c *compiler) element(target, first, index register, t *types.Type) {
-	if isScalar(t) {
-		c.readIndexed(target, first, index)
-		return
+func (c *compiler) readSlot(target register, s slot) {
+	switch {
+	case s.isElement && isScalar(s.t):
+		c.readIndexed(target, scratch, s.index)
+	case s.isElement:
+		c.addShifted(scratch, scratch, s.index, uint32(bits.TrailingZeros32(c.layout.ValueSize)))
+		c.read(target, scratch, c.layout.Reference)
+	case isScalar(s.t):
+		c.read(target, scratch, s.field+c.layout.Bits)
+	default:
+		c.read(target, scratch, s.field+c.layout.Reference)
 	}
-	c.addShifted(scratch, first, index, uint32(bits.TrailingZeros32(c.layout.ValueSize)))
-	c.read(target, scratch, c.layout.Reference)
+}
+
+// writeSlot writes a scalar.
+func (c *compiler) writeSlot(value register, s slot) {
+	if s.isElement {
+		c.writeIndexed(value, scratch, s.index)
+	} else {
+		c.write(value, scratch, s.field+c.layout.Bits)
+	}
 }
 
 // truncate converts a float to int. It is an error if it is too large, or NaN: the
