@@ -88,8 +88,9 @@ type slowPath struct{ start, resume *label }
 
 func fail(format string, arguments ...any) { panic(unsupported(fmt.Sprintf(format, arguments...))) }
 
-// Compile translates a function to machine code.
-func (m *Machine) Compile(f *Function) (code *Code, instructions []uint32, err error) {
+// Compile translates a function to machine code, unless it has less than the given
+// number of instructions, including those of the functions that it calls.
+func (m *Machine) Compile(f *Function, minInstructions int) (code *Code, instructions []uint32, err error) {
 	defer recoverUnsupported(&err)
 	c := m.newCompiler()
 	c.main = f.Literal
@@ -102,6 +103,11 @@ func (m *Machine) Compile(f *Function) (code *Code, instructions []uint32, err e
 	c.call(c.labelOf(f))
 	c.result(0, temporary(0, signature.Results[0]))
 	c.end()
+	common := len(c.code)
+	c.compileQueue()
+	if count := len(c.code) - common; count < minInstructions {
+		fail("it only has %d instructions", count)
+	}
 	return c.install(m, &Code{Parameters: len(signature.Parameters), Result: signature.Results[0]})
 }
 
@@ -143,6 +149,7 @@ func (m *Machine) CompileLoop(l *Loop) (code *Code, instructions []uint32, err e
 	}
 	c.end()
 	c.slowPaths()
+	c.compileQueue()
 	return c.install(m, code)
 }
 
@@ -170,13 +177,17 @@ func recoverUnsupported(err *error) {
 	}
 }
 
-// install compiles the functions in the queue, and makes the code executable.
-func (c *compiler) install(m *Machine, code *Code) (*Code, []uint32, error) {
+// compileQueue compiles the functions that are called, directly or not.
+func (c *compiler) compileQueue() {
 	for len(c.queue) > 0 {
 		next := c.queue[0]
 		c.queue = c.queue[1:]
 		c.compile(next)
 	}
+}
+
+// install makes the code executable.
+func (c *compiler) install(m *Machine, code *Code) (*Code, []uint32, error) {
 	for _, f := range c.failures {
 		var variables []Variable
 		for _, v := range f.places {

@@ -11,9 +11,25 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
-// jitMode is "off" to never compile functions to machine code, "trace" to print
+// jitMode is "off" to never compile functions to machine code, "all" to compile
+// everything possible at once, which is useful to verify the compiler, "trace" to print
 // what happens to each one, and "dump" to also print the instructions.
 var jitMode = os.Getenv("LOCH_JIT")
+
+// jitLimits tells what is worth compiling. Entering the generated code takes about
+// as long as interpreting two or three operations or iterations.
+type jitLimits struct {
+	instructions int // the minimum for a function: the others are as fast without
+	iterations   int // of a loop, before compiling it: see hotLoop
+	average      int // the minimum number of iterations for each execution
+}
+
+func currentLimits() jitLimits {
+	if jitMode == "all" {
+		return jitLimits{instructions: 0, iterations: 1, average: 0}
+	}
+	return jitLimits{instructions: 21, iterations: 1000, average: 8}
+}
 
 // layout describes Array and Struct to the generated code. An interface, such as ref,
 // consists of two words: the type of the object, and its address.
@@ -123,7 +139,7 @@ func (in *Interpreter) compiled(function *Function) executor {
 	if machine == nil {
 		return nil
 	}
-	code, instructions, err := machine.Compile(in.jitFunction(function))
+	code, instructions, err := machine.Compile(in.jitFunction(function), currentLimits().instructions)
 	traceJIT(function.name, code, instructions, err)
 	if err != nil {
 		return nil
@@ -160,22 +176,14 @@ type hotLoop struct {
 	in         *Interpreter
 	statement  ast.Stmt
 	left       int // the iterations to be interpreted before compiling
-	executions int // since left was hotIterations
+	executions int // since left had its initial value
 	refused    bool
 	code       *jit.Code
 	array      *types.Type // the only type of array for which the code is valid
 }
 
-const (
-	hotIterations = 1000
-	// minIterations is the average number of iterations below which entering the
-	// generated code, which takes about as long as two or three interpreted
-	// iterations, could cost more than it saves.
-	minIterations = 8
-)
-
 func (in *Interpreter) hotLoop(statement ast.Stmt) *hotLoop {
-	return &hotLoop{in: in, statement: statement, left: hotIterations, refused: in.jitMachine() == nil}
+	return &hotLoop{in: in, statement: statement, left: currentLimits().iterations, refused: in.jitMachine() == nil}
 }
 
 // begin must be called when an execution of the loop begins. The result is false
@@ -221,8 +229,8 @@ func (l *hotLoop) complete(f *frame, state ...Value) bool {
 }
 
 func (l *hotLoop) compile(f *frame, state []Value) bool {
-	if hotIterations/l.executions < minIterations {
-		l.left, l.executions = hotIterations, 0 // the next ones may be longer
+	if limits := currentLimits(); limits.iterations/l.executions < limits.average {
+		l.left, l.executions = limits.iterations, 0 // the next ones may be longer
 		return false
 	}
 	if len(state) > 0 && state[0].kind() == types.Array {

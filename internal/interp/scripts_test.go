@@ -52,7 +52,17 @@ func readExpectations(source string) expectations {
 // TestScripts runs all the scripts in testdata, except those in directories
 // named lib, which contain the modules imported by the others. Those in the
 // directory strict are checked in strict mode.
-func TestScripts(t *testing.T) {
+func TestScripts(t *testing.T) { testScripts(t) }
+
+// TestCompiledScripts runs them again after compiling to machine code all that is
+// possible, even if it is not worth it.
+func TestCompiledScripts(t *testing.T) {
+	defer func(mode string) { jitMode = mode }(jitMode)
+	jitMode = "all"
+	testScripts(t)
+}
+
+func testScripts(t *testing.T) {
 	root := filepath.Join("..", "..", "testdata")
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.IsDir() && entry.Name() == "lib" {

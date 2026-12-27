@@ -11,7 +11,7 @@ func NewMachine(int, Layout) (*Machine, error) {
 	return nil, errors.New("this system is not supported")
 }
 
-func (*Machine) Compile(*Function) (*Code, []uint32, error) {
+func (*Machine) Compile(*Function, int) (*Code, []uint32, error) {
 	return nil, nil, unsupported("this system")
 }
 func (*Machine) CompileLoop(*Loop) (*Code, []uint32, error) {
