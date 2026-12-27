@@ -11,12 +11,6 @@ import (
 	"github.com/venerons/loch/internal/types"
 )
 
-// jitMode is "off" to never compile functions to machine code, "all" to compile
-// everything possible at once, which is useful to verify the compiler, "verify" to also
-// verify its references, "trace" to print what happens to each one, and "dump" to also
-// print the instructions.
-var jitMode = os.Getenv("LOCH_JIT")
-
 // jitLimits tells what is worth compiling. Entering the generated code takes about
 // as long as interpreting two or three operations or iterations.
 type jitLimits struct {
@@ -25,8 +19,8 @@ type jitLimits struct {
 	average      int // the minimum number of iterations for each execution
 }
 
-func currentLimits() jitLimits {
-	if jitMode == "all" || jitMode == "verify" {
+func (in *Interpreter) jitLimits() jitLimits {
+	if in.JIT == "all" || in.JIT == "verify" {
 		return jitLimits{instructions: 0, iterations: 1, average: 0}
 	}
 	return jitLimits{instructions: 21, iterations: 1000, average: 8}
@@ -77,16 +71,16 @@ func (a allocator) Create(t *types.Type, list []unsafe.Pointer) {
 
 // jitMachine returns nil if nothing can be compiled.
 func (in *Interpreter) jitMachine() *jit.Machine {
-	if jitMode == "off" || in.session != nil {
+	if in.JIT == "off" || in.session != nil {
 		return nil
 	}
 	if in.machine == nil {
-		if jitMode == "verify" {
+		if in.JIT == "verify" {
 			in.verifier = &verifier{}
 		}
 		machine, err := jit.NewMachine(maxCallDepth, layout, allocator{in.verifier})
 		if err != nil {
-			jitMode = "off"
+			in.JIT = "off"
 			return nil
 		}
 		in.machine = machine
@@ -98,8 +92,8 @@ func (in *Interpreter) jitMachine() *jit.Machine {
 }
 
 // traceJIT prints the result of a compilation, if LOCH_JIT requires it.
-func traceJIT(name string, code *jit.Code, instructions []uint32, err error) {
-	if jitMode != "trace" && jitMode != "dump" {
+func (in *Interpreter) traceJIT(name string, code *jit.Code, instructions []uint32, err error) {
+	if in.JIT != "trace" && in.JIT != "dump" {
 		return
 	}
 	if err != nil {
@@ -107,7 +101,7 @@ func traceJIT(name string, code *jit.Code, instructions []uint32, err error) {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "jit: %s: %d bytes\n", name, code.Size)
-	if jitMode == "dump" {
+	if in.JIT == "dump" {
 		for _, instruction := range instructions {
 			fmt.Fprintf(os.Stderr, ".long 0x%08x\n", instruction)
 		}
@@ -199,8 +193,8 @@ func (in *Interpreter) compiled(function *Function) executor {
 	if machine == nil {
 		return nil
 	}
-	code, instructions, err := machine.Compile(in.jitFunction(function), currentLimits().instructions)
-	traceJIT(function.name, code, instructions, err)
+	code, instructions, err := machine.Compile(in.jitFunction(function), in.jitLimits().instructions)
+	in.traceJIT(function.name, code, instructions, err)
 	if err != nil {
 		return nil
 	}
@@ -250,7 +244,7 @@ type hotLoop struct {
 }
 
 func (in *Interpreter) hotLoop(statement ast.Stmt) *hotLoop {
-	return &hotLoop{in: in, statement: statement, left: currentLimits().iterations, refused: in.jitMachine() == nil}
+	return &hotLoop{in: in, statement: statement, left: in.jitLimits().iterations, refused: in.jitMachine() == nil}
 }
 
 // begin must be called when an execution of the loop begins. The result is false
@@ -310,7 +304,7 @@ func (l *hotLoop) complete(f *frame, state ...Value) bool {
 }
 
 func (l *hotLoop) compile(f *frame, state []Value) bool {
-	if limits := currentLimits(); limits.iterations/l.executions < limits.average {
+	if limits := l.in.jitLimits(); limits.iterations/l.executions < limits.average {
 		l.left, l.executions = limits.iterations, 0 // the next ones may be longer
 		return false
 	}
@@ -319,7 +313,7 @@ func (l *hotLoop) compile(f *frame, state []Value) bool {
 	}
 	loop := &jit.Loop{Statement: l.statement, Array: l.array, Function: l.in.jitFunction(f.function)}
 	code, instructions, err := l.in.machine.CompileLoop(loop)
-	traceJIT(fmt.Sprintf("loop at %v", l.statement.Pos()), code, instructions, err)
+	l.in.traceJIT(fmt.Sprintf("loop at %v", l.statement.Pos()), code, instructions, err)
 	l.code, l.refused = code, err != nil
 	return err == nil
 }

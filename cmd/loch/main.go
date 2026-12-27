@@ -25,7 +25,9 @@ const usage = `Loch is an interpreted scripting language.
 Usage:
 
 	loch                                 start an interactive session
-	loch run [--strict] FILE [ARGS...]   check and run a program
+	loch run [--strict] [--no-jit] FILE [ARGS...]
+	                                     check and run a program; without the JIT
+	                                     compiler, no code becomes machine code
 	loch check [--strict] FILE           check a program without running it
 	loch build [--strict] [-o OUTPUT] [--runtime LOCH] PATH
 	                                     create an executable that contains a program
@@ -73,22 +75,25 @@ func main() {
 // run executes "loch run" with the given arguments and returns the exit status:
 // that of the program, or 2 if the program is not valid.
 func run(arguments []string) int {
-	arguments, strict := parseFlags("run", arguments)
-	program := loadAndCheck(loader.New(), arguments[0], strict)
+	flags, strict := newFlags("run")
+	noJIT := flags.Bool("no-jit", false, "only interpret the program, without compiling parts of it to machine code")
+	arguments = parseFlags(flags, arguments)
+	program := loadAndCheck(loader.New(), arguments[0], *strict)
 	if program == nil {
 		return 2
 	}
-	return execute(program, arguments[1:], nil)
+	interpreter := interp.New(os.Stdout)
+	if *noJIT {
+		interpreter.JIT = "off"
+	}
+	return execute(interpreter, program, arguments[1:])
 }
 
 // execute executes a program that has already been checked, and returns the exit
 // status: the one given to os.exit, otherwise 1 if the program ends with an
-// exception or a deadlock. If the resources are nil, they are the files in the
-// directory of the program.
-func execute(program *loader.Module, arguments []string, resources fs.FS) int {
-	interpreter := interp.New(os.Stdout)
+// exception or a deadlock.
+func execute(interpreter *interp.Interpreter, program *loader.Module, arguments []string) int {
 	interpreter.Arguments = arguments
-	interpreter.Resources = resources
 	interpreter.Input = interp.NewInput(os.Stdin)
 	interpreter.ErrorOutput = os.Stderr
 	err := interpreter.Run(program)
@@ -137,11 +142,12 @@ func separate(err error) []error {
 // check executes "loch check" with the given arguments and returns the exit
 // status: 2 if the program is not valid.
 func check(arguments []string) int {
-	files, strict := parseFlags("check", arguments)
+	flags, strict := newFlags("check")
+	files := parseFlags(flags, arguments)
 	if len(files) > 1 {
 		fail("check: only one file can be given; the modules it imports are checked too")
 	}
-	if loadAndCheck(loader.New(), files[0], strict) == nil {
+	if loadAndCheck(loader.New(), files[0], *strict) == nil {
 		return 2
 	}
 	return 0
@@ -221,16 +227,21 @@ func formatFile(file string, write bool) (changed bool, err error) {
 	return true, err
 }
 
+// newFlags returns the options of a command that checks a program: --strict, to which
+// others can be added.
+func newFlags(command string) (flags *flag.FlagSet, strict *bool) {
+	flags = flag.NewFlagSet("loch "+command, flag.ExitOnError)
+	return flags, flags.Bool("strict", false, "report every implicit use of the type any")
+}
+
 // parseFlags interprets the options of a command that requires a file, and
-// returns the arguments that follow them, and whether to check in strict mode.
-func parseFlags(command string, arguments []string) (rest []string, strict bool) {
-	flags := flag.NewFlagSet("loch "+command, flag.ExitOnError)
-	flags.BoolVar(&strict, "strict", false, "report every implicit use of the type any")
+// returns the arguments that follow them.
+func parseFlags(flags *flag.FlagSet, arguments []string) []string {
 	flags.Parse(arguments)
 	if flags.NArg() == 0 {
-		fail(command + ": no file given")
+		fail(strings.TrimPrefix(flags.Name(), "loch ") + ": no file given")
 	}
-	return flags.Args(), strict
+	return flags.Args()
 }
 
 // loadAndCheck reads a program with the given loader, and checks it. If there are mistakes, it writes

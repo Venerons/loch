@@ -6,7 +6,7 @@ import (
 )
 
 // verifier verifies that the generated code knows where its references to objects are:
-// see internal/jit/references_arm64.go. It is only used if LOCH_JIT is "verify".
+// see internal/jit/references_arm64.go. It is only used if Interpreter.JIT is "verify".
 type verifier struct {
 	frame *frame // of the function that has called the generated code
 	state []Value

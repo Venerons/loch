@@ -35,6 +35,13 @@ type Interpreter struct {
 	Location    *time.Location // the time zone of std/time; that of the computer by default
 	Resources   fs.FS          // for os.read_resource; the directory of the program by default
 
+	// JIT is "off" to never compile functions to machine code. By default, it is the
+	// value of the environment variable LOCH_JIT. The others are useful to those who
+	// work on the compiler: "all" compiles everything possible at once, "verify" also
+	// verifies what the compiler says about the references, "trace" prints what happens
+	// to each function and loop, and "dump" also prints the instructions.
+	JIT string
+
 	started     time.Time // when the interpreter was created
 	output      io.Writer
 	predeclared *namespace
@@ -59,7 +66,7 @@ type Interpreter struct {
 	codes map[*ast.FunctionLit]*code // see codeOf
 
 	machine  *jit.Machine // nil until the first function is compiled
-	verifier *verifier    // nil if it is not required: see LOCH_JIT
+	verifier *verifier    // nil if it is not required: see JIT
 }
 
 // call is a call to a function written in Loch, or the import of a file.
@@ -74,6 +81,7 @@ func New(output io.Writer) *Interpreter {
 		Input:       NewInput(strings.NewReader("")),
 		ErrorOutput: output,
 		Location:    time.Local,
+		JIT:         os.Getenv("LOCH_JIT"),
 
 		started:   time.Now(),
 		output:    output,
