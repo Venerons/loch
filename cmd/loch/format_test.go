@@ -78,6 +78,9 @@ func TestSourceFiles(t *testing.T) {
 	}
 	for _, test := range tests {
 		files, errs := sourceFiles(test.paths)
+		for i, file := range files {
+			files[i] = filepath.ToSlash(file)
+		}
 		if !slices.Equal(files, test.want) || len(errs) > 0 {
 			t.Errorf("sourceFiles(%q) = %q, %v, want %q", test.paths, files, errs, test.want)
 		}

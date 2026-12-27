@@ -95,7 +95,8 @@ export fn index_of_pages(pages []Page) Page {
     .reversed()
     .map_all(fn (page) string {
       var date = if page.date != nil { " (${page.date})" } else { "" }
-      return "<li><a href=\"${escape(page.path)}\">${escape(page.title)}</a>${date}</li>"
+      var address = page.path.replace("\\", "/") // on Windows, paths have backslashes
+      return "<li><a href=\"${escape(address)}\">${escape(page.title)}</a>${date}</li>"
     })
   return Page{path: "index.html", title: "Index", content: "<ul>\n${links.join("\n")}\n</ul>"}
 }
