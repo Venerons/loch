@@ -1,0 +1,27 @@
+/*
+# Channels
+
+A task gives its result once, at the end. To send values while it works, use a **channel**: one task calls `send`, another calls `receive`, and each waits for the other.
+
+`for fish in pier` receives the values until the channel is closed. It is the sender that calls `close`, when there is nothing more to send. After that, `receive` returns `nil`.
+
+`channel[string]()` is a channel of strings. Like an array, it can be passed to a function, and both sides use the same channel.
+*/
+import "std/time"
+
+fn go_fishing(pier channel[string]) {
+  for fish in ["a trout", "a pike", "an old boot"] {
+    time.sleep(0.3)
+    println("caught", fish)
+    pier.send(fish)
+  }
+  pier.close()
+}
+
+var pier = channel[string]()
+spawn go_fishing(pier)
+
+for fish in pier {
+  println("  the cook receives", fish)
+}
+println("closed:", pier.receive())

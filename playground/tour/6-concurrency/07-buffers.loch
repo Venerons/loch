@@ -1,0 +1,24 @@
+/*
+# Channels with some space
+
+In an ordinary channel, `send` waits until somebody takes the value. `channel[int](2)` has room for two values: `send` only waits when it is full. A fast sender and a slow receiver disturb each other less, but the sender cannot get too far ahead.
+
+Look at the order of the lines: the baker immediately makes three loaves, one for the customer and two for the shelf, and then another each time a place is free. Try other sizes, including 0.
+*/
+import "std/time"
+
+fn bake(shelf channel[int]) {
+  for loaf in 1..5 {
+    shelf.send(loaf)
+    println("loaf ${loaf} is on the shelf")
+  }
+  shelf.close()
+}
+
+var shelf = channel[int](2)
+spawn bake(shelf)
+
+for loaf in shelf {
+  time.sleep(0.2)
+  println("    loaf ${loaf} is eaten")
+}

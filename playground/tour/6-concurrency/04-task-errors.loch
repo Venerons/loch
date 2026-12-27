@@ -1,0 +1,32 @@
+/*
+# Errors in tasks
+
+If a task ends with an error, the others continue. The error is kept in the task, and `wait` throws it: you can catch it as if you had called the function directly.
+
+If you never call `wait`, nobody sees the error in time: Loch reports it when the program ends.
+
+`spawn` can also be a statement on its own, when nobody needs the task. In that case nobody could ever receive the error, so it stops the whole program immediately. Remove the `//` to see it.
+*/
+import "std/errors"
+import "std/time"
+
+fn explore(cave string) string {
+  time.sleep(0.2)
+  if cave == "Smoo" { throw errors.new("${cave} is flooded") }
+  return "${cave}: nothing but bats"
+}
+
+var visits []task[string] = []
+for cave in ["Fingal", "Smoo", "Uamh"] { visits.push(spawn explore(cave)) }
+
+for visit in visits {
+  try {
+    println(visit.wait())
+  } catch e {
+    println("failed:", e.message())
+  }
+}
+
+// spawn explore("Smoo")
+time.sleep(0.5)
+println("the end")

@@ -1,0 +1,41 @@
+import "std/time"
+
+// The things to find in each place.
+var places = {
+  "the wreck": 6,
+  "the castle": 2,
+  "the bay": 0,
+  "the cave": 5,
+  "the island": 7,
+  "the pier": 1,
+}
+
+fn explore(diver, place string) int {
+  time.sleep(0.3)
+  println("${diver} has explored ${place}")
+  return places[place]
+}
+
+fn send_places(queue channel[string]) {
+  for place in places.keys() { queue.send(place) }
+  queue.close()
+}
+
+fn dive(diver string, queue channel[string]) int {
+  var found = 0
+  for place in queue { found += explore(diver, place) }
+  return found
+}
+
+var start = time.now()
+var queue = channel[string]()
+spawn send_places(queue)
+
+var divers []task[int] = []
+for diver in ["Isla", "Hamish", "Ewan"] { divers.push(spawn dive(diver, queue)) }
+
+var found = 0
+for diver in divers { found += diver.wait() }
+
+println("things found:", found)
+println("${int((time.now() - start) * 1000)} ms")

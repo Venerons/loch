@@ -1,0 +1,26 @@
+/*
+# Waiting halfway
+
+Tasks only take turns when they wait. This is a problem if one waits in the middle of a change: `add` reads the total, waits, and writes the new one, but in the meantime the others have read the old total.
+
+A **mutex** is like the key of a room: one task at a time can hold it. `lock` takes it, waiting if someone else has it, and `unlock` gives it back. With `defer`, you cannot forget it.
+
+Remove the calls to `lock` and `unlock`: the total is no longer 30. If there is no wait between the reading and the writing, a mutex is not needed.
+*/
+import "std/sync"
+import "std/time"
+
+var total = 0
+var mutex = sync.Mutex()
+
+fn add(fish int) {
+  mutex.lock()
+  defer mutex.unlock()
+  var before = total
+  time.sleep(0.1) // for example, to read a file
+  total = before + fish
+}
+
+var boats = [spawn add(5), spawn add(10), spawn add(15)]
+for boat in boats { boat.wait() }
+println("total:", total)

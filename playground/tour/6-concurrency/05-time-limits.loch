@@ -1,0 +1,30 @@
+/*
+# Time limits
+
+`wait` can have a limit, in seconds. If the task has not ended by then, it throws an `errors.TimeoutError`.
+
+All the durations in Loch are numbers of seconds. `std/time` has units that make them easier to read: `5 * time.minute`, `200 * time.millisecond`.
+
+The task is not interrupted, and you can wait for it again. Here, the first time the program gives a sign of life and continues to wait. Change `patience` to see the other results.
+*/
+import "std/errors"
+import "std/time"
+
+fn call_nessie() string {
+  time.sleep(0.8)
+  return "bubbles on the surface!"
+}
+
+var patience = 500 * time.millisecond
+var answer = spawn call_nessie()
+
+try {
+  println(answer.wait(patience))
+} catch e errors.TimeoutError {
+  println("no answer yet, let us wait a little longer...")
+  try {
+    println(answer.wait(patience))
+  } catch e errors.TimeoutError {
+    println("nobody is there")
+  }
+}

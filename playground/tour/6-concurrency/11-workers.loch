@@ -1,0 +1,35 @@
+/*
+# Exercise: three divers
+
+A diver explores six places, one after the other, and it takes almost two seconds. Now there are three divers: divide the work among them, so that it takes about a third of the time.
+
+- the places are in a channel: write a function that sends them all, and then closes it
+- each diver is a task that takes the places from the channel, with `for`, until there are no more
+- each task returns the number of the things it has found, and the program adds them up
+
+Who explores what is not decided in advance: whoever has finished takes the next place. The total is 21.
+*/
+import "std/time"
+
+// The things to find in each place.
+var places = {
+  "the wreck": 6,
+  "the castle": 2,
+  "the bay": 0,
+  "the cave": 5,
+  "the island": 7,
+  "the pier": 1,
+}
+
+fn explore(diver, place string) int {
+  time.sleep(0.3)
+  println("${diver} has explored ${place}")
+  return places[place]
+}
+
+var start = time.now()
+var found = 0
+for place in places.keys() { found += explore("Isla", place) }
+
+println("things found:", found)
+println("${int((time.now() - start) * 1000)} ms")

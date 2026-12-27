@@ -35,7 +35,7 @@ func TestLessons(t *testing.T) {
 	// These lessons are about programs without types.
 	dynamic := map[string]bool{"dynamic": true, "declared": true, "strict": true, "add-types": true}
 	// These end with an error, which the reader must correct.
-	failing := map[string]bool{"add-types": true, "stack-trace": true, "invalid-data": true}
+	failing := map[string]bool{"add-types": true, "stack-trace": true, "invalid-data": true, "deadlock": true}
 	identifiers := map[string]bool{}
 	for _, l := range lessons {
 		if identifiers[l.ID] {

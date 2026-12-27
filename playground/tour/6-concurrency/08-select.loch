@@ -1,0 +1,41 @@
+/*
+# Waiting for several channels
+
+`select` looks like a `switch`, but its cases are operations on channels. It waits until one of them is possible, performs it, and executes that case only. If several are possible, it chooses one at random.
+
+With a `default` case it never waits: if nothing is ready, it executes that one.
+
+Here the program listens to two channels, until it is told that the day is over. `return` ends the function, and with it the loop.
+*/
+import "std/time"
+
+fn repeat(message string, seconds float, out channel[string]) {
+  for {
+    time.sleep(seconds)
+    out.send(message)
+  }
+}
+
+fn end_after(seconds float, over channel[bool]) {
+  time.sleep(seconds)
+  over.send(true)
+}
+
+fn listen(radio, phone channel[string], over channel[bool]) {
+  for {
+    select {
+      case message := radio.receive(): println("radio:", message)
+      case message := phone.receive(): println("phone:", message)
+      case over.receive():
+        println("the day is over")
+        return
+    }
+  }
+}
+
+var radio, phone = channel[string](), channel[string]()
+var over = channel[bool]()
+spawn repeat("light rain", 0.2, radio)
+spawn repeat("any monsters?", 0.35, phone)
+spawn end_after(1, over)
+listen(radio, phone, over)

@@ -1,0 +1,25 @@
+/*
+# Many tasks
+
+A task is an ordinary value, so to wait for many of them, put them in an array. Tasks are cheap: here there are a thousand, and they all wait at the same time.
+
+The second loop goes through the tasks in the order in which they were created, whatever the order in which they end. If a task has already ended, `wait` gives its result at once.
+*/
+import "std/time"
+
+fn square(n int) int {
+  time.sleep(0.3)
+  return n * n
+}
+
+var start = time.now()
+
+var tasks []task[int] = []
+for n in 1..1000 { tasks.push(spawn square(n)) }
+
+var sum = 0
+for t in tasks { sum += t.wait() }
+println("sum of the squares:", sum)
+
+var seconds = time.now() - start
+println("done in ${int(seconds * 1000)} ms, instead of 300 seconds")

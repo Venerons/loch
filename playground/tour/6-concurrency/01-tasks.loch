@@ -1,0 +1,25 @@
+/*
+# Tasks
+
+Many programs spend most of their time waiting: for a file, for the network, for a person. In the meantime, they could do something else.
+
+`spawn` before a call starts it in a **task**, and the program goes on at once, without waiting for its result. `wait` waits for the end of the task, and gives the result of the function.
+
+`time.sleep` represents here some work that takes time. Each measure needs half a second, but the last two need half a second together, since they are done at the same time.
+*/
+import "std/time"
+
+fn measure(lake string, depth int) int {
+  println("measuring", lake)
+  time.sleep(0.5)
+  println(lake, "is done")
+  return depth
+}
+
+println("one after the other")
+println("total:", measure("Ness", 230) + measure("Morar", 310))
+
+println("\nboth together")
+var ness = spawn measure("Ness", 230) // a task[int]
+var morar = spawn measure("Morar", 310)
+println("total:", ness.wait() + morar.wait())
