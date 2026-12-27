@@ -107,3 +107,5 @@ To run the tests, use `go test ./...`. The programs in [benchmarks](benchmarks) 
 ## License
 
 Copyright 2026 Daniele Veneroni. Loch is distributed under the [Apache License 2.0](LICENSE).
+
+The interpreter, the executables created by `loch build` and the playground also contain parts of Go, which has [its own license](licenses/go.txt). Whoever distributes them must include both texts: `loch version --licenses` prints them, and the playground shows them.

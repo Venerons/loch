@@ -2633,7 +2633,7 @@ Command | Description
 `loch check file.loch` | Checks a program without running it.
 `loch build [-o output] [--runtime loch] path` | Creates an [executable](#executables) that contains a program and the interpreter. The path is that of a file or a directory.
 `loch fmt [--check] path…` | Rewrites source files in the [canonical format](#formatting). For a directory, it considers all the `.loch` files that it contains.
-`loch version` | Prints the version of Loch, such as `loch v0.1.0`.
+`loch version` | Prints the version of Loch, such as `loch v0.1.0`. With `--licenses`, it prints the licenses of Loch and of the software that it contains instead, which must accompany the executables that are distributed.
 `loch` | Starts an interactive session (REPL).
 
 `loch run`, `loch check` and `loch build` accept the option `--strict`, which enables [strict mode](#strict-mode).

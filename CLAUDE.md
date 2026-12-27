@@ -38,6 +38,8 @@ internal/resolver/ decides where each variable of a module will be, before the m
 internal/format/   canonical format of the source code, for loch fmt
 internal/stdlib/   standard library modules, as .loch files that declare the functions implemented in internal/interp
 testdata/          Loch test scripts with expected output
+licenses.go        includes in the interpreter the licenses that must accompany it: LICENSE, and that
+                   of Go in licenses/
 examples/          real programs written in Loch, one for each directory
 playground/        a web page that executes Loch programs in the browser: a command that
                    assembles it, with its files (web/) and examples

@@ -110,8 +110,9 @@ select { max-width: 200px; }
 .water header { justify-content: space-between; }
 #status { font: italic 19px/1.3 var(--chart); }
 #status.alarm { color: var(--alarm); }
-#clear { border: 0; background: none; color: var(--foam-soft); cursor: pointer; padding: 6px 0; }
-#clear:hover { color: var(--foam); }
+#clear, #licenses { border: 0; background: none; color: var(--foam-soft); cursor: pointer; padding: 6px 0; }
+#clear:hover, #licenses:hover { color: var(--foam); }
+#licenses { font: inherit; padding: 0; text-decoration: underline; }
 .console { flex: 1; min-height: 0; overflow: auto; font: 14px/1.35 var(--mono); outline-offset: -3px; }
 /* The lines of a program can be a drawing; only the errors are always text. */
 .console pre { font: inherit; }

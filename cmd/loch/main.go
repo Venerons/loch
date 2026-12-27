@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/venerons/loch"
 	"github.com/venerons/loch/internal/checker"
 	"github.com/venerons/loch/internal/format"
 	"github.com/venerons/loch/internal/interp"
@@ -38,7 +39,7 @@ Usage:
 	                                     create an executable for it
 	loch fmt [--check] PATH...           format source files, or only list those to format;
 	                                     for a directory, all the .loch files in it
-	loch version                         show the version of Loch
+	loch version [--licenses]            show the version of Loch, or the licenses
 	loch help                            show this help
 `
 
@@ -63,7 +64,7 @@ func main() {
 	case "fmt":
 		os.Exit(formatFiles(os.Args[2:]))
 	case "version", "--version":
-		fmt.Println("loch " + version())
+		os.Exit(showVersion(os.Args[2:]))
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -242,6 +243,21 @@ func parseFlags(flags *flag.FlagSet, arguments []string) []string {
 		fail(strings.TrimPrefix(flags.Name(), "loch ") + ": no file given")
 	}
 	return flags.Args()
+}
+
+// showVersion executes "loch version" with the given arguments and returns the exit
+// status.
+func showVersion(arguments []string) int {
+	flags := flag.NewFlagSet("loch version", flag.ExitOnError)
+	licenses := flags.Bool("licenses", false, "show the licenses of Loch and of the parts of Go that it contains")
+	flags.Parse(arguments)
+	if *licenses {
+		fmt.Printf("Loch is distributed under this license:\n\n%s\n", strings.Trim(loch.License, "\n"))
+		fmt.Printf("\nIt contains parts of Go, which are distributed under this license:\n\n%s", loch.GoLicense)
+		return 0
+	}
+	fmt.Println("loch " + version())
+	return 0
 }
 
 // loadAndCheck reads a program with the given loader, and checks it. If there are mistakes, it writes

@@ -156,7 +156,7 @@ async function run() {
   setProblems([]);
   $("app").classList.add("running");
   $("face").textContent = "Stop";
-  $("format").disabled = true;
+  $("format").disabled = $("licenses").disabled = true;
   setStatus("Running…");
   shore.move();
 
@@ -184,7 +184,7 @@ async function run() {
   running = false;
   $("app").classList.remove("running");
   $("face").textContent = "Run";
-  $("format").disabled = false;
+  $("format").disabled = $("licenses").disabled = false;
   $("answer").hidden = true;
   if (document.activeElement === document.body) source.focus();
   if (result.type === "stopped") {
@@ -448,6 +448,14 @@ $("format").onclick = () => whenIdle(async () => {
   else setProblems(problemsIn(result.text));
 });
 
+$("licenses").onclick = () => whenIdle(async () => {
+  const { text } = await collect("version", "--licenses");
+  output.clear();
+  output.add("", text);
+  setStatus("Licenses");
+  requestAnimationFrame(() => ($("console").scrollTop = 0)); // after output.show
+});
+
 for (const [i, { title }] of data.examples.entries()) $("examples").add(new Option(title, i));
 $("examples").add(new Option("Your program", "", false, false), 0);
 $("examples").firstChild.hidden = true;
@@ -568,7 +576,7 @@ async function begin() {
   const { text } = await whenIdle(() => collect("version"));
   $("version").textContent = text.trim().replace(/v\S+-(\w{7})\w{5}(\+dirty)?$/, "at commit $1");
   setStatus("Ready");
-  $("run").disabled = false;
+  $("run").disabled = $("licenses").disabled = false;
   check();
 }
 begin();
