@@ -5,7 +5,7 @@
 // conditions, loops and calls to other functions and methods of the same kind. They
 // can also use structs and arrays, whose fields and elements can in turn be structs
 // and arrays, assign the fields and elements of the three basic types, and add such
-// elements to an array with push. They cannot create structs and arrays, or replace
+// elements to an array with push. An array or a struct can be nil. They cannot create structs and arrays, or replace
 // a struct or an array in another one. For the other functions, Compile returns an
 // error that tells why, and the interpreter executes them as usual.
 //
@@ -15,7 +15,8 @@
 // returns those that the loop has assigned.
 //
 // The types are those found by the checker, so the generated code never needs to
-// verify them, as the compilers for dynamic languages do.
+// verify them, as the compilers for dynamic languages do. In the same way, the checker
+// guarantees that a value of type ?T is not nil where the program uses it as a T.
 //
 // The generated code does not handle errors, such as a division by zero: it leaves
 // them to the interpreter, which can describe them with a stack trace. If it has
@@ -187,4 +188,20 @@ func isArray(t *types.Type) bool {
 // type of a struct can be unknown.
 func isStruct(t *types.Type) bool { return t.Kind == types.Struct && !t.HasParameters() }
 
-func isSupported(t *types.Type) bool { return isScalar(t) || isArray(t) || isStruct(t) }
+// isReference reports whether the generated code represents the values of a type with
+// the address of an object, which is 0 for nil.
+func isReference(t *types.Type) bool {
+	t = withoutNil(t)
+	return isArray(t) || isStruct(t)
+}
+
+// withoutNil returns T if a type is ?T, where T is an array or a struct. The other
+// optional types are not supported: nil would need another register.
+func withoutNil(t *types.Type) *types.Type {
+	if t.Kind == types.Optional && (isArray(t.Element) || isStruct(t.Element)) {
+		return t.Element
+	}
+	return t
+}
+
+func isSupported(t *types.Type) bool { return isScalar(t) || isReference(t) }

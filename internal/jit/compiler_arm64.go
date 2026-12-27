@@ -606,16 +606,8 @@ func (c *compiler) statement(statement ast.Stmt) {
 		c.evaluating(n)
 		c.assign(n.Targets, n.Values)
 	case *ast.ExprStmt:
-		call, ok := n.Expr.(*ast.Call)
-		if !ok || call.Static != nil {
-			fail("%T as a statement", n.Expr)
-		}
 		c.evaluating(n)
-		if array := pushedArray(call); array != nil {
-			c.pushElement(array, call.Arguments)
-			return
-		}
-		c.functionCall(call, 0, 0)
+		c.expressionStatement(n.Expr)
 	case *ast.Update:
 		c.evaluating(n)
 		if _, isVariable := n.Target.(*ast.Ident); !isVariable {
@@ -759,6 +751,32 @@ func (c *compiler) keep(r register) {
 	}
 }
 
+// expressionStatement translates a call without using its result, also in a chain
+// such as x?.f().
+func (c *compiler) expressionStatement(expr ast.Expr) {
+	switch n := expr.(type) {
+	case *ast.OptionalChain:
+		absent := newLabel()
+		outer := len(c.scope)
+		c.chainObject(n, 0, absent)
+		c.expressionStatement(n.Rest)
+		c.endScope(outer)
+		c.bind(absent)
+		return
+	case *ast.Call:
+		if n.Static != nil {
+			break // a conversion
+		}
+		if array := pushedArray(n); array != nil {
+			c.pushElement(array, n.Arguments)
+		} else {
+			c.functionCall(n, 0, 0)
+		}
+		return
+	}
+	fail("%T as a statement", expr)
+}
+
 // pushedArray returns xs if a call is xs.push(...), or nil.
 func pushedArray(n *ast.Call) ast.Expr {
 	method, ok := n.Function.(*ast.Selector)
@@ -775,7 +793,7 @@ func pushedArray(n *ast.Call) ast.Expr {
 // the data of their elements. Usually there is room for another one, and nothing to
 // ask Go for.
 func (c *compiler) pushElement(xs ast.Expr, arguments []ast.Expr) {
-	t := c.typeOf(xs)
+	t := withoutNil(c.typeOf(xs))
 	if !isArray(t) || !isScalar(t.Element) || len(arguments) != 1 {
 		fail("a push in a value of type %v", t)
 	}
@@ -949,7 +967,7 @@ func (c *compiler) iterateOnRange(n *ast.ForIn, halfOpen bool, variable, high re
 // loopOnArray translates a loop on the elements of an array. Those that the body
 // adds are visited too.
 func (c *compiler) loopOnArray(n *ast.ForIn) {
-	t := c.typeOf(n.Value)
+	t := withoutNil(c.typeOf(n.Value))
 	if !isArray(t) {
 		fail("a loop on a value of type %v", t)
 	}
@@ -1020,6 +1038,8 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 			t = n.Location.Static
 		case n.Location.Kind == ast.Predeclared && (n.Name == "true" || n.Name == "false"):
 			return types.BoolType
+		case isNil(n):
+			return types.NilType
 		}
 	case *ast.IntLit:
 		t = n.Static
@@ -1031,6 +1051,16 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 			fail("the operator %v", n.Operator)
 		}
 	case *ast.Binary:
+		if n.Operator == token.Coalesce {
+			t = c.coalesceType(n)
+			break
+		}
+		if value := comparedWithNil(n); value != nil {
+			if compared := c.typeOf(value); !isReference(compared) {
+				fail("a comparison of type %v with nil", compared)
+			}
+			return types.BoolType
+		}
 		if !isScalar(n.Operands) || !fits(c.typeOf(n.Left), n.Operands) || !fits(c.typeOf(n.Right), n.Operands) {
 			fail("an operation of type %v", n.Operands)
 		}
@@ -1039,13 +1069,13 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 		}
 		t = n.Operands
 	case *ast.Index:
-		object := c.typeOf(n.Object)
+		object := withoutNil(c.typeOf(n.Object))
 		if !isArray(object) || c.typeOf(n.Key) != types.IntType {
 			fail("an index of type %v in a value of type %v", n.KeyType, object)
 		}
 		t = object.Element
 	case *ast.Selector:
-		if object := c.typeOf(n.Object); isStruct(object) {
+		if object := withoutNil(c.typeOf(n.Object)); isStruct(object) {
 			_, _, t = fieldOf(object, n.Name)
 		} else if t = types.IntType; !isArray(object) || n.Name != "length" {
 			fail("the member %s of a value of type %v", n.Name, object)
@@ -1063,6 +1093,13 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 		if f, _ := c.callee(n); len(f.Literal.Static.Results) > 0 {
 			t = f.Literal.Static.Results[0]
 		}
+	case *ast.Present:
+		t = n.Static
+	case *ast.OptionalChain:
+		if t = c.chainType(n); isScalar(t) {
+			fail("an optional value of type %v", t)
+		}
+		t = types.OptionalOf(t)
 	case *ast.IfExpr:
 		if n.Init != nil {
 			fail("an if expression that begins with a statement") // it can have side effects
@@ -1081,7 +1118,56 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 // fits reports whether a value can be used where a type is required: an int is
 // converted to float.
 func fits(from, to *types.Type) bool {
-	return from == types.IntType && to == types.FloatType || types.Identical(from, to)
+	return from == types.IntType && to == types.FloatType || isSame(from, to)
+}
+
+// isSame reports whether a value of a type is already one of another: ?T is the same
+// as T, because the checker only accepts it where it cannot be nil.
+func isSame(from, to *types.Type) bool {
+	return types.Identical(withoutNil(from), withoutNil(to)) || from.Kind == types.Nil && withoutNil(to) != to
+}
+
+func isNil(expr ast.Expr) bool {
+	n, ok := expr.(*ast.Ident)
+	return ok && n.Name == "nil" && n.Location != nil && n.Location.Kind == ast.Predeclared
+}
+
+// comparedWithNil returns x if an expression is x == nil or x != nil, or the opposite.
+// Otherwise, it returns nil.
+func comparedWithNil(n *ast.Binary) ast.Expr {
+	switch {
+	case n.Operator != token.Equal && n.Operator != token.NotEqual:
+		return nil
+	case isNil(n.Right):
+		return n.Left
+	case isNil(n.Left):
+		return n.Right
+	}
+	return nil
+}
+
+// chainType returns the type of the value at the end of x?.rest, if x is not nil.
+func (c *compiler) chainType(n *ast.OptionalChain) *types.Type {
+	if t := n.Present.Static; t == nil || !isReference(t) || !isSame(c.typeOf(n.Object), t) {
+		fail("a chain on a value of type %v", t)
+	}
+	if rest, ok := n.Rest.(*ast.OptionalChain); ok {
+		return c.chainType(rest)
+	}
+	return c.typeOf(n.Rest)
+}
+
+func (c *compiler) coalesceType(n *ast.Binary) *types.Type {
+	var left *types.Type
+	if chain, ok := n.Left.(*ast.OptionalChain); ok {
+		left = c.chainType(chain) // it can also be a scalar, because nil has no value here
+	} else if left = c.typeOf(n.Left); !isReference(left) {
+		fail("the operator ?? on a value of type %v", left)
+	}
+	if n.Static == nil || !isSame(left, n.Static) || !fits(c.typeOf(n.Right), n.Static) {
+		fail("the operator ?? of type %v", n.Static)
+	}
+	return n.Static
 }
 
 // conversion returns the type of x in int(x) and float(x), and nil if the call is
@@ -1114,7 +1200,7 @@ func (c *compiler) callee(n *ast.Call) (f *Function, arguments []ast.Expr) {
 		object := called.Object
 		if !called.Uniform {
 			// A method can belong to an embedded struct, which is then its receiver.
-			t := c.typeOf(object)
+			t := withoutNil(c.typeOf(object))
 			member := t.Member(called.Name)
 			if !isStruct(t) || member == nil || member.IsField {
 				fail("a call to the member %s of a value of type %v", called.Name, t)
@@ -1139,8 +1225,11 @@ func (c *compiler) callee(n *ast.Call) (f *Function, arguments []ast.Expr) {
 // operand returns a register with the value of an expression, converted to type t:
 // the one of a variable, or the temporary one with the given index.
 func (c *compiler) operand(expr ast.Expr, t *types.Type, free int) register {
-	if n, ok := expr.(*ast.Ident); ok && n.Location.Kind == ast.Local && types.Identical(n.Location.Static, t) {
-		return c.registerOf(n.Location.Index, t)
+	if n, ok := expr.(*ast.Ident); ok && n.Location.Kind == ast.Local && isSame(n.Location.Static, t) {
+		return c.registerOf(n.Location.Index, n.Location.Static)
+	}
+	if n, ok := expr.(*ast.Present); ok {
+		return c.registerOf(presentIndex(n), n.Static)
 	}
 	if n, ok := expr.(*inRegister); ok && n.t == t {
 		return n.register
@@ -1184,7 +1273,7 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 	switch {
 	case !fits(from, t):
 		fail("a value of type %v instead of %v", from, t)
-	case !types.Identical(from, t):
+	case !isSame(from, t):
 		c.two(opIntToFloat, target, c.operand(expr, from, free))
 		return
 	}
@@ -1193,12 +1282,21 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 	case *ast.Ident:
 		switch {
 		case n.Location.Kind == ast.Local:
-			c.move(target, c.registerOf(n.Location.Index, t))
+			c.move(target, c.registerOf(n.Location.Index, n.Location.Static))
 		case n.Name == "true":
 			c.load(target, 1)
-		default:
+		default: // false or nil
 			c.load(target, 0)
 		}
+	case *ast.Present:
+		c.move(target, c.registerOf(presentIndex(n), n.Static))
+	case *ast.OptionalChain:
+		absent, end := newLabel(), newLabel()
+		c.chain(n, t, target, free, absent)
+		c.jump(end)
+		c.bind(absent)
+		c.load(target, 0)
+		c.bind(end)
 	case *ast.IntLit:
 		if t == types.FloatType {
 			c.loadFloat(target, float64(n.Value))
@@ -1221,13 +1319,17 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 			c.three(opSub, target, zero, x)
 		}
 	case *ast.Binary:
-		c.binary(n, target, free)
+		if n.Operator == token.Coalesce {
+			c.coalesce(n, target, free)
+		} else {
+			c.binary(n, target, free)
+		}
 	case *ast.Index:
 		s, _ := c.slotOf(n, free, false)
 		c.verify(s)
 		c.readSlot(target, s)
 	case *ast.Selector:
-		if object := c.typeOf(n.Object); isArray(object) {
+		if object := withoutNil(c.typeOf(n.Object)); isArray(object) {
 			c.read(target, c.operand(n.Object, object, free), c.elements(object)+lengthOfSlice)
 			return
 		}
@@ -1250,6 +1352,54 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 	default:
 		fail("%T", expr)
 	}
+}
+
+// chainObject computes the object of x?.rest, and jumps to a label if it is nil.
+// Otherwise it is in a variable, which must exist until the end of the rest.
+func (c *compiler) chainObject(n *ast.OptionalChain, free int, absent *label) {
+	object := c.declare(presentIndex(n.Present), n.Present.Static)
+	c.compute(n.Object, n.Present.Static, object.register, free)
+	c.jumpIfZero(object.register, absent)
+}
+
+// presentIndex returns the index of the variable that contains the object of a chain.
+// It is different from those of the variables of the program: in "var a = x?.b", the
+// interpreter gives them the same place, because a does not exist yet, while here a
+// has already been declared.
+func presentIndex(n *ast.Present) int { return -1 - n.Location.Index }
+
+// chain translates x?.rest, whose value has type t, and jumps to a label if an object
+// of the chain is nil.
+func (c *compiler) chain(n *ast.OptionalChain, t *types.Type, target register, free int, absent *label) {
+	outer := len(c.scope)
+	c.chainObject(n, free, absent)
+	if rest, ok := n.Rest.(*ast.OptionalChain); ok {
+		c.chain(rest, t, target, free, absent)
+	} else {
+		c.compute(n.Rest, t, target, free)
+	}
+	c.endScope(outer)
+}
+
+// coalesce translates x ?? y. Since y can use the variable in target, x cannot be
+// there until it is certain that it is the result.
+func (c *compiler) coalesce(n *ast.Binary, target register, free int) {
+	otherwise, end := newLabel(), newLabel()
+	var x register
+	if chain, ok := n.Left.(*ast.OptionalChain); ok {
+		x = temporary(free, n.Static)
+		c.chain(chain, n.Static, x, free, otherwise)
+	} else {
+		x = c.operand(n.Left, n.Static, free)
+	}
+	if !isScalar(n.Static) {
+		c.jumpIfZero(x, otherwise)
+	}
+	c.move(target, x)
+	c.jump(end)
+	c.bind(otherwise)
+	c.compute(n.Right, n.Static, target, free)
+	c.bind(end)
 }
 
 func (c *compiler) ifExpression(n *ast.IfExpr, target register, free int) {
@@ -1297,7 +1447,7 @@ type slot struct {
 func (c *compiler) slotOf(expr ast.Expr, free int, copied bool) (s slot, next int) {
 	switch n := expr.(type) {
 	case *ast.Index:
-		array := c.typeOf(n.Object)
+		array := withoutNil(c.typeOf(n.Object))
 		s = slot{t: array.Element, slice: c.elements(array), isElement: true}
 		s.object, s.index = c.operandsOf(n.Object, array, n.Key, types.IntType, free)
 		if copied {
@@ -1309,7 +1459,7 @@ func (c *compiler) slotOf(expr ast.Expr, free int, copied bool) (s slot, next in
 		}
 		return s, free + 2
 	case *ast.Selector:
-		object := c.typeOf(n.Object)
+		object := withoutNil(c.typeOf(n.Object))
 		path, field, t := fieldOf(object, n.Name)
 		s = slot{t: t, slice: c.layout.Fields, field: field * c.layout.ValueSize}
 		s.object = c.operand(n.Object, object, free)
@@ -1493,6 +1643,10 @@ var conditions = map[token.Kind]condition{
 
 // comparison compares two values, and returns the condition to be verified.
 func (c *compiler) comparison(n *ast.Binary, free int) condition {
+	if value := comparedWithNil(n); value != nil {
+		c.compareConstant(c.operand(value, c.typeOf(value), free), 0)
+		return conditions[n.Operator]
+	}
 	if constant, ok := constantOf(n.Right); ok && n.Operands == types.IntType {
 		c.compareConstant(c.operand(n.Left, n.Operands, free), constant)
 	} else {

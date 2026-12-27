@@ -81,7 +81,7 @@ func traceJIT(name string, code *jit.Code, instructions []uint32, err error) {
 // of an array or a struct, or the data of a scalar. A variable without a value can
 // contain anything, but the generated code never uses it.
 func nativeBits(value *Value, t *types.Type) uint64 {
-	switch t.Kind {
+	switch withoutNil(t).Kind {
 	case types.Array:
 		array, _ := value.ref.(*Array)
 		return uint64(uintptr(unsafe.Pointer(array)))
@@ -92,8 +92,17 @@ func nativeBits(value *Value, t *types.Type) uint64 {
 	return value.bits
 }
 
+// withoutNil returns T if a type is ?T.
+func withoutNil(t *types.Type) *types.Type {
+	if t.Kind == types.Optional {
+		return t.Element
+	}
+	return t
+}
+
 // fromNative is the opposite of nativeBits. The result is nil if there is no value.
 func fromNative(bits uint64, t *types.Type) Value {
+	t = withoutNil(t)
 	if bits == 0 && (t.Kind == types.Array || t.Kind == types.Struct) {
 		return nilValue
 	}
