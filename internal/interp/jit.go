@@ -48,7 +48,9 @@ func (in *Interpreter) jitMachine() *jit.Machine {
 		return nil
 	}
 	if in.machine == nil {
-		machine, err := jit.NewMachine(maxCallDepth, layout)
+		machine, err := jit.NewMachine(maxCallDepth, layout, func(array uint64) {
+			(*(**Array)(unsafe.Pointer(&array))).grow()
+		})
 		if err != nil {
 			jitMode = "off"
 			return nil

@@ -4,9 +4,9 @@
 // and result are of type int, float or bool, and which only use arithmetic,
 // conditions, loops and calls to other functions and methods of the same kind. They
 // can also use structs and arrays, whose fields and elements can in turn be structs
-// and arrays, and assign the fields and elements of the three basic types. They
-// cannot create structs and arrays, change the length of an array, or replace a
-// struct or an array in another one. For the other functions, Compile returns an
+// and arrays, assign the fields and elements of the three basic types, and add such
+// elements to an array with push. They cannot create structs and arrays, or replace
+// a struct or an array in another one. For the other functions, Compile returns an
 // error that tells why, and the interpreter executes them as usual.
 //
 // The loops of those functions can still be compiled by themselves. The generated
@@ -35,8 +35,10 @@
 // The generated code refers to objects by their address, in registers and on a stack
 // that the garbage collector does not know. This is safe because it only reaches
 // them from the values it receives, which the caller must keep alive, and nothing
-// can replace a reference or change the length of an array in the meantime: the code
-// itself does not, and the other tasks wait for it. Go never moves the objects that are not on the stack of a goroutine.
+// can replace a reference in the meantime: the code itself does not, and the other
+// tasks wait for it. Go never moves the objects that are not on the stack of a
+// goroutine. Only the elements of an array can move, when it becomes longer: their
+// address is read again whenever they are used.
 package jit
 
 import (

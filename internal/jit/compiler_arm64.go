@@ -32,6 +32,7 @@ type compiler struct {
 	queue  []*Function                 // those still to be compiled
 
 	pause    *label // the common code that suspends the execution
+	grow     *label // the same, but Go must also enlarge an array
 	giveUp   *label
 	overflow *label // returns from a function that has just been called
 	leave    *label // returns to Go: the status is in scratch
@@ -96,8 +97,13 @@ type loop struct {
 	breakTo, continueWith *label
 }
 
-// slowPath is code that is rarely executed, and is far from the rest.
-type slowPath struct{ start, resume *label }
+// slowPath is code that is rarely executed, and is far from the rest. It suspends
+// the execution, and preserves some registers in the meantime.
+type slowPath struct {
+	start, resume *label
+	reason        *label // compiler.pause, or compiler.grow for the array in kept[0]
+	kept          []register
+}
 
 func fail(format string, arguments ...any) { panic(unsupported(fmt.Sprintf(format, arguments...))) }
 
@@ -185,7 +191,7 @@ func (m *Machine) translate(build func(c *compiler) *Code) (code *Code, instruct
 func (m *Machine) newCompiler() *compiler {
 	return &compiler{
 		layout: m.layout, labels: make(map[*ast.FunctionLit]*label), facts: make(map[*ast.FunctionLit]*facts),
-		pause: newLabel(), giveUp: newLabel(), overflow: newLabel(), leave: newLabel(),
+		pause: newLabel(), grow: newLabel(), giveUp: newLabel(), overflow: newLabel(), leave: newLabel(),
 	}
 }
 
@@ -275,9 +281,15 @@ func (c *compiler) end() {
 	c.load(fuel, 0)
 	c.ret()
 
-	// This is called like a function, and returns to its caller when the execution
-	// resumes, with a new return address towards Go. No temporary value is in use.
-	c.bind(c.pause)
+	c.suspend(c.pause, paused)
+	c.suspend(c.grow, growing)
+}
+
+// suspend emits code that is called like a function, and returns to its caller when
+// the execution resumes, with a new return address towards Go. The temporary
+// registers are not preserved.
+func (c *compiler) suspend(start *label, status uint64) {
+	c.bind(start)
 	c.push(framePointer, linkRegister)
 	c.save(len(intRegisters), len(floatRegisters))
 	c.write(depthLeft, contextPointer, contextDepth)
@@ -285,7 +297,7 @@ func (c *compiler) end() {
 	c.write(scratch, contextPointer, contextNativeStack)
 	c.address(scratch, 4) // the instruction after the jump
 	c.write(scratch, contextPointer, contextPC)
-	c.load(scratch, paused)
+	c.load(scratch, status)
 	c.jump(c.leave)
 	c.write(linkRegister, contextPointer, contextReturnTo)
 	c.read(depthLeft, contextPointer, contextDepth)
@@ -433,7 +445,14 @@ func (c *compiler) endScope(outer int) {
 func (c *compiler) slowPaths() {
 	for _, s := range c.slow {
 		c.bind(s.start)
-		c.call(c.pause)
+		for _, r := range s.kept {
+			c.push(r, r)
+		}
+		if s.reason == c.grow {
+			c.result(0, s.kept[0])
+		}
+		c.call(s.reason)
+		c.recover(s.kept)
 		c.jump(s.resume)
 	}
 	c.slow = nil
@@ -537,7 +556,7 @@ func (c *compiler) reserve(isFloat bool) register {
 
 // useFuel suspends the execution every now and then: see fuelPerTurn.
 func (c *compiler) useFuel() {
-	s := slowPath{newLabel(), newLabel()}
+	s := slowPath{start: newLabel(), resume: newLabel(), reason: c.pause}
 	c.constant(opDecrement, fuel, fuel, 1)
 	c.jumpIf(equal, s.start)
 	c.bind(s.resume)
@@ -592,6 +611,10 @@ func (c *compiler) statement(statement ast.Stmt) {
 			fail("%T as a statement", n.Expr)
 		}
 		c.evaluating(n)
+		if array := pushedArray(call); array != nil {
+			c.pushElement(array, call.Arguments)
+			return
+		}
 		c.functionCall(call, 0, 0)
 	case *ast.Update:
 		c.evaluating(n)
@@ -734,6 +757,41 @@ func (c *compiler) keep(r register) {
 	if r.bits() <= lastTemporary {
 		c.live = append(c.live, r)
 	}
+}
+
+// pushedArray returns xs if a call is xs.push(...), or nil.
+func pushedArray(n *ast.Call) ast.Expr {
+	method, ok := n.Function.(*ast.Selector)
+	if !ok || method.Uniform || method.Name != "push" || n.Spread {
+		return nil
+	}
+	if t := method.ObjectType; t == nil || !isArray(t) || t.Member("push") != nil { // a declared type can have its own
+		return nil
+	}
+	return method.Object
+}
+
+// pushElement translates the statement xs.push(x), for the arrays that contain only
+// the data of their elements. Usually there is room for another one, and nothing to
+// ask Go for.
+func (c *compiler) pushElement(xs ast.Expr, arguments []ast.Expr) {
+	t := c.typeOf(xs)
+	if !isArray(t) || !isScalar(t.Element) || len(arguments) != 1 {
+		fail("a push in a value of type %v", t)
+	}
+	c.current().modifies = true
+	array, value := c.operandsOf(xs, t, arguments[0], t.Element, 0)
+	length, capacity := temporary(2, types.IntType), temporary(3, types.IntType)
+	s := slowPath{start: newLabel(), resume: newLabel(), reason: c.grow, kept: []register{array, value}}
+	c.slow = append(c.slow, s)
+	c.bind(s.resume)
+	c.readTwo(length, capacity, array, c.layout.Numbers+lengthOfSlice)
+	c.compare(length, capacity)
+	c.jumpIf(equal, s.start)
+	c.read(scratch, array, c.layout.Numbers)
+	c.writeIndexed(value, scratch, length)
+	c.constant(opAddConstant, length, length, 1)
+	c.write(length, array, c.layout.Numbers+lengthOfSlice)
 }
 
 // updateSlot translates x.name op= value and xs[i] op= value.
@@ -888,8 +946,8 @@ func (c *compiler) iterateOnRange(n *ast.ForIn, halfOpen bool, variable, high re
 	c.fixed = c.fixed[:len(c.fixed)-1]
 }
 
-// loopOnArray translates a loop on the elements of an array, whose length cannot
-// change in the meantime.
+// loopOnArray translates a loop on the elements of an array. Those that the body
+// adds are visited too.
 func (c *compiler) loopOnArray(n *ast.ForIn) {
 	t := c.typeOf(n.Value)
 	if !isArray(t) {
@@ -1519,7 +1577,13 @@ func (c *compiler) functionCall(n *ast.Call, target register, free int) {
 	if results := f.Literal.Static.Results; len(results) > 0 {
 		c.move(target, temporary(0, results[0]))
 	}
-	for _, r := range slices.Backward(inUse) {
+	c.recover(inUse)
+}
+
+// recover takes from the stack some registers, each of which was put there twice,
+// because the stack pointer must remain a multiple of 16.
+func (c *compiler) recover(list []register) {
+	for _, r := range slices.Backward(list) {
 		if r.isFloat() {
 			c.pop(r, floatScratch)
 		} else {

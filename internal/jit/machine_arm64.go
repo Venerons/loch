@@ -52,6 +52,7 @@ const (
 	finished = iota
 	gaveUp   // see the description of the package
 	paused   // it must be resumed
+	growing  // like paused, after enlarging the array in the first of context.values
 	overflow // too many nested calls
 	failed   // plus the index of an element of Code.failures
 )
@@ -69,14 +70,16 @@ type Machine struct {
 	stack   []byte
 	context *context
 	layout  Layout
+	grow    func(array uint64)
 	// trace contains the calls abandoned because of an error, from the innermost one:
 	// they are indexes of Code.failures.
 	trace []uint64
 }
 
 // NewMachine reserves the memory. The operating system only provides the part
-// that is used.
-func NewMachine(maxDepth int, layout Layout) (*Machine, error) {
+// that is used. The function grow receives the address of an array, and makes room
+// for at least another element.
+func NewMachine(maxDepth int, layout Layout, grow func(array uint64)) (*Machine, error) {
 	code, err := syscall.Mmap(-1, 0, codeSize, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_ANON|syscall.MAP_PRIVATE)
 	if err != nil {
 		return nil, err
@@ -85,7 +88,7 @@ func NewMachine(maxDepth int, layout Layout) (*Machine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Machine{code: code, stack: stack, context: new(context), layout: layout, trace: make([]uint64, maxDepth+16)}, nil
+	return &Machine{code: code, stack: stack, context: new(context), layout: layout, grow: grow, trace: make([]uint64, maxDepth+16)}, nil
 }
 
 // install copies some instructions to the executable memory, and returns their
@@ -161,6 +164,8 @@ func (m *Machine) Call(code *Code, depth int) Outcome {
 			// Go cannot interrupt the generated code, and until it returns the
 			// garbage collector and the other goroutines may be waiting for it.
 			runtime.Gosched()
+		case growing:
+			m.grow(c.values[0])
 		default:
 			return Failed
 		}

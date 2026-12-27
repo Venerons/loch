@@ -118,6 +118,9 @@ func (a *Array) push(value Value) {
 	}
 }
 
+// grow makes room for at least another element, if they are in numbers.
+func (a *Array) grow() { a.numbers = slices.Grow(a.numbers, 1) }
+
 // pushAll adds some elements at the end, copying them.
 func (a *Array) pushAll(values []Value) {
 	if a.number == nil {
