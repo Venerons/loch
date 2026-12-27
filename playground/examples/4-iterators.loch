@@ -1,0 +1,41 @@
+// A function that contains yield returns an iterator: its body only advances
+// when somebody asks for the next value, so it can be endless. Generic
+// functions work with any type that satisfies their constraints.
+fn primes() iter[int] {
+  var found []int = []
+  for n := 2; ; n++ {
+    var is_prime = true
+    for p in found {
+      if p * p > n { break }
+      if n % p == 0 {
+        is_prime = false
+        break
+      }
+    }
+    if is_prime {
+      found.push(n)
+      yield n
+    }
+  }
+}
+
+fn first[T any](values iter[T], count int) iter[T] {
+  var left = count
+  for v in values {
+    if left == 0 { return }
+    yield v
+    left--
+  }
+}
+
+fn largest[T ordered](values iter[T]) ?T {
+  var result ?T = nil
+  for v in values {
+    if result == nil || v > result { result = v }
+  }
+  return result
+}
+
+for p in first(primes(), 10) { print("${p} ") }
+println()
+println("the 1000th prime is ${largest(first(primes(), 1000))}")

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loch playground</title>
+<meta name="description" content="Write and run Loch programs in the browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230d3442'/><path d='M4 14c4-4 8 4 12 0s8 4 12 0v14H4z' fill='%233f918e'/><circle cx='16' cy='12' r='5' fill='%23f2b632'/></svg>">
+<style>{{style.css}}</style>
+</head>
+<body>
+<main id="app">
+  <section class="land" aria-label="Program">
+    <header>
+      <h1>Loch</h1>
+      <label class="examples"><span>Example</span><select id="examples"></select></label>
+      <button id="format" type="button" title="Give the program the canonical format, like loch fmt">Format</button>
+      <button id="share" type="button" title="Copy a link that contains the program" hidden>Copy link</button>
+    </header>
+    <div class="scroll" id="scroll">
+      <div class="gutter" id="gutter" aria-hidden="true"></div>
+      <div class="code">
+        <div class="marks" id="marks" aria-hidden="true"></div>
+        <pre id="colors" aria-hidden="true"></pre>
+        <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Source code" aria-describedby="keys"></textarea>
+      </div>
+    </div>
+    <p id="keys">Press Ctrl or Command and Enter to run the program. Press Escape, then Tab, to leave the editor.</p>
+    <div class="problems" id="problems" role="status"></div>
+  </section>
+
+  <section class="water" aria-label="Output">
+    <svg class="bed" id="bed" aria-hidden="true"></svg>
+    <header>
+      <p id="status" role="status">Loading the interpreter…</p>
+      <button id="clear" type="button">Clear</button>
+    </header>
+    <div class="console" id="console" tabindex="0">
+      <pre id="output"></pre>
+      <form id="answer" hidden>
+        <input id="line" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Input for the program">
+        <p>Enter sends the line, Ctrl+D ends the input</p>
+      </form>
+    </div>
+    <footer><span class="shortcut">Ctrl or ⌘ + Enter to run</span><span id="version"></span></footer>
+  </section>
+
+  <button id="run" class="buoy" type="button" disabled><span class="ring"></span><span class="ring"></span><span class="face" id="face">Run</span></button>
+</main>
+<script type="text/plain" id="worker">{{worker}}</script>
+<script type="application/gzip" id="interpreter">{{interpreter}}</script>
+<script type="application/json" id="data">{{data}}</script>
+<script>{{app.js}}</script>
+</body>
+</html>

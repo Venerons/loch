@@ -38,6 +38,8 @@ internal/format/   canonical format of the source code, for loch fmt
 internal/stdlib/   standard library modules, as .loch files that declare the functions implemented in internal/interp
 testdata/          Loch test scripts with expected output
 examples/          real programs written in Loch, one for each directory
+playground/        a web page that executes Loch programs in the browser: a command that
+                   assembles it, with its files (web/) and examples
 benchmarks/        a Loch program that measures the speed of the interpreter
                    (compare/ compares it with other languages, with Docker)
 ```

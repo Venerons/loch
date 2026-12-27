@@ -34,6 +34,12 @@ go build ./cmd/loch
 ./loch build -o app dir     # the same for dir/main.loch and all the files in dir
 ```
 
+To try the language in a browser, without installing anything, create the playground: a web page that contains the interpreter, compiled to WebAssembly. It is a single file, which can be opened from the disk or published as it is.
+
+```
+go run ./playground         # create dist/playground.html
+```
+
 An executable for another system needs the interpreter of that system, built from the same commit:
 
 ```
