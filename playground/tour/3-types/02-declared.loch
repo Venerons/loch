@@ -1,0 +1,19 @@
+/*
+# Gradual typing
+
+If you write the types, the mistakes are found before the program starts, and the editor shows them while you type. Remove the `//` from the last line, and compare with the previous page: this time nothing is executed.
+
+You can choose where to write them. It is convenient to omit them in a small script, and to add them when it grows, one function at a time: the two kinds of code work together.
+
+Most variables do not need a type in any case, because it is **inferred** from their first value. Here `total` is an `int`, since that is what `add` returns.
+*/
+fn add(a, b int) int { return a + b }
+
+fn describe(value) string { // value can be anything
+  return "${value} is of type ${typeof(value)}"
+}
+
+var total = add(1, 2)
+println(describe(total))
+println(describe([total, 4]))
+// println(add(1, "two"))

@@ -1,0 +1,19 @@
+/*
+# Dynamic values
+
+Until now, every variable has always kept the same type. A variable without a type and without a first value is different: it has the type `any`, and can hold values of all types, one after the other. Every value knows its own type, which `typeof` returns.
+
+A parameter without a type is `any` too, so `join` accepts everything. The operations are only verified when they are executed: the call in the last line stops the program with a `TypeError`, after the other lines have been executed. Remove the `//` to see it.
+*/
+var x
+println(x, typeof(x))
+x = 42
+println(x, typeof(x))
+x = "forty-two"
+println(x, typeof(x))
+
+fn join(a, b) { return a + b }
+
+println(join(1, 2))
+println(join("Loch ", "Ness"))
+// println(join(1, "two"))

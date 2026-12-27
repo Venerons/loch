@@ -1,0 +1,19 @@
+/*
+# Optional types
+
+`nil` means that there is no value. An `int` or a `string` can never be `nil`: only the types that begin with a question mark can. `?int` is "an `int`, or nothing".
+
+This way, the type of a function says whether its result can be missing, and Loch does not let you forget it. The result of `find` cannot be used as a number: remove the `//` from the last line to see the mistake.
+*/
+fn find(lakes []string, name string) ?int {
+  for i, lake in lakes {
+    if lake == name { return i }
+  }
+  return nil
+}
+
+var lakes = ["Ness", "Lomond", "Morar"]
+println(find(lakes, "Morar"))
+println(find(lakes, "Como"))
+
+// println(find(lakes, "Morar") + 1)

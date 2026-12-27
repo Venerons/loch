@@ -1,0 +1,25 @@
+/*
+# Shortcuts for nil
+
+Two operators avoid many `if`:
+
+- `a ?? b` is `a`, unless it is `nil`: in that case, it is `b`
+- `a?.length` is `nil` if `a` is `nil`, and `a.length` otherwise
+
+`?.` skips all that follows it, so `name?.trim().upper()` needs only one. There are also `a?.[i]` for the elements, and `f?.(x)` for the calls.
+
+They are often used together: the first line of `label` means "the name in upper case or, if there is none, a question mark".
+*/
+import . "std/strings"
+
+fn label(name ?string) string {
+  var text = name?.trim().upper() ?? "?"
+  return "[${text}]"
+}
+
+println(label("  Nessie "))
+println(label(nil))
+
+var monsters map[string][]string = {"Ness": ["Nessie"]}
+println(monsters["Ness"]?.length, monsters["Awe"]?.length)
+println(monsters["Awe"]?.get(0) ?? "no monsters")

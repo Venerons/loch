@@ -1,0 +1,24 @@
+/*
+# From dynamic to typed
+
+A dynamic value can be used where a type is required. At that moment the program verifies it, and stops with a `TypeError` if it is wrong. So a variable of type `int` always contains an `int`, wherever its value comes from.
+
+Data that comes from outside, such as JSON, is always dynamic. Give it a type as soon as possible: the rest of the program will be verified in advance.
+
+An array is not examined one element at a time: `data.depths` is a `[]any`, even if it only contains numbers. `[]int(...)` creates an array of the right type.
+*/
+import "std/json"
+
+fn deepest(depths []int) int {
+  var result = 0
+  for depth in depths { result = max(result, depth) }
+  return result
+}
+
+var data = json.decode("{\"name\": \"Scotland\", \"depths\": [230, 190, 310]}")
+
+var name string = data.name // verified here
+println(name, typeof(data.depths))
+println(deepest([]int(data.depths)))
+
+// var wrong int = data.name

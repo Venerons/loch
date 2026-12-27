@@ -1,0 +1,15 @@
+/*
+# Strict mode
+
+It is easy to forget a type, and a part of the program becomes dynamic without anyone noticing. With `loch check --strict` or `loch run --strict`, each of these cases is a mistake. `any` is still allowed, but it must be written.
+
+In this page and in the next, the editor uses the strict mode, while **Run** does not. Below the program there are four mistakes: click on one to reach it, and correct them all. If everything has a type, many errors can no longer happen while the program is running.
+*/
+fn describe(name, depth) {
+  return "Loch ${name} is ${depth} m deep"
+}
+
+var deepest = nil
+deepest = "Morar"
+
+println(describe(deepest, 310))

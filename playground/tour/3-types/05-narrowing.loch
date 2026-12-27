@@ -1,0 +1,25 @@
+/*
+# Checking for nil
+
+After a comparison with `nil`, Loch knows whether there is a value. Inside `if depth != nil`, the type of `depth` is no longer `?int`, but `int`. This is called **narrowing**.
+
+It also works in the opposite direction: if the block of `if depth == nil` always ends with `return`, then in the rest of the function there is a value.
+
+An `if` can declare a variable before its condition, separated by a semicolon. The variable only exists in the `if` and its `else`.
+*/
+var depths map[string]int = {"Ness": 230, "Morar": 310}
+
+fn describe(name string) string {
+  var depth = depths[name] // ?int
+  if depth == nil {
+    return "I do not know Loch ${name}."
+  }
+  return "Loch ${name} is ${depth * 100} centimeters deep."
+}
+
+println(describe("Ness"))
+println(describe("Awe"))
+
+if depth := depths["Morar"]; depth != nil {
+  println("Half of Loch Morar:", depth / 2)
+}

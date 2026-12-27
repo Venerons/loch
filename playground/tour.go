@@ -20,13 +20,18 @@ type lesson struct {
 	Text     string `json:"text"` // HTML
 	Code     string `json:"code"`
 	Solution string `json:"solution,omitempty"`
+	Strict   bool   `json:"strict,omitempty"`
 }
 
 // chapters contains the titles of the chapters, by directory.
 var chapters = map[string]string{
 	"1-basics":             "First steps",
 	"2-functions-and-data": "Functions and data",
+	"3-types":              "Types",
 }
+
+// strictLessons contains the lessons whose program the page checks in strict mode.
+var strictLessons = map[string]bool{"strict": true, "add-types": true}
 
 const solutionEnd = ".solution.loch"
 
@@ -54,7 +59,7 @@ func readLessons() ([]lesson, error) {
 		_, id, _ := strings.Cut(strings.TrimSuffix(path.Base(name), ".loch"), "-")
 		// Only the exercises have a solution.
 		solution, _ := files.ReadFile(strings.TrimSuffix(name, ".loch") + solutionEnd)
-		list = append(list, lesson{id, chapter, title, toHTML(text), code, string(solution)})
+		list = append(list, lesson{id, chapter, title, toHTML(text), code, string(solution), strictLessons[id]})
 	}
 	return list, nil
 }

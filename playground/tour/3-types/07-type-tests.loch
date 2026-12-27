@@ -1,0 +1,28 @@
+/*
+# Asking for the type
+
+`x is int` tells whether a value of type `any` is an `int`. As with `nil`, the check narrows the type: inside the `if`, `x` is an `int`, and its operations are verified before the program starts.
+
+If there are many possibilities, use a `switch` on `x.(type)`. In each case, `v` has the type of that case.
+
+`x.(int)` is for when you are sure: it gives the value as an `int`, or stops the program with a `TypeError`.
+*/
+fn double(x any) any {
+  if x is int { return x * 2 }
+  if x is string { return x + x }
+  return nil
+}
+println(double(21), double("bora"), double(true))
+
+fn describe(x any) string {
+  switch v := x.(type) {
+    case nil: return "nothing"
+    case int, float: return "the number ${v}"
+    case string: return "a text of ${v.length} bytes"
+    case []int: return "${v.length} integers"
+    default: return "something of type ${typeof(v)}"
+  }
+}
+for x in []any([nil, 3.5, "Ness", [1, 2], true]) {
+  println(describe(x))
+}

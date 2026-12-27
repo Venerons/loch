@@ -21,7 +21,7 @@ func TestExamples(t *testing.T) {
 	for _, e := range examples {
 		t.Run(e.Title, func(t *testing.T) {
 			t.Parallel()
-			testProgram(t, e.Code, e.Title == "Errors")
+			testProgram(t, e.Code, true, e.Title == "Errors")
 		})
 	}
 }
@@ -32,6 +32,9 @@ func TestLessons(t *testing.T) {
 	if err != nil || len(lessons) == 0 {
 		t.Fatalf("%d lessons: %v", len(lessons), err)
 	}
+	// These lessons are about programs without types, and the last one has an error to
+	// correct.
+	dynamic := map[string]bool{"dynamic": true, "declared": true, "strict": true, "add-types": true}
 	identifiers := map[string]bool{}
 	for _, l := range lessons {
 		if identifiers[l.ID] {
@@ -43,17 +46,17 @@ func TestLessons(t *testing.T) {
 		}
 		t.Run(l.ID, func(t *testing.T) {
 			t.Parallel()
-			testProgram(t, l.Code, false)
+			testProgram(t, l.Code, !dynamic[l.ID], l.ID == "add-types")
 			if l.Solution != "" {
-				testProgram(t, l.Solution, false)
+				testProgram(t, l.Solution, true, false)
 			}
 		})
 	}
 }
 
 // testProgram verifies that a program is in the canonical format and has no mistakes,
-// also in strict mode, and executes it.
-func testProgram(t *testing.T, code string, wantError bool) {
+// and executes it.
+func testProgram(t *testing.T, code string, strict, wantError bool) {
 	t.Helper()
 	if formatted, err := format.Source("main.loch", code); err != nil || formatted != code {
 		t.Errorf("not in the canonical format (%v): use loch fmt", err)
@@ -64,7 +67,7 @@ func testProgram(t *testing.T, code string, wantError bool) {
 		t.Fatal(err)
 	}
 	c := checker.New()
-	c.Strict = true
+	c.Strict = strict
 	for _, mistake := range c.Check(program) {
 		t.Error(mistake)
 	}

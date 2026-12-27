@@ -203,7 +203,7 @@ async function run() {
   } else {
     setStatus(`Ended with ${errors.trim() ? "an error" : "status " + result.status} in ${time}`, true);
   }
-  if (changed) check();
+  if (changed || strict) check();
 }
 
 $("answer").onsubmit = (event) => {
@@ -227,6 +227,7 @@ function answer(text) {
 // Checking while the user writes.
 
 let changed = false; // the program is not the one that has been checked
+let strict = false; // checking it in strict mode, although it is not executed in that mode
 let timer = null;
 
 function check() {
@@ -234,7 +235,7 @@ function check() {
   timer = setTimeout(() => whenIdle(async () => {
     changed = false;
     const checked = source.value;
-    const { text } = await collect("check", file);
+    const { text } = await collect("check", ...(strict ? ["--strict"] : []), file);
     if (source.value === checked) setProblems(problemsIn(text));
   }), 300);
 }

@@ -1,0 +1,19 @@
+/*
+# Conversions
+
+The name of a type, used as a function, converts a value to that type. `int("230")` reads a number from a text, and `tostring(x)` does the opposite with any value.
+
+The only conversions that happen by themselves are those that lose nothing: an `int` can be used where a `float` is expected, but not the opposite.
+
+A text that is not a number causes a `ConversionError`. You will see in chapter 5 how a program can handle it.
+*/
+var text = "230"
+var depth = int(text)
+println(text + text, depth + depth)
+
+var exact float = depth // converted by itself
+println(exact / 4, int(exact / 4))
+
+println(tostring(depth).length, "digits")
+println([]float(["1.5", "2"]))
+// println(int("very deep"))

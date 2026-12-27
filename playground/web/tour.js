@@ -43,6 +43,7 @@ async function show(lesson) {
   $("lesson").scrollTop = 0;
   $("lessons").value = lesson.id;
   setInSolution(false);
+  strict = lesson.strict ?? false;
   $("solution").hidden = !lesson.solution;
   source.value = kept.programs[lesson.id] ?? lesson.code;
   $("scroll").scrollTop = $("scroll").scrollLeft = 0;
