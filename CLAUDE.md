@@ -139,6 +139,7 @@ var x int = "a"  // expect check error: cannot use
 - The machine code must give the same results as the interpreter. All the scripts are also executed after compiling everything possible, and with `LOCH_JIT=verify`, which often stops the code and destroys the addresses that the compiler has not declared as references. `TestGeneratedPrograms` compares the two on random programs. After a change to the package `jit`, add what is new to the generator (`internal/interp/generator_test.go`), and execute thousands of programs: `go test ./internal/interp -run Generated -programs 5000 -seed 1000`. Then verify that the tests are useful: they must fail if a mistake is introduced on purpose.
 - The programs in `examples` show how Loch is meant to be written, and put it to the test. `cmd/loch/examples_test.go` runs them in strict mode. When something in the language makes them awkward, do not hide it with a workaround: tell the owner.
 - `cmd/loch/examples_test.go` also verifies that the benchmarks work, but not their times.
+- `.github/workflows/main.yml` executes the tests on GitHub, on Linux (AMD64 and ARM64) and macOS, at each push to `main` and for each pull request. If they pass on `main`, it publishes the playground on GitHub Pages. It does nothing while the repository is private.
 - New syntax must also be formatted correctly: add it to the tests of `internal/format`.
 
 ## Error messages

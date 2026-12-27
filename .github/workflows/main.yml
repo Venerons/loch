@@ -1,0 +1,70 @@
+# Tests every change, and publishes the playground on GitHub Pages when the tests of
+# the branch main pass.
+#
+# Nothing is executed while the repository is private: the computers of GitHub are free
+# only for public repositories, and so is GitHub Pages. To publish the playground,
+# "GitHub Actions" must also be selected as the source in Settings > Pages.
+name: Main
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The machine code only exists on ARM64, with both systems. On AMD64 everything
+        # is interpreted.
+        system: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Verify the format
+        run: |
+          gofmt -l .
+          test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build for the other systems
+        run: |
+          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/loch
+          GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/loch
+
+  publish:
+    needs: test
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write # deploy-pages proves with it that the page comes from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency: pages # never two at the same time
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # with the tags, which give the version to the interpreter
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go run ./playground -o dist/site/index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/site
+      - id: deployment
+        uses: actions/deploy-pages@v5
