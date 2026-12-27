@@ -21,3 +21,5 @@ func (*Machine) Result(int) uint64       { return 0 }
 func (*Machine) SetArgument(int, uint64) {}
 func (*Machine) Call(*Code, int) Outcome { return GaveUp }
 func (*Machine) Failure(*Code) Failure   { return Failure{} }
+
+func (*Machine) Verify(func(references, others []*uint64) (turn uint64)) {}

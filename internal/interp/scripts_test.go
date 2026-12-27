@@ -56,9 +56,14 @@ func TestScripts(t *testing.T) { testScripts(t) }
 
 // TestCompiledScripts runs them again after compiling to machine code all that is
 // possible, even if it is not worth it.
-func TestCompiledScripts(t *testing.T) {
+func TestCompiledScripts(t *testing.T) { testCompiledScripts(t, "all") }
+
+// TestReferences also verifies that the generated code knows its references.
+func TestReferences(t *testing.T) { testCompiledScripts(t, "verify") }
+
+func testCompiledScripts(t *testing.T, mode string) {
 	defer func(mode string) { jitMode = mode }(jitMode)
-	jitMode = "all"
+	jitMode = mode
 	testScripts(t)
 }
 

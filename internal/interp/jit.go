@@ -12,8 +12,9 @@ import (
 )
 
 // jitMode is "off" to never compile functions to machine code, "all" to compile
-// everything possible at once, which is useful to verify the compiler, "trace" to print
-// what happens to each one, and "dump" to also print the instructions.
+// everything possible at once, which is useful to verify the compiler, "verify" to also
+// verify its references, "trace" to print what happens to each one, and "dump" to also
+// print the instructions.
 var jitMode = os.Getenv("LOCH_JIT")
 
 // jitLimits tells what is worth compiling. Entering the generated code takes about
@@ -25,7 +26,7 @@ type jitLimits struct {
 }
 
 func currentLimits() jitLimits {
-	if jitMode == "all" {
+	if jitMode == "all" || jitMode == "verify" {
 		return jitLimits{instructions: 0, iterations: 1, average: 0}
 	}
 	return jitLimits{instructions: 21, iterations: 1000, average: 8}
@@ -56,6 +57,10 @@ func (in *Interpreter) jitMachine() *jit.Machine {
 			return nil
 		}
 		in.machine = machine
+		if jitMode == "verify" {
+			in.verifier = &verifier{}
+			machine.Verify(in.verifier.inspect)
+		}
 	}
 	return in.machine
 }
@@ -172,6 +177,9 @@ func (in *Interpreter) compiled(function *Function) executor {
 		for i, t := range code.Parameters {
 			machine.SetArgument(i, nativeBits(&f.locals[i], t))
 		}
+		if in.verifier != nil {
+			in.verifier.begin(f, nil)
+		}
 		// This call has already been counted by run.
 		result := machine.Call(code, maxCallDepth-len(in.current.calls)+1)
 		if result == jit.Finished && code.Result != nil {
@@ -238,6 +246,9 @@ func (l *hotLoop) complete(f *frame, state ...Value) bool {
 	}
 	for i, v := range l.code.Inputs {
 		machine.SetArgument(len(state)+i, nativeBits(&f.locals[v.Index], v.Type))
+	}
+	if l.in.verifier != nil {
+		l.in.verifier.begin(f, state)
 	}
 	result := machine.Call(l.code, maxCallDepth-len(l.in.current.calls))
 	switch result {

@@ -37,6 +37,8 @@ type compiler struct {
 	overflow *label // returns from a function that has just been called
 	leave    *label // returns to Go: the status is in scratch
 
+	points map[int]callPoint // the calls, by the index of the instruction that follows
+
 	// facts contains what is only known after translating a function, or the loop,
 	// whose key is nil. The first of the two translations only finds it.
 	facts         map[*ast.FunctionLit]*facts
@@ -50,8 +52,9 @@ type compiler struct {
 	free      [2][]register // the registers still available, for int and float
 	saved     [2]int        // how many of them the function saves
 	fixed     []register    // the variables of the enclosing loops on a range
+	arrays    []register    // those on which the enclosing loops iterate
 	loops     []loop
-	live      []register // the temporary values to be used after the current expression
+	live      []temporaryValue // those to be used after the current expression
 	slow      []slowPath
 
 	// See the description of the package about errors.
@@ -102,7 +105,8 @@ type loop struct {
 type slowPath struct {
 	start, resume *label
 	reason        *label // compiler.pause, or compiler.grow for the array in kept[0]
-	kept          []register
+	kept          []temporaryValue
+	point         callPoint
 }
 
 func fail(format string, arguments ...any) { panic(unsupported(fmt.Sprintf(format, arguments...))) }
@@ -117,7 +121,7 @@ func (m *Machine) Compile(f *Function, minInstructions int) (*Code, []uint32, er
 		for i, t := range code.Parameters {
 			c.read(temporary(i, t), contextPointer, contextValues+8*uint32(i))
 		}
-		c.call(c.labelOf(f))
+		c.callAt(c.labelOf(f), c.callPoint(nil))
 		failed := newLabel()
 		if c.precise {
 			c.jumpIfZero(fuel, failed)
@@ -185,13 +189,17 @@ func (m *Machine) translate(build func(c *compiler) *Code) (code *Code, instruct
 		return nil, nil, err
 	}
 	code.Size = len(c.code) * 4
+	for i, point := range c.points {
+		m.points[code.entry+uintptr(i)*4] = point
+	}
 	return code, c.code, nil
 }
 
 func (m *Machine) newCompiler() *compiler {
 	return &compiler{
 		layout: m.layout, labels: make(map[*ast.FunctionLit]*label), facts: make(map[*ast.FunctionLit]*facts),
-		pause: newLabel(), grow: newLabel(), giveUp: newLabel(), overflow: newLabel(), leave: newLabel(),
+		points: make(map[int]callPoint),
+		pause:  newLabel(), grow: newLabel(), giveUp: newLabel(), overflow: newLabel(), leave: newLabel(),
 	}
 }
 
@@ -390,7 +398,7 @@ func (c *compiler) returnToCaller() {
 func (c *compiler) reset() {
 	c.variables, c.outside = make(map[variable]*place), nil
 	c.free = [2][]register{intRegisters, floatRegisters}
-	c.loops, c.live, c.slow, c.fixed, c.scope = nil, nil, nil, nil, nil
+	c.loops, c.live, c.slow, c.fixed, c.arrays, c.scope = nil, nil, nil, nil, nil, nil
 }
 
 // result writes a result of the call in the context.
@@ -423,7 +431,7 @@ func (c *compiler) stub(point failurePoint, withVariables bool) *label {
 	s := failureStub{start: newLabel(), point: len(c.failures)}
 	if withVariables {
 		for _, v := range slices.Concat(c.outside, c.scope) {
-			if v.ready {
+			if v.ready && v.Index >= 0 { // the others are not known to the interpreter: see presentIndex
 				s.places = append(s.places, *v)
 				point.variables = append(point.variables, v.Variable)
 			}
@@ -445,13 +453,13 @@ func (c *compiler) endScope(outer int) {
 func (c *compiler) slowPaths() {
 	for _, s := range c.slow {
 		c.bind(s.start)
-		for _, r := range s.kept {
-			c.push(r, r)
+		for _, v := range s.kept {
+			c.push(v.register, v.register)
 		}
 		if s.reason == c.grow {
-			c.result(0, s.kept[0])
+			c.result(0, s.kept[0].register)
 		}
-		c.call(s.reason)
+		c.callAt(s.reason, s.point)
 		c.recover(s.kept)
 		c.jump(s.resume)
 	}
@@ -556,7 +564,7 @@ func (c *compiler) reserve(isFloat bool) register {
 
 // useFuel suspends the execution every now and then: see fuelPerTurn.
 func (c *compiler) useFuel() {
-	s := slowPath{start: newLabel(), resume: newLabel(), reason: c.pause}
+	s := slowPath{start: newLabel(), resume: newLabel(), reason: c.pause, point: c.callPoint(nil)}
 	c.constant(opDecrement, fuel, fuel, 1)
 	c.jumpIf(equal, s.start)
 	c.bind(s.resume)
@@ -697,10 +705,7 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 			}
 			c.current().modifies = true
 			d.slot, free = c.slotOf(target, free, !single)
-			c.keep(d.slot.object)
-			if d.slot.isElement {
-				c.keep(d.slot.index)
-			}
+			c.keepSlot(d.slot)
 			continue
 		}
 		d.isVariable, d.register = true, c.registerOf(n.Location.Index, d.t)
@@ -722,7 +727,7 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 		}
 		d.value = temporary(free, d.t)
 		c.compute(value, d.t, d.value, free)
-		c.keep(d.value)
+		c.keep(d.value, d.t)
 		free++
 	}
 	c.live = c.live[:live]
@@ -745,9 +750,16 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 
 // keep makes the next calls to functions preserve a register, if it is a temporary one:
 // those of the variables always are.
-func (c *compiler) keep(r register) {
+func (c *compiler) keep(r register, t *types.Type) {
 	if r.bits() <= lastTemporary {
-		c.live = append(c.live, r)
+		c.live = append(c.live, newTemporary(r, t))
+	}
+}
+
+func (c *compiler) keepSlot(s slot) {
+	c.keep(s.object, s.owner)
+	if s.isElement {
+		c.keep(s.index, types.IntType)
 	}
 }
 
@@ -800,7 +812,9 @@ func (c *compiler) pushElement(xs ast.Expr, arguments []ast.Expr) {
 	c.current().modifies = true
 	array, value := c.operandsOf(xs, t, arguments[0], t.Element, 0)
 	length, capacity := temporary(2, types.IntType), temporary(3, types.IntType)
-	s := slowPath{start: newLabel(), resume: newLabel(), reason: c.grow, kept: []register{array, value}}
+	s := slowPath{start: newLabel(), resume: newLabel(), reason: c.grow}
+	s.kept = []temporaryValue{newTemporary(array, t), newTemporary(value, t.Element)}
+	s.point = c.callPoint(s.kept)
 	c.slow = append(c.slow, s)
 	c.bind(s.resume)
 	c.readTwo(length, capacity, array, c.layout.Numbers+lengthOfSlice)
@@ -824,11 +838,8 @@ func (c *compiler) updateSlot(n *ast.Update) {
 	result := temporary(free, t)
 	c.readSlot(result, s)
 	live := len(c.live)
-	c.keep(s.object)
-	if s.isElement {
-		c.keep(s.index)
-	}
-	c.keep(result)
+	c.keepSlot(s)
+	c.keep(result, t)
 	operation := &ast.Binary{At: n.At, Operator: n.Operator, Left: &inRegister{n.Target, result, t}, Right: n.Value, Operands: t}
 	c.compute(operation, t, result, free+1)
 	c.live = c.live[:live]
@@ -993,7 +1004,7 @@ func (c *compiler) loopOnArray(n *ast.ForIn) {
 // iterateOnArray translates the iterations from the current value of index to the
 // end of an array of type t.
 func (c *compiler) iterateOnArray(n *ast.ForIn, t *types.Type, array, index register) {
-	c.fixed = append(c.fixed, index)
+	c.fixed, c.arrays = append(c.fixed, index), append(c.arrays, array)
 	l := loop{n.Label, newLabel(), newLabel()}
 	c.loops = append(c.loops, l)
 	top, test := newLabel(), newLabel()
@@ -1018,7 +1029,7 @@ func (c *compiler) iterateOnArray(n *ast.ForIn, t *types.Type, array, index regi
 	c.jumpIf(less, top)
 	c.bind(l.breakTo)
 	c.loops = c.loops[:len(c.loops)-1]
-	c.fixed = c.fixed[:len(c.fixed)-1]
+	c.fixed, c.arrays = c.fixed[:len(c.fixed)-1], c.arrays[:len(c.arrays)-1]
 }
 
 // Expressions.
@@ -1254,7 +1265,7 @@ func (c *compiler) operands(left, right ast.Expr, t *types.Type, free int) (x, y
 func (c *compiler) operandsOf(left ast.Expr, t *types.Type, right ast.Expr, u *types.Type, free int) (x, y register) {
 	x = c.operand(left, t, free)
 	if x == temporary(free, t) {
-		c.live = append(c.live, x)
+		c.live = append(c.live, newTemporary(x, t))
 		defer func() { c.live = c.live[:len(c.live)-1] }()
 		free++
 	}
@@ -1359,6 +1370,7 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 func (c *compiler) chainObject(n *ast.OptionalChain, free int, absent *label) {
 	object := c.declare(presentIndex(n.Present), n.Present.Static)
 	c.compute(n.Object, n.Present.Static, object.register, free)
+	object.ready = true
 	c.jumpIfZero(object.register, absent)
 }
 
@@ -1435,6 +1447,7 @@ func (c *compiler) elements(array *types.Type) uint32 {
 type slot struct {
 	t         *types.Type // of its value
 	object    register    // the array or the struct
+	owner     *types.Type // of object
 	slice     uint32      // the distance from the object to the slice of its values
 	isElement bool
 	index     register // of an element
@@ -1448,7 +1461,7 @@ func (c *compiler) slotOf(expr ast.Expr, free int, copied bool) (s slot, next in
 	switch n := expr.(type) {
 	case *ast.Index:
 		array := withoutNil(c.typeOf(n.Object))
-		s = slot{t: array.Element, slice: c.elements(array), isElement: true}
+		s = slot{t: array.Element, owner: array, slice: c.elements(array), isElement: true}
 		s.object, s.index = c.operandsOf(n.Object, array, n.Key, types.IntType, free)
 		if copied {
 			object, index := temporary(free, array), temporary(free+1, types.IntType)
@@ -1461,7 +1474,7 @@ func (c *compiler) slotOf(expr ast.Expr, free int, copied bool) (s slot, next in
 	case *ast.Selector:
 		object := withoutNil(c.typeOf(n.Object))
 		path, field, t := fieldOf(object, n.Name)
-		s = slot{t: t, slice: c.layout.Fields, field: field * c.layout.ValueSize}
+		s = slot{t: t, owner: object, slice: c.layout.Fields, field: field * c.layout.ValueSize}
 		s.object = c.operand(n.Object, object, free)
 		owner := temporary(free, object)
 		for _, embedded := range path {
@@ -1708,18 +1721,18 @@ func (c *compiler) functionCall(n *ast.Call, target register, free int) {
 	for i, argument := range arguments {
 		r := temporary(free+i, parameters[i])
 		c.compute(argument, parameters[i], r, free+i)
-		c.live = append(c.live, r)
+		c.live = append(c.live, newTemporary(r, parameters[i]))
 	}
 	c.live = c.live[:len(inUse)]
 
 	// The function can use all the temporary registers.
-	for _, r := range inUse {
-		c.push(r, r)
+	for _, v := range inUse {
+		c.push(v.register, v.register)
 	}
 	for i, t := range parameters {
 		c.move(temporary(i, t), temporary(free+i, t))
 	}
-	c.call(c.labelOf(f))
+	c.callAt(c.labelOf(f), c.callPoint(inUse))
 	facts := c.current()
 	facts.calls = append(facts.calls, f.Literal)
 	if c.precise {
@@ -1736,9 +1749,9 @@ func (c *compiler) functionCall(n *ast.Call, target register, free int) {
 
 // recover takes from the stack some registers, each of which was put there twice,
 // because the stack pointer must remain a multiple of 16.
-func (c *compiler) recover(list []register) {
-	for _, r := range slices.Backward(list) {
-		if r.isFloat() {
+func (c *compiler) recover(list []temporaryValue) {
+	for _, v := range slices.Backward(list) {
+		if r := v.register; r.isFloat() {
 			c.pop(r, floatScratch)
 		} else {
 			c.pop(r, zero)

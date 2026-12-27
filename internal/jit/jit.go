@@ -40,6 +40,11 @@
 // tasks wait for it. Go never moves the objects that are not on the stack of a
 // goroutine. Only the elements of an array can move, when it becomes longer: their
 // address is read again whenever they are used.
+//
+// The compiler also records where the references are whenever the code returns to Go
+// before its end: see references_arm64.go. Code that creates objects, or replaces a
+// reference with another one, would need them to keep its objects alive. For now they
+// are only verified, by the tests.
 package jit
 
 import (

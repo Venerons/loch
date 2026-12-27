@@ -58,7 +58,8 @@ type Interpreter struct {
 
 	codes map[*ast.FunctionLit]*code // see codeOf
 
-	machine *jit.Machine // nil until the first function is compiled
+	machine  *jit.Machine // nil until the first function is compiled
+	verifier *verifier    // nil if it is not required: see LOCH_JIT
 }
 
 // call is a call to a function written in Loch, or the import of a file.
