@@ -46,6 +46,14 @@ fn divide(a, b int) int { return a / b } // expect runtime error: DivisionError
 var infinite = 1e300 * 1e300
 var nan = infinite - infinite
 
+// A literal with a period or an exponent can be an int.
+fn literals(p float, a int) int {
+  var x int = 1e18
+  x += 2.0
+  return x + int(if p <= a { a } else { 1e3 })
+}
+println(literals(5.5, 1), literals(0.5, 1)) // expect: 1000000000000001002 1000000000000000003
+
 println(mix(3, 1.5), mix(-2, 0.5))                           // expect: 4 -0.75
 println(root(2), root(-1))                                   // expect: 1.4142135623730951 nan
 println(blocks(7))                                           // expect: 33

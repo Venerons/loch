@@ -1333,7 +1333,11 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 			c.load(target, uint64(n.Value))
 		}
 	case *ast.FloatLit:
-		c.loadFloat(target, n.Value)
+		if t == types.IntType { // as in "var x int = 1e6"
+			c.load(target, uint64(int64(n.Value)))
+		} else {
+			c.loadFloat(target, n.Value)
+		}
 	case *ast.Unary:
 		x := c.operand(n.Operand, t, free)
 		switch {
