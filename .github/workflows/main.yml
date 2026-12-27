@@ -51,7 +51,16 @@ jobs:
           gofmt -l .
           test -z "$(gofmt -l .)"
       - run: go vet ./...
-      - run: go test ./...
+      - id: test
+        run: go test ./... 2>&1 | tee "$RUNNER_TEMP/test.log"
+      # The log can only be read by who has signed in to GitHub, an annotation by everyone.
+      - name: Summarize the failed tests
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        run: |
+          text=$(grep -v -e '^ok' -e 'no test files' "$RUNNER_TEMP/test.log" | head -c 20000 || true)
+          text=${text//'%'/%25}
+          text=${text//$'\r'/}
+          echo "::error title=Failed tests::${text//$'\n'/%0A}"
       - name: Build for the browser
         run: GOOS=js GOARCH=wasm go build -o dist/loch.wasm ./cmd/loch
 
