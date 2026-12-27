@@ -1,0 +1,27 @@
+/*
+# Interfaces
+
+An **interface** is a list of methods. Every type that has them belongs to the interface, without having to declare it: `Circle` and `Rectangle` do not mention `Shape` at all.
+
+`describe` accepts any shape, also of types that will be written in the future, because it only uses `area`. An array of `Shape` can contain different types.
+
+In the page on functions, you have seen that the first argument can go before the name. It works here too: `shape.describe()` looks like a method that all the shapes have.
+*/
+type Shape interface {
+  area() float
+}
+
+type Circle struct { radius float }
+fn (c Circle) area() float { return 3.14 * c.radius * c.radius }
+
+type Rectangle struct { width, height float }
+fn (r Rectangle) area() float { return r.width * r.height }
+
+fn describe(s Shape) string {
+  return "${typeof(s)} of ${s.area()} square metres"
+}
+
+var shapes = []Shape([Circle{radius: 10}, Rectangle{width: 4, height: 2.5}])
+for shape in shapes {
+  println(shape.describe())
+}

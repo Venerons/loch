@@ -1,0 +1,29 @@
+/*
+# Exercise: a stack
+
+In a stack, the last element to enter is the first to leave, as in a pile of plates. This one only contains strings. Make it generic, so that the program can also use the line at the end:
+
+- `Stack[T any]` has an array of `T`
+- `pop` removes the last element and returns it, or `nil` if the stack is empty; the method `pop` of arrays, instead, stops the program with an error
+- `peek` is still missing: it returns the last element without removing it
+
+Then remove the `//` from the last lines.
+*/
+type Stack struct {
+  items []string
+}
+
+fn (s Stack) push(item string) { s.items.push(item) }
+
+fn (s Stack) pop() ?string {
+  if s.items.length == 0 { return nil }
+  return s.items.pop()
+}
+
+var plates = Stack{items: []}
+plates.push("blue")
+plates.push("green")
+println(plates.pop(), plates.pop(), plates.pop())
+
+// var numbers = Stack[int]{items: [1, 2, 3]}
+// println(numbers.peek(), numbers.pop(), numbers.peek())

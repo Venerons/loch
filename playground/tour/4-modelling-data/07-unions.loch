@@ -1,0 +1,28 @@
+/*
+# Unions
+
+`Loch | River | string` is a **union**: the value has one of these types. An interface is open to every type with the right methods, while a union lists its types, which need not have anything in common.
+
+To use the value, ask for its type with a `switch`. If the cases include all the types, no `default` is necessary.
+
+This is useful when the program grows. Add `| int` to `Place`: Loch tells you that `describe` does not always return a value, since it ignores the new type.
+*/
+type Loch struct { name string; depth int }
+type River struct { name string; length int }
+
+alias Place = Loch | River | string
+
+fn describe(p Place) string {
+  switch v := p.(type) {
+    case Loch: return "Loch ${v.name}, ${v.depth} m deep"
+    case River: return "the river ${v.name}, ${v.length} km long"
+    case string: return v
+  }
+}
+
+var trip = []Place([
+  "Inverness",
+  River{name: "Ness", length: 10},
+  Loch{name: "Ness", depth: 230},
+])
+for place in trip { println(describe(place)) }

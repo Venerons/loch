@@ -1,0 +1,25 @@
+/*
+# Enums
+
+An **enum** is a type with a few values, each with a name. A `string` could contain anything, even a spelling mistake, while a `Weather` can only be one of these four.
+
+The values have an order, that of the declaration, so they can be compared. Each one also has a number, which begins from 0 unless you choose it, as in `enum { Low = 10, High = 20 }`.
+
+The conversions work in both directions, from the name or from the number. If there is no such value, they throw a `ConversionError`.
+*/
+type Weather enum { Sun, Clouds, Rain, Storm }
+
+fn advice(w Weather) string {
+  switch w {
+    case Weather.Sun: return "take a boat"
+    case Weather.Clouds, Weather.Rain: return "take a coat"
+    default: return "stay at home"
+  }
+}
+
+for w in [Weather.Sun, Weather.Rain, Weather.Storm] {
+  println("${w}: ${advice(w)}")
+}
+
+println(Weather.Storm > Weather.Rain, int(Weather.Rain))
+println(Weather("Clouds"), Weather(3))

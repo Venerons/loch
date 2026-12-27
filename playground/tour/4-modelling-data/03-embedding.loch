@@ -1,0 +1,29 @@
+/*
+# Structs inside structs
+
+A field can be another struct. If you only write its type, without a name, the struct is **embedded**: its fields and methods can be used as if they belonged to the outer one.
+
+So a `Ferry` has a `name` and a `describe`, without declaring them again. The whole `Boat` is still there, as `ferry.Boat`.
+
+There are no classes and no inheritance in Loch: a `Ferry` contains a `Boat`, but it is not one. Remove the `//` from the last line to see what happens if you forget it.
+*/
+type Boat struct {
+  name string
+  length float
+}
+
+fn (b Boat) describe() string {
+  return "${b.name}, ${b.length} m long"
+}
+
+type Ferry struct {
+  Boat
+  cars int
+}
+
+var ferry = Ferry{Boat: Boat{name: "Corran", length: 48.5}, cars: 30}
+println(ferry.name, ferry.cars)
+println(ferry.describe())
+println(ferry.Boat)
+
+// var boat Boat = ferry

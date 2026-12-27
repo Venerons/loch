@@ -1,0 +1,25 @@
+/*
+# New types from old ones
+
+`type Meters float` creates a type that works like `float`, but is distinct from it. Meters and feet can no longer be mixed by mistake: the last line is not accepted. To go from one to the other, convert the value.
+
+These types can have methods too, like structs.
+
+`alias`, instead, only gives another name to a type: a `Depths` is a `map[string]Meters`, and nothing else.
+*/
+type Meters float
+type Feet float
+
+fn (m Meters) feet() Feet { return Feet(m / 0.3048) }
+
+alias Depths = map[string]Meters
+
+var depths = Depths({"Ness": 230, "Morar": 310})
+var total Meters = 0
+for name, depth in depths {
+  println("${name}: ${int(depth.feet())} feet")
+  total += depth
+}
+println("total: ${total} m")
+
+// println(total + Feet(10))

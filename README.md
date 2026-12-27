@@ -91,7 +91,7 @@ Command | What it does
 
 ### In the browser
 
-The [playground](https://venerons.github.io/loch/) is a web page that contains the interpreter, compiled to WebAssembly, and some examples. The [tour](https://venerons.github.io/loch/tour/) explains the language one step at a time, with programs to change and run; it is being written, and only has the first three chapters. Each page is a single file, which can also be created and opened from the disk:
+The [playground](https://venerons.github.io/loch/) is a web page that contains the interpreter, compiled to WebAssembly, and some examples. The [tour](https://venerons.github.io/loch/tour/) explains the language one step at a time, with programs to change and run; it is being written, and only has the first four chapters. Each page is a single file, which can also be created and opened from the disk:
 
 ```
 go run ./playground         # create dist/site/index.html and dist/site/tour/index.html

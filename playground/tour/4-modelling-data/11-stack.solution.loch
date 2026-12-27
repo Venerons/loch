@@ -1,0 +1,23 @@
+type Stack[T any] struct {
+  items []T
+}
+
+fn (s Stack[T]) push(item T) { s.items.push(item) }
+
+fn (s Stack[T]) pop() ?T {
+  if s.items.length == 0 { return nil }
+  return s.items.pop()
+}
+
+fn (s Stack[T]) peek() ?T {
+  if s.items.length == 0 { return nil }
+  return s.items[s.items.length - 1]
+}
+
+var plates = Stack[string]{items: []}
+plates.push("blue")
+plates.push("green")
+println(plates.pop(), plates.pop(), plates.pop())
+
+var numbers = Stack[int]{items: [1, 2, 3]}
+println(numbers.peek(), numbers.pop(), numbers.peek())

@@ -1,0 +1,26 @@
+/*
+# Generic functions
+
+A function that returns the last element of an array works in the same way for all the types. With `[]any` it would accept every array of dynamic values, but its result would be `any`, and Loch would no longer know its type.
+
+`last[T any]` has a **type parameter**: `T` stands for a type, which is chosen at each call. Here it is found from the argument: in the first call `T` is `string`, and the result is a `?string`.
+
+There can be several: `pairs` takes an array of `K` and one of `V`, and creates a map. The functions of `std/arrays`, such as `map_all`, are made in this way.
+*/
+fn last[T any](list []T) ?T {
+  if list.length == 0 { return nil }
+  return list[list.length - 1]
+}
+
+fn pairs[K hashable, V any](keys []K, values []V) map[K]V {
+  var result map[K]V = {}
+  for i, key in keys { result[key] = values[i] }
+  return result
+}
+
+var names = ["Ness", "Lomond", "Morar"]
+var name = last(names) ?? "none"
+println("Loch " + name, last([230, 190, 310]))
+
+var depths = pairs(names, [230, 190, 310])
+println(depths, typeof(depths))

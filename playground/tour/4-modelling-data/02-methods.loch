@@ -1,0 +1,30 @@
+/*
+# Methods
+
+A **method** is a function that belongs to a type. The value on which it is called, the **receiver**, is declared before the name: in `boat.board(7)`, `b` is `boat`.
+
+Since a struct is not copied, a method can modify its receiver.
+
+A function that creates a value, such as `new_boat`, is useful when some fields always begin in the same way. In a literal, `{name, seats}` is short for `{name: name, seats: seats}`.
+*/
+type Boat struct {
+  name string
+  seats int
+  passengers int
+}
+
+fn new_boat(name string, seats int) Boat {
+  return Boat{name, seats, passengers: 0}
+}
+
+fn (b Boat) free() int { return b.seats - b.passengers }
+
+fn (b Boat) board(people int) bool {
+  if people > b.free() { return false }
+  b.passengers += people
+  return true
+}
+
+var boat = new_boat("Jacobite", 10)
+println(boat.board(7), boat.free())
+println(boat.board(4), boat.free())

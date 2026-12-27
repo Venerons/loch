@@ -1,0 +1,26 @@
+/*
+# Structs
+
+An object can contain any key, so nobody notices if you misspell one. When you know in advance what your data contains, declare a **struct**: a type with a fixed set of fields, each with its type.
+
+`Lake{...}` creates a value. All the fields are required, except those that can be `nil`. Loch then verifies each field that you use: remove the `//` from the last line to see it.
+
+Like arrays and maps, a struct is not copied when it is assigned: `same` and `ness` are the same lake. Use `clone` to obtain a copy.
+*/
+type Lake struct {
+  name string
+  depth int
+  monster ?string
+}
+
+var ness = Lake{name: "Ness", depth: 230, monster: "Nessie"}
+var awe = Lake{name: "Awe", depth: 94}
+println(ness.name, ness.monster)
+println(awe)
+
+var same = ness
+var copy = clone(ness)
+same.depth = 227
+println(ness.depth, copy.depth)
+
+// println(ness.dept)

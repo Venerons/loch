@@ -1,0 +1,31 @@
+/*
+# Constraints
+
+After a type parameter comes its **constraint**, which says what `T` can be, and so what the function can do with its values:
+
+- `any`: every type, but the values can only be moved around
+- `comparable`: they have `==`; with `hashable`, they can also be the keys of a map
+- `ordered`: they also have `<` and the others, like numbers and strings
+- `number`: they also have the arithmetic operators
+- an interface: they have its methods
+
+Loch verifies the function by itself, without looking at the calls. Replace `ordered` with `any`: the mistake is in `largest`, where the values are compared.
+*/
+fn largest[T ordered](first T, others ...T) T {
+  var result = first
+  for x in others {
+    if x > result { result = x }
+  }
+  return result
+}
+
+fn sum[T number](list []T) T {
+  var total T = 0
+  for x in list { total += x }
+  return total
+}
+
+println(largest(3, 8, 5), largest("Ness", "Awe", "Oich"))
+println(sum([1, 2, 3]), sum([0.5, 0.25]))
+
+// println(sum(["a", "b"]))

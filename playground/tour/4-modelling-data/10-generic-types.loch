@@ -1,0 +1,31 @@
+/*
+# Generic types
+
+A type can have type parameters too. `Record[T]` keeps the best value it has seen, and the name of who obtained it. The value can be of any type with an order.
+
+When you use the type, write the arguments: `Record[int]` and `Record[float]` are two different types. In the methods, the receiver repeats the names of the parameters, without their constraints.
+
+Inside `add`, `best` is copied into a variable. Loch knows that a variable is not `nil` after a check, but a field could be modified by someone else in the meantime.
+*/
+type Record[T ordered] struct {
+  holder string
+  best ?T
+}
+
+fn (r Record[T]) add(name string, value T) {
+  var best = r.best
+  if best == nil || value > best {
+    r.holder = name
+    r.best = value
+  }
+}
+
+var catches = Record[int]{holder: "nobody"}
+catches.add("Isla", 3)
+catches.add("Hamish", 7)
+catches.add("Ewan", 5)
+println(catches.holder, catches.best)
+
+var weights = Record[float]{holder: "nobody"}
+weights.add("Ewan", 2.75)
+println(weights, typeof(weights))

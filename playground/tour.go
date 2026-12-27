@@ -28,6 +28,7 @@ var chapters = map[string]string{
 	"1-basics":             "First steps",
 	"2-functions-and-data": "Functions and data",
 	"3-types":              "Types",
+	"4-modelling-data":     "Modelling data",
 }
 
 // strictLessons contains the lessons whose program the page checks in strict mode.
