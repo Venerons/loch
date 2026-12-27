@@ -2,12 +2,12 @@
 //
 // This is a prototype. It only compiles the functions whose variables, parameters
 // and result are of type int, float or bool, and which only use arithmetic,
-// conditions, loops and calls to other functions of the same kind. They can also
-// use structs and arrays, whose fields and elements can in turn be structs and
-// arrays, and assign the fields and elements of the three basic types. They cannot
-// create structs and arrays, change the length of an array, or replace a struct or
-// an array in another one. For the other functions, Compile returns an error that tells why, and the
-// interpreter executes them as usual.
+// conditions, loops and calls to other functions and methods of the same kind. They
+// can also use structs and arrays, whose fields and elements can in turn be structs
+// and arrays, and assign the fields and elements of the three basic types. They
+// cannot create structs and arrays, change the length of an array, or replace a
+// struct or an array in another one. For the other functions, Compile returns an
+// error that tells why, and the interpreter executes them as usual.
 //
 // The loops of those functions can still be compiled by themselves. The generated
 // code executes the iterations that remain, so the interpreter can begin a loop and
@@ -26,8 +26,11 @@
 // each statement verifies everything before its first side effect. If something is
 // wrong, the code returns the values of all the variables, and tells which
 // statement or expression has failed: the interpreter executes only that one, which
-// throws the exception. Such code cannot call other functions, and be called by
-// them, because their variables would also be necessary.
+// throws the exception. If this happens in a function called by the generated code,
+// each caller returns immediately after recording where the call is, so that the
+// interpreter knows the whole stack. A statement that calls a function that modifies
+// objects cannot be executed again: it is not compiled if it can still fail after
+// the call.
 //
 // The generated code refers to objects by their address, in registers and on a stack
 // that the garbage collector does not know. This is safe because it only reaches
@@ -37,6 +40,8 @@
 package jit
 
 import (
+	"slices"
+
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/types"
 )
@@ -47,6 +52,20 @@ type Function struct {
 	// Callee returns the function that a global name denotes, or nil if it is not
 	// certain: the generated code calls it directly.
 	Callee func(location *ast.Location) *Function
+	// Method returns a method declared for a type, or nil if it cannot be compiled.
+	Method func(t *types.Type, name string) *Function
+	// Origin is what the interpreter needs to recognize the function.
+	Origin any
+}
+
+// parameters returns the types of the parameters, including the receiver of a
+// method.
+func (f *Function) parameters() []*types.Type {
+	list := f.Literal.Static.Parameters
+	if len(f.Literal.Parameters) == len(list)+1 {
+		return slices.Concat([]*types.Type{f.Literal.Parameters[0].Static}, list)
+	}
+	return list
 }
 
 // Loop is a loop to be compiled, without what is executed before its first
@@ -54,7 +73,7 @@ type Function struct {
 type Loop struct {
 	Statement ast.Stmt    // an *ast.For or an *ast.ForIn
 	Array     *types.Type // the type of the array on which an *ast.ForIn iterates, or nil
-	Callee    func(location *ast.Location) *Function
+	Function  *Function   // the one that contains the loop
 }
 
 // Variable is a variable of the function that contains a loop.
@@ -83,8 +102,8 @@ type Code struct {
 	Size  int // in bytes, including the functions compiled with it
 
 	// For a function:
-	Parameters int
-	Result     *types.Type
+	Parameters []*types.Type
+	Result     *types.Type // nil if there is none
 
 	// For a loop, the arguments are the state of the iteration, followed by the
 	// variables in Inputs. The state consists of two values: the first and the last
@@ -92,14 +111,42 @@ type Code struct {
 	// *ast.For has none. The results are the variables in Outputs.
 	Inputs, Outputs []Variable
 
-	// Failures describes the errors that can happen, if the code modifies arrays.
-	Failures []Failure
+	// failures describes the errors that can happen, if the code modifies objects,
+	// and the calls to functions where they can happen.
+	failures []failurePoint
 }
 
-// Failure is a point of the code where an error can happen.
+type failurePoint struct {
+	node      ast.Node   // to be executed by the interpreter, or the call
+	callee    *Function  // nil if it is not a call
+	variables []Variable // for a call, only if it is in a loop compiled by itself
+}
+
+// Failure describes an error that has happened.
 type Failure struct {
-	Node      ast.Node   // the statement or expression that the interpreter must execute
-	Variables []Variable // their values are the results of the call
+	// Calls contains the calls being executed, from the outermost one, not counting
+	// that of the function called by Go.
+	Calls []FailedCall
+	// Outer contains the variables of the function that contains the loop, if there
+	// are calls. They are not necessary for a function, which has been abandoned.
+	Outer []Result
+	// Node is the statement or expression that the interpreter must execute, in the
+	// innermost function, after giving these values to its variables. It is nil if
+	// the innermost call has not begun, because there are too many.
+	Node      ast.Node
+	Variables []Result
+}
+
+// FailedCall is a call to a function that has been abandoned.
+type FailedCall struct {
+	Node   ast.Node
+	Callee *Function
+}
+
+// Result is the value of a variable, as Machine.Result returns it.
+type Result struct {
+	Variable
+	Bits uint64
 }
 
 // Outcome is how a call to the generated code ended.

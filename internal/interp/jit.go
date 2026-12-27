@@ -104,25 +104,28 @@ func fromNative(bits uint64, t *types.Type) Value {
 	return Value{typ: t, bits: bits}
 }
 
-// setVariables gives some variables the values returned by the generated code.
-func (in *Interpreter) setVariables(f *frame, variables []jit.Variable) {
-	// The garbage collector may know an object only from the previous values of the
-	// variables: they must not change until all the addresses are pointers again.
-	var buffer [8]Value // avoids an allocation in most cases
-	values := buffer[:0]
-	for i, v := range variables {
-		values = append(values, fromNative(in.machine.Result(i), v.Type))
-	}
-	for i, v := range variables {
-		f.locals[v.Index] = values[i]
-	}
-}
-
 // throwNative throws the exception for an error found by the generated code: see the
-// package jit.
+// package jit. The frame is that of the function called by Go, or the one that
+// contains the loop.
 func (in *Interpreter) throwNative(f *frame, code *jit.Code) {
 	failure := in.machine.Failure(code)
-	in.setVariables(f, failure.Variables)
+	// The garbage collector may know an object only from the previous values of the
+	// variables: they must not change until all the addresses are pointers again.
+	inner, outer := valuesOf(failure.Variables), valuesOf(failure.Outer)
+	for i, v := range failure.Outer {
+		f.locals[v.Index] = outer[i]
+	}
+	for i, c := range failure.Calls {
+		pos, callee := c.Node.Pos(), c.Callee.Origin.(*Function)
+		if i == len(failure.Calls)-1 && failure.Node == nil {
+			throwTooManyCalls(pos)
+		}
+		in.current.calls = append(in.current.calls, call{name: callee.displayName(), pos: pos})
+		f = callee.code.newFrame(callee)
+	}
+	for i, v := range failure.Variables {
+		f.locals[v.Index] = inner[i]
+	}
 	switch n := failure.Node.(type) {
 	case ast.Stmt:
 		in.translateStatement(n)(f)
@@ -130,6 +133,14 @@ func (in *Interpreter) throwNative(f *frame, code *jit.Code) {
 		in.translate(n)(f)
 	}
 	panic("the generated code found an error that the interpreter did not")
+}
+
+func valuesOf(results []jit.Result) []Value {
+	values := make([]Value, len(results))
+	for i, r := range results {
+		values[i] = fromNative(r.Bits, r.Type)
+	}
+	return values
 }
 
 // compiled returns an executor that calls the machine code of a function, or nil
@@ -145,18 +156,19 @@ func (in *Interpreter) compiled(function *Function) executor {
 		return nil
 	}
 
-	parameters := function.code.literal.Static.Parameters
 	var interpreted executor // translated only if it is necessary
 	return func(f *frame) outcome {
-		for i := range code.Parameters {
-			machine.SetArgument(i, nativeBits(&f.locals[i], parameters[i]))
+		for i, t := range code.Parameters {
+			machine.SetArgument(i, nativeBits(&f.locals[i], t))
 		}
 		// This call has already been counted by run.
 		result := machine.Call(code, maxCallDepth-len(in.current.calls)+1)
+		if result == jit.Finished && code.Result != nil {
+			f.result = fromNative(machine.Result(0), code.Result)
+		}
 		runtime.KeepAlive(f) // and the objects in it
 		switch result {
 		case jit.Finished:
-			f.result = Value{typ: code.Result, bits: machine.Result(0)}
 			return outcome{kind: returned}
 		case jit.Failed:
 			in.throwNative(f, code)
@@ -219,7 +231,15 @@ func (l *hotLoop) complete(f *frame, state ...Value) bool {
 	result := machine.Call(l.code, maxCallDepth-len(l.in.current.calls))
 	switch result {
 	case jit.Finished:
-		l.in.setVariables(f, l.code.Outputs)
+		// As in throwNative, no variable must change before the end of the first loop.
+		var buffer [8]Value // avoids an allocation in most cases
+		values := buffer[:0]
+		for i, v := range l.code.Outputs {
+			values = append(values, fromNative(machine.Result(i), v.Type))
+		}
+		for i, v := range l.code.Outputs {
+			f.locals[v.Index] = values[i]
+		}
 	case jit.Failed:
 		l.in.throwNative(f, l.code)
 	}
@@ -236,20 +256,20 @@ func (l *hotLoop) compile(f *frame, state []Value) bool {
 	if len(state) > 0 && state[0].kind() == types.Array {
 		l.array = state[0].typ
 	}
-	loop := &jit.Loop{Statement: l.statement, Array: l.array, Callee: l.in.jitCallee(f.function)}
+	loop := &jit.Loop{Statement: l.statement, Array: l.array, Function: l.in.jitFunction(f.function)}
 	code, instructions, err := l.in.machine.CompileLoop(loop)
 	traceJIT(fmt.Sprintf("loop at %v", l.statement.Pos()), code, instructions, err)
 	l.code, l.refused = code, err != nil
 	return err == nil
 }
 
+// jitFunction describes a function to the package jit.
 func (in *Interpreter) jitFunction(function *Function) *jit.Function {
-	return &jit.Function{Literal: function.code.literal, Callee: in.jitCallee(function)}
-}
-
-// jitCallee returns the function that finds those called by the given one.
-func (in *Interpreter) jitCallee(function *Function) func(location *ast.Location) *jit.Function {
-	return func(location *ast.Location) *jit.Function {
+	f := &jit.Function{Origin: function}
+	if function.code != nil { // nil for the top level of a module
+		f.Literal = function.code.literal
+	}
+	f.Callee = func(location *ast.Location) *jit.Function {
 		v := function.module.variables[location.Index]
 		if v == nil || v.value.kind() != types.Function {
 			return nil
@@ -262,4 +282,12 @@ func (in *Interpreter) jitCallee(function *Function) func(location *ast.Location
 		}
 		return in.jitFunction(called)
 	}
+	f.Method = func(t *types.Type, name string) *jit.Function {
+		method := in.methods[t][name]
+		if t.Instance != nil || method == nil || method.code == nil {
+			return nil
+		}
+		return in.jitFunction(method)
+	}
+	return f
 }

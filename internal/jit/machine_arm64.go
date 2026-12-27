@@ -5,6 +5,7 @@ package jit
 import (
 	"errors"
 	"runtime"
+	"slices"
 	"syscall"
 	"unsafe"
 )
@@ -29,6 +30,8 @@ type context struct {
 	depth        uint64 // how many nested calls are still possible
 	fuel         uint64
 	values       [maxValues]uint64 // the arguments, then the results
+	outer        [maxValues]uint64 // see Failure.Outer
+	trace        uintptr           // where to write the next element of Machine.trace
 }
 
 const (
@@ -40,6 +43,8 @@ const (
 	contextDepth       = 48
 	contextFuel        = 56
 	contextValues      = 64
+	contextOuter       = contextValues + 8*maxValues
+	contextTrace       = contextOuter + 8*maxValues
 )
 
 // The values of context.status.
@@ -47,7 +52,8 @@ const (
 	finished = iota
 	gaveUp   // see the description of the package
 	paused   // it must be resumed
-	failed   // plus the index of an element of Code.Failures
+	overflow // too many nested calls
+	failed   // plus the index of an element of Code.failures
 )
 
 //go:noescape
@@ -63,6 +69,9 @@ type Machine struct {
 	stack   []byte
 	context *context
 	layout  Layout
+	// trace contains the calls abandoned because of an error, from the innermost one:
+	// they are indexes of Code.failures.
+	trace []uint64
 }
 
 // NewMachine reserves the memory. The operating system only provides the part
@@ -76,7 +85,7 @@ func NewMachine(maxDepth int, layout Layout) (*Machine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Machine{code: code, stack: stack, context: new(context), layout: layout}, nil
+	return &Machine{code: code, stack: stack, context: new(context), layout: layout, trace: make([]uint64, maxDepth+16)}, nil
 }
 
 // install copies some instructions to the executable memory, and returns their
@@ -107,8 +116,30 @@ func (m *Machine) SetArgument(i int, bits uint64) { m.context.values[i] = bits }
 // Result returns a result of the last call.
 func (m *Machine) Result(i int) uint64 { return m.context.values[i] }
 
-// Failure tells which error happened, if the last call failed.
-func (m *Machine) Failure(code *Code) Failure { return code.Failures[m.context.status-failed] }
+// Failure describes the error that happened, if the last call failed.
+func (m *Machine) Failure(code *Code) Failure {
+	c := m.context
+	results := func(variables []Variable, values []uint64) (list []Result) {
+		for i, v := range variables {
+			list = append(list, Result{v, values[i]})
+		}
+		return list
+	}
+	var f Failure
+	count := (c.trace - uintptr(unsafe.Pointer(&m.trace[0]))) / 8
+	for _, i := range slices.Backward(m.trace[:count]) {
+		point := code.failures[i]
+		f.Calls = append(f.Calls, FailedCall{point.node, point.callee})
+		if len(f.Calls) == 1 {
+			f.Outer = results(point.variables, c.outer[:])
+		}
+	}
+	if c.status != overflow {
+		point := code.failures[c.status-failed]
+		f.Node, f.Variables = point.node, results(point.variables, c.values[:])
+	}
+	return f
+}
 
 // Call executes a function or a loop, which can make the given number of nested
 // calls, including that of the function itself.
@@ -117,6 +148,7 @@ func (m *Machine) Call(code *Code, depth int) Outcome {
 	c.pc = code.entry
 	c.nativeStack = uintptr(unsafe.Pointer(&m.stack[0])) + uintptr(len(m.stack))
 	c.depth = uint64(depth)
+	c.trace = uintptr(unsafe.Pointer(&m.trace[0]))
 	for {
 		c.fuel = fuelPerTurn
 		enter(c)

@@ -382,17 +382,26 @@ func (f *Function) description() string {
 	return f.name
 }
 
+// displayName returns the name of a function in stack traces.
+func (function *Function) displayName() string {
+	if function.name == "" {
+		return "fn"
+	}
+	return function.name
+}
+
+func throwTooManyCalls(pos token.Position) {
+	throw(pos, types.StackOverflowError, "too many nested function calls")
+}
+
 // run executes a function written in Loch, whose frame contains the arguments.
 // The results are left in the frame.
 func (in *Interpreter) run(pos token.Position, f *frame) {
 	if len(in.current.calls) == maxCallDepth {
-		throw(pos, types.StackOverflowError, "too many nested function calls")
+		throwTooManyCalls(pos)
 	}
 	function := f.function
-	name := function.name
-	if name == "" {
-		name = "fn"
-	}
+	name := function.displayName()
 	if function.code.literal.Yields > 0 {
 		f.result = in.newIterator(name, f)
 		return

@@ -31,10 +31,16 @@ type compiler struct {
 	labels map[*ast.FunctionLit]*label // the beginning of each function
 	queue  []*Function                 // those still to be compiled
 
-	pause  *label // the common code that suspends the execution
-	giveUp *label
-	leave  *label           // returns to Go: the status is in scratch
-	main   *ast.FunctionLit // the function called by Go
+	pause    *label // the common code that suspends the execution
+	giveUp   *label
+	overflow *label // returns from a function that has just been called
+	leave    *label // returns to Go: the status is in scratch
+
+	// facts contains what is only known after translating a function, or the loop,
+	// whose key is nil. The first of the two translations only finds it.
+	facts         map[*ast.FunctionLit]*facts
+	loopVariables []*place // the variables declared outside the loop, in the second translation
+	precise       bool     // the code modifies objects: see the description of the package
 
 	// For the function or the loop being compiled. A loop has no Literal.
 	function  *Function
@@ -48,18 +54,25 @@ type compiler struct {
 	slow      []slowPath
 
 	// See the description of the package about errors.
-	writes   bool     // it modifies objects
-	calls    bool     // it calls other functions
 	scope    []*place // the variables declared by the blocks being compiled
 	node     ast.Node // what the interpreter must execute in case of error
 	failure  *label   // where to jump then, or nil if it has not been used yet
-	failures []failure
+	modified bool     // node has already called a function that modifies objects
+	failures []failurePoint
+	stubs    []failureStub // those of the function being compiled
 }
 
-// failure is the code that describes an error to Go.
-type failure struct {
+type facts struct {
+	saved    [2]int // the registers to be saved: see compiler.saved
+	modifies bool   // it modifies objects, directly or not
+	calls    []*ast.FunctionLit
+}
+
+// failureStub is the code that describes an error to Go, or a call to a function
+// that has failed.
+type failureStub struct {
 	start  *label
-	node   ast.Node
+	point  int     // an index of compiler.failures
 	places []place // copies, because declare can change them
 }
 
@@ -90,81 +103,116 @@ func fail(format string, arguments ...any) { panic(unsupported(fmt.Sprintf(forma
 
 // Compile translates a function to machine code, unless it has less than the given
 // number of instructions, including those of the functions that it calls.
-func (m *Machine) Compile(f *Function, minInstructions int) (code *Code, instructions []uint32, err error) {
-	defer recoverUnsupported(&err)
-	c := m.newCompiler()
-	c.main = f.Literal
-	c.check(f.Literal)
-	c.begin()
-	signature := f.Literal.Static
-	for i, t := range signature.Parameters {
-		c.read(temporary(i, t), contextPointer, contextValues+8*uint32(i))
-	}
-	c.call(c.labelOf(f))
-	c.result(0, temporary(0, signature.Results[0]))
-	c.end()
-	common := len(c.code)
-	c.compileQueue()
-	if count := len(c.code) - common; count < minInstructions {
-		fail("it only has %d instructions", count)
-	}
-	return c.install(m, &Code{Parameters: len(signature.Parameters), Result: signature.Results[0]})
+func (m *Machine) Compile(f *Function, minInstructions int) (*Code, []uint32, error) {
+	return m.translate(func(c *compiler) *Code {
+		c.check(f)
+		c.begin()
+		code := &Code{Parameters: f.parameters()}
+		for i, t := range code.Parameters {
+			c.read(temporary(i, t), contextPointer, contextValues+8*uint32(i))
+		}
+		c.call(c.labelOf(f))
+		failed := newLabel()
+		if c.precise {
+			c.jumpIfZero(fuel, failed)
+		}
+		if results := f.Literal.Static.Results; len(results) > 0 {
+			code.Result = results[0]
+			c.result(0, temporary(0, code.Result))
+		}
+		c.end()
+		c.bind(failed)
+		c.read(scratch, contextPointer, contextStatus)
+		c.jump(c.leave)
+		common := len(c.code)
+		c.compileQueue()
+		if count := len(c.code) - common; count < minInstructions {
+			fail("it only has %d instructions", count)
+		}
+		return code
+	})
 }
 
 // CompileLoop translates a loop to machine code. Its variables stay in registers,
 // also those declared outside, which are read before the loop and written after it.
-func (m *Machine) CompileLoop(l *Loop) (code *Code, instructions []uint32, err error) {
-	defer recoverUnsupported(&err)
-	c := m.newCompiler()
-	c.function = &Function{Callee: l.Callee}
-
-	// The variables declared outside are only known at the end: as in compile, the
-	// first translation is discarded.
-	first := c.copy()
-	first.reset()
-	first.remaining(l, first.state(l))
-	c.writes = first.writes
-	first.checkWrites()
-
-	c.reset()
-	c.begin()
-	state := c.state(l)
-	for i, r := range state {
-		c.read(r, contextPointer, contextValues+8*uint32(i))
-	}
-	code = &Code{}
-	for _, v := range first.outside {
-		r := c.registerOf(v.Index, v.Type)
-		offset := contextValues + 8*uint32(len(state)+len(code.Inputs))
-		c.read(r, contextPointer, offset)
-		code.Inputs = append(code.Inputs, v.Variable)
-	}
-	c.remaining(l, state)
-	for _, v := range c.outside {
-		if !v.assigned {
-			continue
+func (m *Machine) CompileLoop(l *Loop) (*Code, []uint32, error) {
+	return m.translate(func(c *compiler) *Code {
+		c.function = &Function{Callee: l.Function.Callee, Method: l.Function.Method}
+		c.reset()
+		c.begin()
+		state := c.state(l)
+		for i, r := range state {
+			c.read(r, contextPointer, contextValues+8*uint32(i))
 		}
-		c.result(len(code.Outputs), v.register)
-		code.Outputs = append(code.Outputs, v.Variable)
+		code := &Code{}
+		for _, v := range c.loopVariables {
+			offset := contextValues + 8*uint32(len(state)+len(code.Inputs))
+			c.read(c.registerOf(v.Index, v.Type), contextPointer, offset)
+			code.Inputs = append(code.Inputs, v.Variable)
+		}
+		c.remaining(l, state)
+		c.loopVariables = c.outside
+		for _, v := range c.outside {
+			if v.assigned {
+				c.result(len(code.Outputs), v.register)
+				code.Outputs = append(code.Outputs, v.Variable)
+			}
+		}
+		c.end()
+		c.slowPaths()
+		c.compileQueue()
+		return code
+	})
+}
+
+// translate calls a function that translates a program twice. Some facts are only
+// known at the end of the first translation, which is discarded.
+func (m *Machine) translate(build func(c *compiler) *Code) (code *Code, instructions []uint32, err error) {
+	defer recoverUnsupported(&err)
+	first := m.newCompiler()
+	build(first)
+	c := m.newCompiler()
+	c.facts, c.loopVariables, c.precise = first.facts, first.loopVariables, first.findModifiers()
+	code = build(c)
+	code.failures = c.failures
+	if code.entry, err = m.install(c.code); err != nil {
+		return nil, nil, err
 	}
-	c.end()
-	c.slowPaths()
-	c.compileQueue()
-	return c.install(m, code)
+	code.Size = len(c.code) * 4
+	return code, c.code, nil
 }
 
 func (m *Machine) newCompiler() *compiler {
-	return &compiler{layout: m.layout, labels: make(map[*ast.FunctionLit]*label), pause: newLabel(), giveUp: newLabel(), leave: newLabel()}
+	return &compiler{
+		layout: m.layout, labels: make(map[*ast.FunctionLit]*label), facts: make(map[*ast.FunctionLit]*facts),
+		pause: newLabel(), giveUp: newLabel(), overflow: newLabel(), leave: newLabel(),
+	}
 }
 
-// copy returns a compiler for a translation to be discarded.
-func (c *compiler) copy() *compiler {
-	discarded := *c
-	discarded.code, discarded.queue = slices.Clone(c.code), nil
-	discarded.labels, discarded.pause = map[*ast.FunctionLit]*label{}, newLabel()
-	discarded.giveUp, discarded.leave = newLabel(), newLabel()
-	discarded.writes, discarded.calls, discarded.failures = false, false, nil
-	return &discarded
+// findModifiers finds the functions that modify objects because they call others that
+// do, and reports whether there are some that modify objects.
+func (c *compiler) findModifiers() bool {
+	found := false
+	for changed := true; changed; {
+		changed = false
+		for _, f := range c.facts {
+			found = found || f.modifies
+			if !f.modifies && slices.ContainsFunc(f.calls, func(l *ast.FunctionLit) bool { return c.facts[l].modifies }) {
+				f.modifies, changed = true, true
+			}
+		}
+	}
+	return found
+}
+
+// current returns the facts about the function being compiled, or the loop.
+func (c *compiler) current() *facts {
+	f := c.facts[c.function.Literal]
+	if f == nil {
+		f = &facts{}
+		c.facts[c.function.Literal] = f
+	}
+	return f
 }
 
 func recoverUnsupported(err *error) {
@@ -184,23 +232,6 @@ func (c *compiler) compileQueue() {
 		c.queue = c.queue[1:]
 		c.compile(next)
 	}
-}
-
-// install makes the code executable.
-func (c *compiler) install(m *Machine, code *Code) (*Code, []uint32, error) {
-	for _, f := range c.failures {
-		var variables []Variable
-		for _, v := range f.places {
-			variables = append(variables, v.Variable)
-		}
-		code.Failures = append(code.Failures, Failure{f.node, variables})
-	}
-	address, err := m.install(c.code)
-	if err != nil {
-		return nil, nil, err
-	}
-	code.entry, code.Size = address, len(c.code)*4
-	return code, c.code, nil
 }
 
 // labelOf returns the label of a function, which will be compiled if it has not
@@ -237,6 +268,12 @@ func (c *compiler) end() {
 	c.bind(c.giveUp)
 	c.load(scratch, gaveUp)
 	c.jump(c.leave)
+
+	c.bind(c.overflow)
+	c.load(scratch, overflow)
+	c.write(scratch, contextPointer, contextStatus)
+	c.load(fuel, 0)
+	c.ret()
 
 	// This is called like a function, and returns to its caller when the execution
 	// resumes, with a new return address towards Go. No temporary value is in use.
@@ -279,51 +316,62 @@ func (c *compiler) restore(ints, floats int) {
 }
 
 // check verifies that a function has a form that can be compiled.
-func (c *compiler) check(l *ast.FunctionLit) {
+func (c *compiler) check(f *Function) {
+	l, parameters := f.Literal, f.parameters()
 	switch {
 	case l.Body == nil || l.Yields > 0 || l.Frame.HasCells || len(l.Captured) > 0:
 		fail("it captures variables, is an iterator or is implemented in Go")
-	case len(l.Static.Results) != 1 || !isScalar(l.Static.Results[0]):
-		fail("its result is not an int, a float or a bool")
-	case l.Static.Variadic || len(l.Static.Parameters) != len(l.Parameters) || len(l.Parameters) > maxParameters:
+	case len(l.Static.Results) > 1:
+		fail("it has many results")
+	case l.Static.Variadic || len(parameters) != len(l.Parameters) || len(parameters) > maxParameters:
 		fail("its parameters")
 	}
-	for _, t := range l.Static.Parameters {
+	for _, t := range parameters {
 		if !isSupported(t) {
 			fail("a parameter of type %v", t)
+		}
+	}
+	for _, t := range l.Static.Results {
+		if !isSupported(t) {
+			fail("a result of type %v", t)
 		}
 	}
 }
 
 func (c *compiler) compile(f *Function) {
-	// The number of registers to be saved is only known at the end: the function is
-	// translated twice, and the first translation is discarded.
-	c.function, c.saved = f, [2]int{}
-	discarded := c.copy()
-	discarded.body(f.Literal)
-	c.saved, c.writes = discarded.saved, discarded.writes
-	if discarded.checkWrites(); c.writes && f.Literal != c.main {
-		fail("a call to a function that modifies objects")
-	}
+	c.function = f
+	c.saved = c.current().saved
 	c.bind(c.labels[f.Literal])
-	c.body(f.Literal)
-}
-
-func (c *compiler) body(l *ast.FunctionLit) {
 	c.reset()
-	c.jumpIfZero(depthLeft, c.giveUp)
+	if c.precise {
+		c.jumpIfZero(depthLeft, c.overflow)
+	} else {
+		c.jumpIfZero(depthLeft, c.giveUp)
+	}
 	c.push(framePointer, linkRegister)
 	c.constant(opAddConstant, framePointer, stackPointer, 0)
 	c.save(c.saved[0], c.saved[1])
 	c.constant(opSubConstant, depthLeft, depthLeft, 1)
-	for i, t := range l.Static.Parameters {
+	for i, t := range f.parameters() {
 		c.move(c.declare(i, t).register, temporary(i, t))
 		c.scope[i].ready = true
 	}
 	c.useFuel()
-	c.block(l.Body)
-	c.jump(c.giveUp) // the end of a function without a return statement
+	c.block(f.Literal.Body)
+	if len(f.Literal.Static.Results) == 0 {
+		c.returnToCaller()
+	} else {
+		c.jump(c.giveUp) // never executed: the checker requires a return statement
+	}
 	c.slowPaths()
+	c.current().saved = c.saved
+}
+
+func (c *compiler) returnToCaller() {
+	c.constant(opAddConstant, depthLeft, depthLeft, 1)
+	c.restore(c.saved[0], c.saved[1])
+	c.pop(framePointer, linkRegister)
+	c.ret()
 }
 
 // reset prepares the compiler for a function or a loop.
@@ -331,13 +379,6 @@ func (c *compiler) reset() {
 	c.variables, c.outside = make(map[variable]*place), nil
 	c.free = [2][]register{intRegisters, floatRegisters}
 	c.loops, c.live, c.slow, c.fixed, c.scope = nil, nil, nil, nil, nil
-}
-
-// checkWrites must be called at the end of a translation.
-func (c *compiler) checkWrites() {
-	if c.writes && c.calls {
-		fail("it modifies objects and calls other functions")
-	}
 }
 
 // result writes a result of the call in the context.
@@ -348,24 +389,36 @@ func (c *compiler) result(i int, r register) {
 // evaluating must be called before translating something that can fail. If an error
 // happens, the interpreter will execute the given node. It must have no side
 // effects before the last check.
-func (c *compiler) evaluating(node ast.Node) { c.node, c.failure = node, nil }
+func (c *compiler) evaluating(node ast.Node) { c.node, c.failure, c.modified = node, nil, false }
 
 // onError returns the label to jump to in case of error.
 func (c *compiler) onError() *label {
-	if !c.writes {
+	if !c.precise {
 		return c.giveUp
 	}
+	if c.modified {
+		fail("an operation that can fail after a call that modifies objects")
+	}
 	if c.failure == nil {
-		c.failure = newLabel()
-		var ready []place
-		for _, v := range slices.Concat(c.outside, c.scope) {
-			if v.ready {
-				ready = append(ready, *v)
-			}
-		}
-		c.failures = append(c.failures, failure{c.failure, c.node, ready})
+		c.failure = c.stub(failurePoint{node: c.node}, true)
 	}
 	return c.failure
+}
+
+// stub returns the label of the code that describes an error to Go, including the
+// values of the variables if they are necessary.
+func (c *compiler) stub(point failurePoint, withVariables bool) *label {
+	s := failureStub{start: newLabel(), point: len(c.failures)}
+	if withVariables {
+		for _, v := range slices.Concat(c.outside, c.scope) {
+			if v.ready {
+				s.places = append(s.places, *v)
+				point.variables = append(point.variables, v.Variable)
+			}
+		}
+	}
+	c.failures, c.stubs = append(c.failures, point), append(c.stubs, s)
+	return s.start
 }
 
 // endScope must be called at the end of a block, with the variables that existed
@@ -384,14 +437,45 @@ func (c *compiler) slowPaths() {
 		c.jump(s.resume)
 	}
 	c.slow = nil
-	for i, f := range c.failures {
-		c.bind(f.start)
-		for k, v := range f.places {
-			c.result(k, v.register)
+	c.failureStubs()
+}
+
+func (c *compiler) failureStubs() {
+	isLoop, unwind := c.function.Literal == nil, newLabel()
+	for _, s := range c.stubs {
+		c.bind(s.start)
+		offset := uint32(contextValues)
+		if c.failures[s.point].callee == nil {
+			c.load(scratch, uint64(failed+s.point))
+			c.write(scratch, contextPointer, contextStatus)
+		} else {
+			offset = contextOuter
+			c.read(scratch, contextPointer, contextTrace)
+			c.load(scratch2, uint64(s.point))
+			c.write(scratch2, scratch, 0)
+			c.constant(opAddConstant, scratch, scratch, 8)
+			c.write(scratch, contextPointer, contextTrace)
 		}
-		c.load(scratch, uint64(failed+i))
-		c.jump(c.leave)
+		for i, v := range s.places {
+			c.write(v.register, contextPointer, offset+8*uint32(i))
+		}
+		if isLoop {
+			c.read(scratch, contextPointer, contextStatus)
+			c.jump(c.leave)
+		} else {
+			c.jump(unwind)
+		}
 	}
+	if len(c.stubs) > 0 && !isLoop {
+		// Return to the caller, which knows from the fuel that something is wrong.
+		// There can be temporary values on the stack, above the saved registers.
+		c.bind(unwind)
+		size := 16 * uint32((c.saved[0]+1)/2+(c.saved[1]+1)/2)
+		c.constant(opSubConstant, stackPointer, framePointer, size)
+		c.load(fuel, 0)
+		c.returnToCaller()
+	}
+	c.stubs = nil
 }
 
 // temporary returns the register for a temporary value of the given type. The first
@@ -502,6 +586,13 @@ func (c *compiler) statement(statement ast.Stmt) {
 	case *ast.Assignment:
 		c.evaluating(n)
 		c.assign(n.Targets, n.Values)
+	case *ast.ExprStmt:
+		call, ok := n.Expr.(*ast.Call)
+		if !ok || call.Static != nil {
+			fail("%T as a statement", n.Expr)
+		}
+		c.evaluating(n)
+		c.functionCall(call, 0, 0)
 	case *ast.Update:
 		c.evaluating(n)
 		if _, isVariable := n.Target.(*ast.Ident); !isVariable {
@@ -542,16 +633,15 @@ func (c *compiler) statement(statement ast.Stmt) {
 	case *ast.Continue:
 		c.jump(c.enclosing(n.Label).continueWith)
 	case *ast.Return:
-		if len(n.Values) != 1 || c.function.Literal == nil {
+		if c.function.Literal == nil || len(n.Values) > 1 {
 			fail("a return statement")
 		}
-		result := c.function.Literal.Static.Results[0]
-		c.evaluating(n.Values[0])
-		c.compute(n.Values[0], result, temporary(0, result), 0)
-		c.constant(opAddConstant, depthLeft, depthLeft, 1)
-		c.restore(c.saved[0], c.saved[1])
-		c.pop(framePointer, linkRegister)
-		c.ret()
+		if len(n.Values) == 1 {
+			result := c.function.Literal.Static.Results[0]
+			c.evaluating(n.Values[0])
+			c.compute(n.Values[0], result, temporary(0, result), 0)
+		}
+		c.returnToCaller()
 	default:
 		fail("%T", statement)
 	}
@@ -581,6 +671,7 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 		value      register
 	}
 	list, free, single := make([]destination, len(targets)), 0, len(targets) == 1
+	live := len(c.live)
 	for i, target := range targets {
 		d := &list[i]
 		d.t = c.typeOf(target)
@@ -589,8 +680,12 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 			if !isScalar(d.t) {
 				fail("the replacement of an object in another one") // the collector must know it
 			}
-			c.writes = true
+			c.current().modifies = true
 			d.slot, free = c.slotOf(target, free, !single)
+			c.keep(d.slot.object)
+			if d.slot.isElement {
+				c.keep(d.slot.index)
+			}
 			continue
 		}
 		d.isVariable, d.register = true, c.registerOf(n.Location.Index, d.t)
@@ -604,7 +699,6 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 		return
 	}
 
-	live := len(c.live)
 	for i, value := range values {
 		d := &list[i]
 		if single {
@@ -613,7 +707,7 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 		}
 		d.value = temporary(free, d.t)
 		c.compute(value, d.t, d.value, free)
-		c.live = append(c.live, d.value)
+		c.keep(d.value)
 		free++
 	}
 	c.live = c.live[:live]
@@ -634,19 +728,34 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 	}
 }
 
+// keep makes the next calls to functions preserve a register, if it is a temporary one:
+// those of the variables always are.
+func (c *compiler) keep(r register) {
+	if r.bits() <= lastTemporary {
+		c.live = append(c.live, r)
+	}
+}
+
 // updateSlot translates x.name op= value and xs[i] op= value.
 func (c *compiler) updateSlot(n *ast.Update) {
 	t := c.typeOf(n.Target)
 	if t != n.Operands || !isScalar(t) {
 		fail("an update of type %v", n.Operands)
 	}
-	c.writes = true
+	c.current().modifies = true
 	s, free := c.slotOf(n.Target, 0, false)
 	c.verify(s)
 	result := temporary(free, t)
 	c.readSlot(result, s)
+	live := len(c.live)
+	c.keep(s.object)
+	if s.isElement {
+		c.keep(s.index)
+	}
+	c.keep(result)
 	operation := &ast.Binary{At: n.At, Operator: n.Operator, Left: &inRegister{n.Target, result, t}, Right: n.Value, Operands: t}
 	c.compute(operation, t, result, free+1)
+	c.live = c.live[:live]
 	c.locate(s)
 	c.writeSlot(result, s)
 }
@@ -893,7 +1002,9 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 			}
 			return n.Static
 		}
-		t = c.callee(n).Literal.Static.Results[0]
+		if f, _ := c.callee(n); len(f.Literal.Static.Results) > 0 {
+			t = f.Literal.Static.Results[0]
+		}
 	}
 	if t == nil || !isSupported(t) {
 		fail("%T of type %v", expr, t)
@@ -921,19 +1032,42 @@ func isSquareRoot(n *ast.Call) bool {
 	return n.Native != nil && n.Native.Module == "std/math" && n.Native.Name == "sqrt" && len(n.Arguments) == 1
 }
 
-// callee returns the function called by an expression, which must be certain.
-func (c *compiler) callee(n *ast.Call) *Function {
-	name, ok := n.Function.(*ast.Ident)
-	if !ok || n.Static != nil || n.Spread || n.Instance != nil || n.Native != nil ||
-		name.Location == nil || name.Location.Kind != ast.Global {
+// callee returns the function called by an expression, which must be certain, and the
+// arguments, including the object of x.f(...).
+func (c *compiler) callee(n *ast.Call) (f *Function, arguments []ast.Expr) {
+	if n.Static != nil || n.Spread || n.Instance != nil || n.Native != nil {
 		fail("a call")
 	}
-	f := c.function.Callee(name.Location)
-	if f == nil || len(f.Literal.Static.Parameters) != len(n.Arguments) {
-		fail("a call to %s", name.Name)
+	arguments = n.Arguments
+	switch called := n.Function.(type) {
+	case *ast.Ident:
+		if called.Location != nil && called.Location.Kind == ast.Global {
+			f = c.function.Callee(called.Location)
+		}
+	case *ast.Selector:
+		object := called.Object
+		if !called.Uniform {
+			// A method can belong to an embedded struct, which is then its receiver.
+			t := c.typeOf(object)
+			member := t.Member(called.Name)
+			if !isStruct(t) || member == nil || member.IsField {
+				fail("a call to the member %s of a value of type %v", called.Name, t)
+			}
+			for _, i := range member.Path {
+				object = &ast.Selector{At: called.At, Object: object, Name: t.Fields[i].Name}
+				t = t.Fields[i].Type
+			}
+			f = c.function.Method(t, called.Name)
+		} else if called.Location != nil && called.Location.Kind == ast.Global {
+			f = c.function.Callee(called.Location)
+		}
+		arguments = slices.Concat([]ast.Expr{object}, arguments)
 	}
-	c.check(f.Literal)
-	return f
+	if f == nil || len(f.parameters()) != len(arguments) {
+		fail("a call to a function that is not certain")
+	}
+	c.check(f)
+	return f, arguments
 }
 
 // operand returns a register with the value of an expression, converted to type t:
@@ -1328,11 +1462,11 @@ func (c *compiler) branchIf(expr ast.Expr, value bool, target *label, free int) 
 	}
 }
 
+// functionCall translates a call. The result, if there is one, goes to target.
 func (c *compiler) functionCall(n *ast.Call, target register, free int) {
-	c.calls = true
-	f := c.callee(n)
-	parameters, inUse := f.Literal.Static.Parameters, slices.Clone(c.live)
-	for i, argument := range n.Arguments {
+	f, arguments := c.callee(n)
+	parameters, inUse := f.parameters(), slices.Clone(c.live)
+	for i, argument := range arguments {
 		r := temporary(free+i, parameters[i])
 		c.compute(argument, parameters[i], r, free+i)
 		c.live = append(c.live, r)
@@ -1347,7 +1481,17 @@ func (c *compiler) functionCall(n *ast.Call, target register, free int) {
 		c.move(temporary(i, t), temporary(free+i, t))
 	}
 	c.call(c.labelOf(f))
-	c.move(target, temporary(0, f.Literal.Static.Results[0]))
+	facts := c.current()
+	facts.calls = append(facts.calls, f.Literal)
+	if c.precise {
+		// The variables of a function are not necessary: see Failure.
+		isLoop := c.function.Literal == nil
+		c.jumpIfZero(fuel, c.stub(failurePoint{node: n, callee: f}, isLoop))
+		c.modified = c.modified || c.facts[f.Literal].modifies
+	}
+	if results := f.Literal.Static.Results; len(results) > 0 {
+		c.move(target, temporary(0, results[0]))
+	}
 	for _, r := range slices.Backward(inUse) {
 		if r.isFloat() {
 			c.pop(r, floatScratch)
