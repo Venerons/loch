@@ -57,13 +57,52 @@ func traceJIT(name string, code *jit.Code, instructions []uint32, err error) {
 	}
 }
 
-// nativeBits returns what the generated code needs of a value: the address of an
-// array, or the data of a scalar.
-func nativeBits(value *Value) uint64 {
-	if array, ok := value.ref.(*Array); ok {
-		return uint64(uintptr(unsafe.Pointer(array)))
+// nativeBits returns what the generated code needs of a value of type t: the address
+// of an array, or the data of a scalar. A variable without a value can contain
+// anything, but the generated code never uses it.
+func nativeBits(value *Value, t *types.Type) uint64 {
+	if t.Kind != types.Array {
+		return value.bits
 	}
-	return value.bits
+	array, _ := value.ref.(*Array)
+	return uint64(uintptr(unsafe.Pointer(array)))
+}
+
+// setVariables gives some variables the values returned by the generated code.
+func (in *Interpreter) setVariables(f *frame, variables []jit.Variable) {
+	// The garbage collector knows an array only from the previous values of the
+	// variables: they must not change until all the addresses are pointers again.
+	var arrays []*Array
+	for i, v := range variables {
+		if v.Type.Kind == types.Array {
+			address := in.machine.Result(i)
+			arrays = append(arrays, *(**Array)(unsafe.Pointer(&address)))
+		}
+	}
+	for i, v := range variables {
+		if v.Type.Kind != types.Array {
+			f.locals[v.Index] = Value{typ: v.Type, bits: in.machine.Result(i)}
+			continue
+		}
+		if arrays[0] != nil { // otherwise, the variable has no value
+			f.locals[v.Index] = Value{typ: v.Type, ref: arrays[0]}
+		}
+		arrays = arrays[1:]
+	}
+}
+
+// throwNative throws the exception for an error found by the generated code: see the
+// package jit.
+func (in *Interpreter) throwNative(f *frame, code *jit.Code) {
+	failure := in.machine.Failure(code)
+	in.setVariables(f, failure.Variables)
+	switch n := failure.Node.(type) {
+	case ast.Stmt:
+		in.translateStatement(n)(f)
+	case ast.Expr:
+		in.translate(n)(f)
+	}
+	panic("the generated code found an error that the interpreter did not")
 }
 
 // compiled returns an executor that calls the machine code of a function, or nil
@@ -79,17 +118,21 @@ func (in *Interpreter) compiled(function *Function) executor {
 		return nil
 	}
 
+	parameters := function.code.literal.Static.Parameters
 	var interpreted executor // translated only if it is necessary
 	return func(f *frame) outcome {
 		for i := range code.Parameters {
-			machine.SetArgument(i, nativeBits(&f.locals[i]))
+			machine.SetArgument(i, nativeBits(&f.locals[i], parameters[i]))
 		}
 		// This call has already been counted by run.
-		bits, ok := machine.Call(code, maxCallDepth-len(in.current.calls)+1)
+		result := machine.Call(code, maxCallDepth-len(in.current.calls)+1)
 		runtime.KeepAlive(f) // and the arrays in it
-		if ok {
-			f.result = Value{typ: code.Result, bits: bits}
+		switch result {
+		case jit.Finished:
+			f.result = Value{typ: code.Result, bits: machine.Result(0)}
 			return outcome{kind: returned}
+		case jit.Failed:
+			in.throwNative(f, code)
 		}
 		if interpreted == nil {
 			interpreted = in.translateBlock(function.code.literal.Body)
@@ -149,20 +192,21 @@ func (l *hotLoop) complete(f *frame, state ...Value) bool {
 		return false // the static type is any
 	}
 	for i := range state {
-		machine.SetArgument(i, nativeBits(&state[i]))
+		machine.SetArgument(i, nativeBits(&state[i], state[i].typ))
 	}
 	for i, v := range l.code.Inputs {
-		machine.SetArgument(len(state)+i, nativeBits(&f.locals[v.Index]))
+		machine.SetArgument(len(state)+i, nativeBits(&f.locals[v.Index], v.Type))
 	}
-	_, ok := machine.Call(l.code, maxCallDepth-len(l.in.current.calls))
+	result := machine.Call(l.code, maxCallDepth-len(l.in.current.calls))
+	switch result {
+	case jit.Finished:
+		l.in.setVariables(f, l.code.Outputs)
+	case jit.Failed:
+		l.in.throwNative(f, l.code)
+	}
 	runtime.KeepAlive(f) // and the arrays in it
 	runtime.KeepAlive(state)
-	if ok {
-		for i, v := range l.code.Outputs {
-			f.locals[v.Index] = Value{typ: v.Type, bits: machine.Result(i)}
-		}
-	}
-	return ok
+	return result == jit.Finished
 }
 
 func (l *hotLoop) compile(f *frame, state []Value) bool {

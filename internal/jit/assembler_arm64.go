@@ -49,6 +49,7 @@ const (
 	// For floats, less and lessOrEqual would be true if one of the operands is NaN.
 	floatLess        condition = 4
 	floatLessOrEqual condition = 9
+	floatNotLess     condition = 5 // also true if one of the operands is NaN
 )
 
 func (c condition) opposite() condition { return c ^ 1 }
@@ -229,6 +230,15 @@ func (a *assembler) readIndexed(d, base, index register) {
 		a.three(0xFC607800, d, base, index)
 	} else {
 		a.three(0xF8607800, d, base, index)
+	}
+}
+
+// writeIndexed writes the word with the given index, starting from a register.
+func (a *assembler) writeIndexed(s, base, index register) {
+	if s.isFloat() {
+		a.three(0xFC207800, s, base, index)
+	} else {
+		a.three(0xF8207800, s, base, index)
 	}
 }
 

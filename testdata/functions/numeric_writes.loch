@@ -1,0 +1,162 @@
+// Functions and loops that modify arrays of numbers, which can be compiled to
+// machine code: see numeric.loch. After an error, the changes made before it must
+// be there, and must not have been made twice.
+
+fn fill(xs []int, start int) int {
+  for i in 0..<xs.length { xs[i] = start + i }
+  return xs.length
+}
+
+fn sort(xs []float) int {
+  var exchanges = 0
+  for i in 1..<xs.length {
+    for j := i; j > 0 && xs[j - 1] > xs[j]; j-- {
+      xs[j - 1], xs[j] = xs[j], xs[j - 1]
+      exchanges++
+    }
+  }
+  return exchanges
+}
+
+fn sieve(composite []bool) int {
+  var count = 0
+  for i in 2..<composite.length {
+    if !composite[i] {
+      count++
+      for j := i * i; j < composite.length; j += i { composite[j] = true }
+    }
+  }
+  return count
+}
+
+fn updates(xs []float, ns []int) bool {
+  xs[0] += 1
+  xs[1] *= xs[0] + ns[0]
+  xs[2]--
+  xs[3] = ns[1]
+  ns[0] <<= 3
+  ns[1] = ns[2] - ns[1] * 2
+  ns[2] %= 4
+  return true
+}
+
+// Everything is evaluated before the first assignment.
+fn order(xs []int) int {
+  var i = 0
+  i, xs[i], xs[i + 1] = 2, xs[2], xs[0]
+  xs[i], i = i * 10, xs[i]
+  return i
+}
+
+fn transpose(m [][]float) int {
+  for i, row in m {
+    for j in 0..<i { row[j], m[j][i] = m[j][i], row[j] }
+  }
+  return 0
+}
+
+// These functions fail after some changes.
+fn divide(xs []int, d int) int {
+  var rest = 100
+  for i in 0..<xs.length {
+    xs[i] += 1
+    rest = 100 / (xs[i] - d)
+    xs[i] += rest
+  }
+  return rest
+}
+fn beyond(xs []int, n int) int {
+  for i in 0..n { xs[i]++ } // expect runtime error: IndexError
+  return n
+}
+fn second(xs []int) int {
+  xs[0], xs[9] = 7, 8 // the first assignment is executed
+  return 0
+}
+fn large(ns []int, xs []float) int {
+  for i, x in xs {
+    ns[i] = -1
+    ns[i] = int(x)
+  }
+  return 0
+}
+
+// The state of the variables when an error happens, in a loop that is compiled in
+// the middle of its execution.
+fn state(xs []int, rows [][]int, limit int) string {
+  var last, sum, row = -1, 0.5, rows[0]
+  try {
+    for i in 0..<xs.length {
+      var twice = i * 2
+      row = rows[i % 2]
+      if i % 3 == 0 {
+        var part = i * 0.5
+        sum += part
+      } else {
+        var other = rows[1]
+        row[0] += other.length
+      }
+      xs[i] = twice / (limit - i)
+      last = twice
+    }
+  } catch e {
+    return "${e.message()}, last ${last}, sum ${sum}, row ${row}"
+  }
+  return "no error, ${row}"
+}
+
+// The variables without an initial value have none when the first error happens.
+fn unset(rows [][]int, xs []int, n int) int {
+  var x int
+  var row []int
+  xs[n] = 1
+  if n > 0 { row = rows[0]; x = row[0] } else { row = rows[1]; x = 5 }
+  row[0] = 9
+  xs[n + 1] = x
+  return x
+}
+
+fn zeros(n int) []int {
+  var xs []int = []
+  for i in 0..<n { xs.push(0) }
+  return xs
+}
+
+var xs = zeros(6)
+println(fill(xs, 10), xs) // expect: 6 [10, 11, 12, 13, 14, 15]
+var fs []float = [3.5, 1, 2, -4, 0]
+println(sort(fs), fs) // expect: 8 [-4, 0, 1, 2, 3.5]
+var flags []bool = []
+for i in 0..<100 { flags.push(false) }
+println(sieve(flags), flags[91], flags[97]) // expect: 25 true false
+var ns = [5, 6, 7]
+println(updates(fs, ns), fs, ns) // expect: true [-3, 0, 0, 6, 3.5] [40, -5, 3]
+var three = [1, 2, 3]
+println(order(three), three) // expect: 3 [3, 1, 20]
+var m [][]float = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+transpose(m)
+println(m) // expect: [[1, 4, 7], [2, 5, 8], [3, 6, 9]]
+
+fn attempt(f fn() int) {
+  try { println(f()) } catch e { println(e.message()) }
+}
+xs = [1, 2, 3, 4]
+attempt(fn () int { return divide(xs, 4) })             // expect: division by zero
+println(xs)                                             // expect: [-48, -97, 4, 4]
+attempt(fn () int { return beyond(xs, 5) })             // expect: index 4 out of range
+println(xs)                                             // expect: [-47, -96, 5, 5]
+attempt(fn () int { return second(xs) })                // expect: index 9 out of range
+println(xs)                                             // expect: [7, -96, 5, 5]
+attempt(fn () int { return large(xs, [1.9, 1e19, 3]) }) // expect: 1e+19 is too large for int
+println(xs)                                             // expect: [1, -1, 5, 5]
+
+var rows = [[1], [2, 3]]
+println(unset(rows, xs, 0), unset(rows, xs, 2), xs, rows) // expect: 5 1 [1, 5, 1, 1] [[9], [9, 3]]
+attempt(fn () int { return unset(rows, xs, -1) })         // expect: index -1 out of range
+attempt(fn () int { return unset(rows, xs, 3) })          // expect: index 4 out of range
+rows = [[1], [2, 3]]
+xs = zeros(3000)
+println(state(xs, rows, 2500))              // expect: division by zero, last 4998, sum 521042, row [1669]
+println(xs[2499], xs[2500], xs[1000], rows) // expect: 4998 0 1 [[1669], [1668, 3]]
+println(state(xs, rows, 4000))              // expect: no error, [3668, 3]
+beyond(xs, 5000)

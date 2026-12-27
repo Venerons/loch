@@ -33,6 +33,8 @@ type compiler struct {
 
 	pause  *label // the common code that suspends the execution
 	giveUp *label
+	leave  *label           // returns to Go: the status is in scratch
+	main   *ast.FunctionLit // the function called by Go
 
 	// For the function or the loop being compiled. A loop has no Literal.
 	function  *Function
@@ -44,6 +46,21 @@ type compiler struct {
 	loops     []loop
 	live      []register // the temporary values to be used after the current expression
 	slow      []slowPath
+
+	// See the description of the package about errors.
+	writes   bool     // it modifies arrays
+	calls    bool     // it calls other functions
+	scope    []*place // the variables declared by the blocks being compiled
+	node     ast.Node // what the interpreter must execute in case of error
+	failure  *label   // where to jump then, or nil if it has not been used yet
+	failures []failure
+}
+
+// failure is the code that describes an error to Go.
+type failure struct {
+	start  *label
+	node   ast.Node
+	places []place // copies, because declare can change them
 }
 
 // variable identifies a variable of a function. Two variables of different blocks
@@ -58,6 +75,7 @@ type place struct {
 	Variable
 	register register
 	assigned bool
+	ready    bool // the declaration has been executed, and the block has not ended
 }
 
 type loop struct {
@@ -74,6 +92,7 @@ func fail(format string, arguments ...any) { panic(unsupported(fmt.Sprintf(forma
 func (m *Machine) Compile(f *Function) (code *Code, instructions []uint32, err error) {
 	defer recoverUnsupported(&err)
 	c := m.newCompiler()
+	c.main = f.Literal
 	c.check(f.Literal)
 	c.begin()
 	signature := f.Literal.Static
@@ -100,6 +119,8 @@ func (m *Machine) CompileLoop(l *Loop) (code *Code, instructions []uint32, err e
 	first := c.copy()
 	first.reset()
 	first.remaining(l, first.state(l))
+	c.writes = first.writes
+	first.checkWrites()
 
 	c.reset()
 	c.begin()
@@ -124,11 +145,7 @@ func (m *Machine) CompileLoop(l *Loop) (code *Code, instructions []uint32, err e
 		if !v.assigned {
 			continue
 		}
-		if isArray(v.Type) {
-			fail("an assignment to an array declared outside")
-		}
-		c.move(scratch, v.register)
-		c.write(scratch, contextPointer, contextValues+8*uint32(len(code.Outputs)))
+		c.result(len(code.Outputs), v.register)
 		code.Outputs = append(code.Outputs, v.Variable)
 	}
 	c.end()
@@ -137,14 +154,16 @@ func (m *Machine) CompileLoop(l *Loop) (code *Code, instructions []uint32, err e
 }
 
 func (m *Machine) newCompiler() *compiler {
-	return &compiler{layout: m.layout, labels: make(map[*ast.FunctionLit]*label), pause: newLabel(), giveUp: newLabel()}
+	return &compiler{layout: m.layout, labels: make(map[*ast.FunctionLit]*label), pause: newLabel(), giveUp: newLabel(), leave: newLabel()}
 }
 
 // copy returns a compiler for a translation to be discarded.
 func (c *compiler) copy() *compiler {
 	discarded := *c
 	discarded.code, discarded.queue = slices.Clone(c.code), nil
-	discarded.labels, discarded.pause, discarded.giveUp = map[*ast.FunctionLit]*label{}, newLabel(), newLabel()
+	discarded.labels, discarded.pause = map[*ast.FunctionLit]*label{}, newLabel()
+	discarded.giveUp, discarded.leave = newLabel(), newLabel()
+	discarded.writes, discarded.calls, discarded.failures = false, false, nil
 	return &discarded
 }
 
@@ -164,6 +183,13 @@ func (c *compiler) install(m *Machine, code *Code) (*Code, []uint32, error) {
 		next := c.queue[0]
 		c.queue = c.queue[1:]
 		c.compile(next)
+	}
+	for _, f := range c.failures {
+		var variables []Variable
+		for _, v := range f.places {
+			variables = append(variables, v.Variable)
+		}
+		code.Failures = append(code.Failures, Failure{f.node, variables})
 	}
 	address, err := m.install(c.code)
 	if err != nil {
@@ -197,8 +223,7 @@ func (c *compiler) begin() {
 func (c *compiler) end() {
 	c.load(scratch, finished)
 
-	leave := newLabel()
-	c.bind(leave)
+	c.bind(c.leave)
 	c.write(scratch, contextPointer, contextStatus)
 	c.read(scratch, contextPointer, contextGoStack)
 	c.constant(opAddConstant, stackPointer, scratch, 0)
@@ -207,7 +232,7 @@ func (c *compiler) end() {
 
 	c.bind(c.giveUp)
 	c.load(scratch, gaveUp)
-	c.jump(leave)
+	c.jump(c.leave)
 
 	// This is called like a function, and returns to its caller when the execution
 	// resumes, with a new return address towards Go. No temporary value is in use.
@@ -220,7 +245,7 @@ func (c *compiler) end() {
 	c.address(scratch, 4) // the instruction after the jump
 	c.write(scratch, contextPointer, contextPC)
 	c.load(scratch, paused)
-	c.jump(leave)
+	c.jump(c.leave)
 	c.write(linkRegister, contextPointer, contextReturnTo)
 	c.read(depthLeft, contextPointer, contextDepth)
 	c.read(fuel, contextPointer, contextFuel)
@@ -272,7 +297,10 @@ func (c *compiler) compile(f *Function) {
 	c.function, c.saved = f, [2]int{}
 	discarded := c.copy()
 	discarded.body(f.Literal)
-	c.saved = discarded.saved
+	c.saved, c.writes = discarded.saved, discarded.writes
+	if discarded.checkWrites(); c.writes && f.Literal != c.main {
+		fail("a call to a function that modifies arrays")
+	}
 	c.bind(c.labels[f.Literal])
 	c.body(f.Literal)
 }
@@ -285,7 +313,8 @@ func (c *compiler) body(l *ast.FunctionLit) {
 	c.save(c.saved[0], c.saved[1])
 	c.constant(opSubConstant, depthLeft, depthLeft, 1)
 	for i, t := range l.Static.Parameters {
-		c.move(c.declare(i, t), temporary(i, t))
+		c.move(c.declare(i, t).register, temporary(i, t))
+		c.scope[i].ready = true
 	}
 	c.useFuel()
 	c.block(l.Body)
@@ -297,7 +326,55 @@ func (c *compiler) body(l *ast.FunctionLit) {
 func (c *compiler) reset() {
 	c.variables, c.outside = make(map[variable]*place), nil
 	c.free = [2][]register{intRegisters, floatRegisters}
-	c.loops, c.live, c.slow, c.fixed = nil, nil, nil, nil
+	c.loops, c.live, c.slow, c.fixed, c.scope = nil, nil, nil, nil, nil
+}
+
+// checkWrites must be called at the end of a translation.
+func (c *compiler) checkWrites() {
+	if c.writes && c.calls {
+		fail("it modifies arrays and calls other functions")
+	}
+}
+
+// result writes a result of the call in the context.
+func (c *compiler) result(i int, r register) {
+	if r.isFloat() {
+		c.move(scratch, r)
+		r = scratch
+	}
+	c.write(r, contextPointer, contextValues+8*uint32(i))
+}
+
+// evaluating must be called before translating something that can fail. If an error
+// happens, the interpreter will execute the given node. It must have no side
+// effects before the last check.
+func (c *compiler) evaluating(node ast.Node) { c.node, c.failure = node, nil }
+
+// onError returns the label to jump to in case of error.
+func (c *compiler) onError() *label {
+	if !c.writes {
+		return c.giveUp
+	}
+	if c.failure == nil {
+		c.failure = newLabel()
+		var ready []place
+		for _, v := range slices.Concat(c.outside, c.scope) {
+			if v.ready {
+				ready = append(ready, *v)
+			}
+		}
+		c.failures = append(c.failures, failure{c.failure, c.node, ready})
+	}
+	return c.failure
+}
+
+// endScope must be called at the end of a block, with the variables that existed
+// before it.
+func (c *compiler) endScope(outer int) {
+	for _, v := range c.scope[outer:] {
+		v.ready = false // its register, or its place in the frame, can have another use
+	}
+	c.scope = c.scope[:outer]
 }
 
 func (c *compiler) slowPaths() {
@@ -307,6 +384,14 @@ func (c *compiler) slowPaths() {
 		c.jump(s.resume)
 	}
 	c.slow = nil
+	for i, f := range c.failures {
+		c.bind(f.start)
+		for k, v := range f.places {
+			c.result(k, v.register)
+		}
+		c.load(scratch, uint64(failed+i))
+		c.jump(c.leave)
+	}
 }
 
 // temporary returns the register for a temporary value of the given type. The first
@@ -323,24 +408,28 @@ func temporary(i int, t *types.Type) register {
 func (c *compiler) registerOf(index int, t *types.Type) register {
 	v := variable{index, t == types.FloatType}
 	if c.variables[v] == nil {
-		c.declare(index, t)
+		c.variables[v] = &place{Variable: Variable{index, t}, register: c.reserve(v.isFloat), ready: true}
 		c.outside = append(c.outside, c.variables[v])
 	}
 	return c.variables[v].register
 }
 
-// declare is like registerOf, for the declaration of a variable. A variable of
-// another block may have had the same index.
-func (c *compiler) declare(index int, t *types.Type) register {
+// declare returns the place of a variable that is being declared, which must become
+// ready when it has a value. A variable of another block may have had the same
+// index, and another type.
+func (c *compiler) declare(index int, t *types.Type) *place {
 	v := variable{index, t == types.FloatType}
 	if c.variables[v] == nil {
-		c.variables[v] = &place{Variable: Variable{index, t}, register: c.reserve(v.isFloat)}
+		c.variables[v] = &place{register: c.reserve(v.isFloat)}
 	}
-	return c.variables[v].register
+	p := c.variables[v]
+	p.Variable = Variable{index, t}
+	c.scope = append(c.scope, p)
+	return p
 }
 
 // declareName declares a variable of a loop. It must only be used by the function.
-func (c *compiler) declareName(location *ast.Location, t *types.Type) register {
+func (c *compiler) declareName(location *ast.Location, t *types.Type) *place {
 	if location.Kind != ast.Local {
 		fail("a variable of a loop used by another function")
 	}
@@ -377,9 +466,11 @@ func (c *compiler) block(n *ast.Block) {
 	if n.HasDefer {
 		fail("defer")
 	}
+	outer := len(c.scope)
 	for _, statement := range n.Statements {
 		c.statement(statement)
 	}
+	c.endScope(outer)
 }
 
 func (c *compiler) statement(statement ast.Stmt) {
@@ -392,22 +483,38 @@ func (c *compiler) statement(statement ast.Stmt) {
 		for i, name := range n.Names {
 			targets[i] = name
 		}
-		for _, name := range n.Names {
-			if t := c.typeOf(name); name.Location.Kind == ast.Local {
-				c.declare(name.Location.Index, t)
+		var declared []*place
+		for i, name := range n.Names {
+			if t := c.typeOf(name); !n.Exists[i] {
+				declared = append(declared, c.declare(name.Location.Index, t))
 			}
 		}
 		if n.Values != nil {
+			c.evaluating(n)
 			c.assign(targets, n.Values)
 		}
+		for _, v := range declared {
+			v.ready = true
+			if n.Values == nil {
+				c.move(v.register, zero) // Go could take anything else for an address
+			}
+		}
 	case *ast.Assignment:
+		c.evaluating(n)
 		c.assign(n.Targets, n.Values)
 	case *ast.Update:
+		c.evaluating(n)
+		if target, ok := n.Target.(*ast.Index); ok {
+			c.updateElement(n, target)
+			return
+		}
 		value := &ast.Binary{At: n.At, Operator: n.Operator, Left: n.Target, Right: n.Value, Operands: n.Operands}
 		c.assign([]ast.Expr{n.Target}, []ast.Expr{value})
 	case *ast.If:
+		outer := len(c.scope)
 		c.statement(n.Init)
 		otherwise, end := newLabel(), newLabel()
+		c.evaluating(n.Condition)
 		c.branchIf(n.Condition, false, otherwise, 0)
 		c.block(n.Then)
 		if n.Else != nil {
@@ -416,14 +523,20 @@ func (c *compiler) statement(statement ast.Stmt) {
 		c.bind(otherwise)
 		c.statement(n.Else)
 		c.bind(end)
+		c.endScope(outer)
 	case *ast.For:
-		c.loop(n)
+		outer := len(c.scope)
+		c.statement(n.Init)
+		c.iterate(n)
+		c.endScope(outer)
 	case *ast.ForIn:
+		outer := len(c.scope)
 		if limits, ok := n.Value.(*ast.Range); ok {
 			c.loopOnRange(n, limits)
 		} else {
 			c.loopOnArray(n)
 		}
+		c.endScope(outer)
 	case *ast.Break:
 		c.jump(c.enclosing(n.Label).breakTo)
 	case *ast.Continue:
@@ -433,6 +546,7 @@ func (c *compiler) statement(statement ast.Stmt) {
 			fail("a return statement")
 		}
 		result := c.function.Literal.Static.Results[0]
+		c.evaluating(n.Values[0])
 		c.compute(n.Values[0], result, temporary(0, result), 0)
 		c.constant(opAddConstant, depthLeft, depthLeft, 1)
 		c.restore(c.saved[0], c.saved[1])
@@ -453,36 +567,97 @@ func (c *compiler) enclosing(name string) loop {
 	return loop{}
 }
 
+// assign translates an assignment to variables and elements of arrays. As in the
+// interpreter, everything is computed before the first assignment: a, b = b, a.
 func (c *compiler) assign(targets, values []ast.Expr) {
 	if len(targets) != len(values) {
 		fail("a call with many results")
 	}
-	registers, list := make([]register, len(targets)), make([]*types.Type, len(targets))
-	for i, target := range targets {
-		name, ok := target.(*ast.Ident)
-		if !ok || name.Location == nil {
-			fail("an assignment to something else than a variable")
-		}
-		list[i] = c.typeOf(name)
-		registers[i] = c.registerOf(name.Location.Index, list[i])
-		if slices.Contains(c.fixed, registers[i]) {
-			fail("an assignment to the variable of a loop")
-		}
-		c.variables[variable{name.Location.Index, registers[i].isFloat()}].assigned = true
+	// A target is a register, or the element of an array.
+	type destination struct {
+		t, arrayType *types.Type // the second one is nil for a register
+		register     register
+		array, index register
+		value        register
 	}
-	if len(values) == 1 {
-		c.compute(values[0], list[0], registers[0], 0)
+	list, single := make([]destination, len(targets)), len(targets) == 1
+	free, live := 0, len(c.live)
+	// keep computes an expression in a temporary register, which remains in use. A
+	// single target does not need it, if the value is already in a variable.
+	keep := func(expr ast.Expr, t *types.Type) register {
+		r := temporary(free, t)
+		if single {
+			r = c.operand(expr, t, free)
+		} else {
+			c.compute(expr, t, r, free)
+		}
+		c.live = append(c.live, r)
+		free++
+		return r
+	}
+	for i, target := range targets {
+		d := &list[i]
+		d.t = c.typeOf(target)
+		switch n := target.(type) {
+		case *ast.Ident:
+			d.register = c.registerOf(n.Location.Index, d.t)
+			if slices.Contains(c.fixed, d.register) {
+				fail("an assignment to the variable of a loop")
+			}
+			c.variables[variable{n.Location.Index, d.register.isFloat()}].assigned = true
+		case *ast.Index:
+			if !isScalar(d.t) {
+				fail("an assignment of an array to an element") // the collector must know it
+			}
+			c.writes = true
+			d.arrayType = c.typeOf(n.Object)
+			d.array = keep(n.Object, d.arrayType)
+			d.index = keep(n.Key, types.IntType)
+		default:
+			fail("an assignment to %T", target)
+		}
+	}
+	if single && list[0].arrayType == nil {
+		c.compute(values[0], list[0].t, list[0].register, 0)
 		return
 	}
-	// All the values are computed before the assignments: a, b = b, a.
 	for i, value := range values {
-		c.compute(value, list[i], temporary(i, list[i]), i)
-		c.live = append(c.live, temporary(i, list[i]))
+		list[i].value = keep(value, list[i].t)
 	}
-	c.live = c.live[:0]
-	for i, r := range registers {
-		c.move(r, temporary(i, list[i]))
+	c.live = c.live[:live]
+	for _, d := range list {
+		if d.arrayType != nil {
+			c.checkRange(d.array, d.index, d.arrayType)
+		}
 	}
+	for _, d := range list {
+		if d.arrayType == nil {
+			c.move(d.register, d.value)
+			continue
+		}
+		if !single { // otherwise, checkRange has just read it
+			c.read(scratch, d.array, c.elements(d.arrayType))
+		}
+		c.writeIndexed(d.value, scratch, d.index)
+	}
+}
+
+// updateElement translates xs[i] op= value.
+func (c *compiler) updateElement(n *ast.Update, target *ast.Index) {
+	t, arrayType := c.typeOf(target), c.typeOf(target.Object)
+	if t != n.Operands || !isScalar(t) {
+		fail("an update of type %v", n.Operands)
+	}
+	c.writes = true
+	const free = 2 // the array and the index can use the first two
+	array, index := c.operandsOf(target.Object, arrayType, target.Key, types.IntType, 0)
+	c.checkRange(array, index, arrayType)
+	result := temporary(free, t)
+	c.readIndexed(result, scratch, index)
+	operation := &ast.Binary{At: n.At, Operator: n.Operator, Left: &inRegister{target, result, t}, Right: n.Value, Operands: t}
+	c.compute(operation, t, result, free+1)
+	c.read(scratch, array, c.elements(arrayType))
+	c.writeIndexed(result, scratch, index)
 }
 
 // state reserves the registers for the state of a loop: see Code.
@@ -498,7 +673,9 @@ func (c *compiler) state(l *Loop) []register {
 		}
 		array := c.reserve(false)
 		if len(n.Names) == 2 && first != nil {
-			return []register{array, c.declareName(first, types.IntType)}
+			index := c.declareName(first, types.IntType)
+			index.ready = true
+			return []register{array, index.register}
 		}
 		return []register{array, c.reserve(false)}
 	}
@@ -508,7 +685,9 @@ func (c *compiler) state(l *Loop) []register {
 	if first == nil {
 		return []register{c.reserve(false), c.reserve(false)}
 	}
-	return []register{c.declareName(first, types.IntType), c.reserve(false)}
+	variable := c.declareName(first, types.IntType)
+	variable.ready = true
+	return []register{variable.register, c.reserve(false)}
 }
 
 // remaining translates the iterations of a loop that follow the given state.
@@ -523,11 +702,6 @@ func (c *compiler) remaining(l *Loop, state []register) {
 			c.iterateOnRange(n, false, state[0], state[1])
 		}
 	}
-}
-
-func (c *compiler) loop(n *ast.For) {
-	c.statement(n.Init)
-	c.iterate(n)
 }
 
 // iterate translates a for statement, without its first part. The condition is at
@@ -548,6 +722,7 @@ func (c *compiler) iterate(n *ast.For) {
 	c.bind(test)
 	c.useFuel()
 	if n.Condition != nil {
+		c.evaluating(n.Condition)
 		c.branchIf(n.Condition, true, top, 0)
 	} else {
 		c.jump(top)
@@ -559,16 +734,20 @@ func (c *compiler) loopOnRange(n *ast.ForIn, limits *ast.Range) {
 	if c.typeOf(limits.Low) != types.IntType || c.typeOf(limits.High) != types.IntType {
 		fail("a loop on a range of another type")
 	}
-	var variable register
+	// Without a name, the variable does not exist for the interpreter.
+	variable := &place{}
 	if location := n.Names[0].Location; location != nil {
 		variable = c.declareName(location, types.IntType)
 	} else {
-		variable = c.reserve(false)
+		variable.register = c.reserve(false)
 	}
 	high := c.reserve(false)
-	c.compute(limits.Low, types.IntType, variable, 0)
+	c.evaluating(limits.Low)
+	c.compute(limits.Low, types.IntType, variable.register, 0)
+	c.evaluating(limits.High)
 	c.compute(limits.High, types.IntType, high, 0)
-	c.iterateOnRange(n, limits.HalfOpen, variable, high)
+	variable.ready = true
+	c.iterateOnRange(n, limits.HalfOpen, variable.register, high)
 	c.free[0] = append([]register{high}, c.free[0]...)
 }
 
@@ -617,12 +796,15 @@ func (c *compiler) loopOnArray(n *ast.ForIn) {
 		fail("a loop on a value of type %v", t)
 	}
 	array := c.reserve(false)
+	c.evaluating(n.Value)
 	c.compute(n.Value, t, array, 0)
 	hidden := []register{array}
 	// With two variables, the first one is the index.
 	var index register
 	if first := n.Names[0].Location; len(n.Names) == 2 && first != nil {
-		index = c.declareName(first, types.IntType)
+		variable := c.declareName(first, types.IntType)
+		variable.ready = true
+		index = variable.register
 	} else {
 		index = c.reserve(false)
 		hidden = append(hidden, index)
@@ -641,11 +823,15 @@ func (c *compiler) iterateOnArray(n *ast.ForIn, t *types.Type, array, index regi
 	top, test := newLabel(), newLabel()
 	c.jump(test)
 	c.bind(top)
-	if element := n.Names[len(n.Names)-1].Location; element != nil {
+	outer := len(c.scope)
+	if location := n.Names[len(n.Names)-1].Location; location != nil {
+		element := c.declareName(location, t.Element)
 		c.read(scratch, array, c.elements(t))
-		c.element(c.declareName(element, t.Element), scratch, index, t.Element)
+		c.element(element.register, scratch, index, t.Element)
+		element.ready = true
 	}
 	c.block(n.Body)
+	c.endScope(outer)
 	c.bind(l.continueWith)
 	c.constant(opAddConstant, index, index, 1)
 	c.bind(test)
@@ -666,6 +852,8 @@ func (c *compiler) iterateOnArray(n *ast.ForIn, t *types.Type, array, index regi
 func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 	var t *types.Type
 	switch n := expr.(type) {
+	case *inRegister:
+		return n.t
 	case *ast.Ident:
 		switch {
 		case n.Location == nil:
@@ -761,9 +949,19 @@ func (c *compiler) operand(expr ast.Expr, t *types.Type, free int) register {
 	if n, ok := expr.(*ast.Ident); ok && n.Location.Kind == ast.Local && types.Identical(n.Location.Static, t) {
 		return c.registerOf(n.Location.Index, t)
 	}
+	if n, ok := expr.(*inRegister); ok && n.t == t {
+		return n.register
+	}
 	r := temporary(free, t)
 	c.compute(expr, t, r, free)
 	return r
+}
+
+// inRegister is an expression whose value has already been computed.
+type inRegister struct {
+	ast.Expr
+	register register
+	t        *types.Type
 }
 
 // operands computes two expressions, converted to type t.
@@ -834,9 +1032,7 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 	case *ast.Index:
 		object := c.typeOf(n.Object)
 		array, index := c.operandsOf(n.Object, object, n.Key, types.IntType, free)
-		c.readTwo(scratch, scratch2, array, c.elements(object)) // the address and the length
-		c.compare(index, scratch2)
-		c.jumpIf(outOfRange, c.giveUp)
+		c.checkRange(array, index, object)
 		c.element(target, scratch, index, object.Element)
 	case *ast.Selector:
 		object := c.typeOf(n.Object)
@@ -869,6 +1065,14 @@ func (c *compiler) elements(array *types.Type) uint32 {
 	return c.layout.Values
 }
 
+// checkRange verifies an index of an array of type t, and puts the address of the
+// first element in the register scratch.
+func (c *compiler) checkRange(array, index register, t *types.Type) {
+	c.readTwo(scratch, scratch2, array, c.elements(t)) // the address and the length
+	c.compare(index, scratch2)
+	c.jumpIf(outOfRange, c.onError())
+}
+
 // element reads an element of type t, given the address of the first one and its
 // index, which must be in the range.
 func (c *compiler) element(target, first, index register, t *types.Type) {
@@ -880,22 +1084,16 @@ func (c *compiler) element(target, first, index register, t *types.Type) {
 	c.read(target, scratch, c.layout.Reference)
 }
 
-// truncate converts a float to int. If it is too large, or NaN, the interpreter
-// must throw an exception, but the processor gives the nearest int, or 0.
+// truncate converts a float to int. It is an error if it is too large, or NaN: the
+// processor would give the nearest int, or 0.
 func (c *compiler) truncate(target, x register) {
-	c.compare(x, x) // only NaN is different from itself
-	c.jumpIf(notEqual, c.giveUp)
-	c.two(opFloatToInt, scratch, x)
-	// The largest and the smallest int are the results for the numbers out of range.
-	// They can also be correct results, but so rarely that the interpreter can take
-	// care of them.
-	c.load(scratch2, 1<<63-1)
-	c.compare(scratch, scratch2)
-	c.jumpIf(equal, c.giveUp)
-	c.load(scratch2, 1<<63)
-	c.compare(scratch, scratch2)
-	c.jumpIf(equal, c.giveUp)
-	c.move(target, scratch)
+	c.loadFloat(floatScratch, 1<<63)
+	c.compare(x, floatScratch)
+	c.jumpIf(floatNotLess, c.onError())
+	c.loadFloat(floatScratch, -1<<63)
+	c.compare(x, floatScratch)
+	c.jumpIf(floatLess, c.onError())
+	c.two(opFloatToInt, target, x)
 }
 
 // constantOf returns the value of an int literal that fits in an instruction.
@@ -954,7 +1152,7 @@ func (c *compiler) binary(n *ast.Binary, target register, free int) {
 	case token.Slash, token.Percent:
 		// The processor does not fail: it gives 0.
 		if literal, ok := n.Right.(*ast.IntLit); !ok || literal.Value == 0 {
-			c.jumpIfZero(y, c.giveUp)
+			c.jumpIfZero(y, c.onError())
 		}
 		if n.Operator == token.Slash {
 			c.three(opDiv, target, x, y)
@@ -1047,6 +1245,7 @@ func (c *compiler) branchIf(expr ast.Expr, value bool, target *label, free int) 
 }
 
 func (c *compiler) functionCall(n *ast.Call, target register, free int) {
+	c.calls = true
 	f := c.callee(n)
 	parameters, inUse := f.Literal.Static.Parameters, slices.Clone(c.live)
 	for i, argument := range n.Arguments {

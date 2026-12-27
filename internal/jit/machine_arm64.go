@@ -47,6 +47,7 @@ const (
 	finished = iota
 	gaveUp   // see the description of the package
 	paused   // it must be resumed
+	failed   // plus the index of an element of Code.Failures
 )
 
 //go:noescape
@@ -106,10 +107,12 @@ func (m *Machine) SetArgument(i int, bits uint64) { m.context.values[i] = bits }
 // Result returns a result of the last call.
 func (m *Machine) Result(i int) uint64 { return m.context.values[i] }
 
+// Failure tells which error happened, if the last call failed.
+func (m *Machine) Failure(code *Code) Failure { return code.Failures[m.context.status-failed] }
+
 // Call executes a function or a loop, which can make the given number of nested
-// calls, including that of the function itself. It returns the first result, and
-// false if the code gave up.
-func (m *Machine) Call(code *Code, depth int) (result uint64, ok bool) {
+// calls, including that of the function itself.
+func (m *Machine) Call(code *Code, depth int) Outcome {
 	c := m.context
 	c.pc = code.entry
 	c.nativeStack = uintptr(unsafe.Pointer(&m.stack[0])) + uintptr(len(m.stack))
@@ -119,12 +122,15 @@ func (m *Machine) Call(code *Code, depth int) (result uint64, ok bool) {
 		enter(c)
 		switch c.status {
 		case finished:
-			return c.values[0], true
+			return Finished
 		case gaveUp:
-			return 0, false
+			return GaveUp
+		case paused:
+			// Go cannot interrupt the generated code, and until it returns the
+			// garbage collector and the other goroutines may be waiting for it.
+			runtime.Gosched()
+		default:
+			return Failed
 		}
-		// Go cannot interrupt the generated code, and until it returns the garbage
-		// collector and the other goroutines may be waiting for it.
-		runtime.Gosched()
 	}
 }
