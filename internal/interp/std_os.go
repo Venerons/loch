@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/venerons/loch/internal/token"
 	"github.com/venerons/loch/internal/types"
@@ -54,7 +53,7 @@ func (in *Interpreter) osFunctions() map[string]nativeFunction {
 			var content []byte
 			in.access(pos, quoted("read", path), func() (err error) {
 				content, err = os.ReadFile(path)
-				return err
+				return readingError(err, func() (fs.FileInfo, error) { return os.Stat(path) })
 			})
 			return []Value{stringValue(string(content))}
 		},
@@ -70,10 +69,7 @@ func (in *Interpreter) osFunctions() map[string]nativeFunction {
 			var content []byte
 			in.access(pos, quoted("read the resource", given), func() (err error) {
 				content, err = fs.ReadFile(in.Resources, name)
-				if errors.Is(err, fs.ErrNotExist) {
-					return syscall.ENOENT // the same message for all the kinds of fs.FS
-				}
-				return err
+				return readingError(err, func() (fs.FileInfo, error) { return fs.Stat(in.Resources, name) })
 			})
 			return []Value{stringValue(string(content))}
 		},
@@ -87,7 +83,7 @@ func (in *Interpreter) osFunctions() map[string]nativeFunction {
 			in.access(pos, quoted("remove", path), func() error {
 				// Remove also deletes directories, if they are empty.
 				if info, err := os.Lstat(path); err == nil && info.IsDir() {
-					return syscall.EISDIR
+					return errIsDirectory
 				}
 				return os.Remove(path)
 			})
@@ -127,7 +123,7 @@ func (in *Interpreter) osFunctions() map[string]nativeFunction {
 			path := arguments[0].asString()
 			in.access(pos, quoted("remove", path), func() error {
 				if info, err := os.Lstat(path); err == nil && !info.IsDir() {
-					return syscall.ENOTDIR
+					return errNotDirectory
 				}
 				return os.Remove(path)
 			})
@@ -160,6 +156,26 @@ func isHidden(name string) bool {
 	return strings.HasPrefix(name, ".") || strings.Contains(name, "/.")
 }
 
+// The most frequent errors have the same text on all the systems, and for the files
+// that are inside an executable. Those of the package syscall, such as syscall.ENOENT,
+// have that of the system.
+var (
+	errNotFound     = errors.New("no such file or directory")
+	errIsDirectory  = errors.New("is a directory")
+	errNotDirectory = errors.New("not a directory")
+)
+
+// readingError returns the error of an attempt to read a file. If it is a directory,
+// Windows only says that the function is incorrect.
+func readingError(err error, stat func() (fs.FileInfo, error)) error {
+	if err != nil {
+		if info, statError := stat(); statError == nil && info.IsDir() {
+			return errIsDirectory
+		}
+	}
+	return err
+}
+
 // access executes an operation on a file or a directory, while the other tasks
 // run, and throws an exception if it fails. The description, such as "read x.txt",
 // is for the error message. See await for what the operation can do.
@@ -177,14 +193,13 @@ func (in *Interpreter) access(pos token.Position, description string, operation 
 }
 
 // reasonOf returns the actual reason of an error of the package os, without the
-// name of the operation and the path. The most frequent one has the same text on
-// all the systems.
+// name of the operation and the path.
 func reasonOf(err error) error {
 	var pathError *fs.PathError
 	var linkError *os.LinkError // of Rename
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return syscall.ENOENT
+		return errNotFound
 	case errors.As(err, &pathError):
 		return pathError.Err
 	case errors.As(err, &linkError):
@@ -241,7 +256,7 @@ func (in *Interpreter) readLines(pos token.Position, path string, yield func(lin
 			if err == io.EOF {
 				return nil // it is not a failure, but the reader must know it
 			}
-			return err
+			return readingError(err, file.Stat)
 		})
 		return n, err
 	}), 1<<16)

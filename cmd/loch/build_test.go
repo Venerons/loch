@@ -221,7 +221,7 @@ func TestRuntime(t *testing.T) {
 	}
 
 	mistakes := []struct{ file, output string }{
-		{"missing", "no such file"},
+		{"missing", "open missing: "},
 		{"main.loch", "main.loch is not an executable of Loch"},
 		{app, "already contains a program"},
 	}

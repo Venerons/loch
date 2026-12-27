@@ -48,9 +48,13 @@ remove_file(join_path(root, "a", "moved.txt"))
 remove_dir(join_path(root, "a", "b"))
 println(list_dir(join_path(root, "a"))) // expect: []
 
-// Errors. The messages contain the path, which is different each time.
+// Errors. The messages contain the path, which is different each time. On Windows it
+// has backslashes, which are doubled between quotes.
 fn failure(action fn()) string {
-  try { action() } catch e { return "${typeof(e)}: ${e.message().replace(root, "").replace("\\", "/")}" }
+  try { action() } catch e {
+    var message = e.message().replace("\\\\", "\\").replace(root, "").replace("\\", "/")
+    return "${typeof(e)}: ${message}"
+  }
   return "no error"
 }
 println(failure(fn () { read_file(join_path(root, "none")) }))                    // expect: NotFoundError: cannot read "/none": no such file or directory
@@ -62,6 +66,7 @@ println(failure(fn () { remove_dir(root) }).contains("not empty"))              
 println(failure(fn () { rename(join_path(root, "none"), join_path(root, "x")) })) // expect: NotFoundError: cannot rename "/none" to "/x": no such file or directory
 println(failure(fn () { list_dir(join_path(root, "none")) }))                     // expect: NotFoundError: cannot read "/none": no such file or directory
 println(failure(fn () { read_file(root) }))                                       // expect: IOError: cannot read "": is a directory
+println(failure(fn () { next(file_lines(root)) }))                                // expect: IOError: cannot read "": is a directory
 // An iterator does nothing until its first step.
 var missing = file_lines(join_path(root, "none"))
 println(failure(fn () { next(missing) }))                                              // expect: NotFoundError: cannot read "/none": no such file or directory
