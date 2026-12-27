@@ -2,6 +2,8 @@
 
 Loch is a scripting language with a Go-like syntax and gradual typing. Types are optional: where you write them, or where they can be inferred, mistakes are found before the program starts, and everywhere else values are checked while it runs.
 
+**[Try it in the browser](https://venerons.github.io/loch/)**, without installing anything.
+
 ```
 import "std/time"
 
@@ -74,7 +76,7 @@ Command | What it does
 
 ### In the browser
 
-The playground is a web page that contains the interpreter, compiled to WebAssembly, and some examples. It is a single file, which can be opened from the disk:
+The [playground](https://venerons.github.io/loch/) is a web page that contains the interpreter, compiled to WebAssembly, and some examples. It is a single file, which can also be created and opened from the disk:
 
 ```
 go run ./playground         # create dist/playground.html
