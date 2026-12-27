@@ -177,11 +177,14 @@ func (in *Interpreter) access(pos token.Position, description string, operation 
 }
 
 // reasonOf returns the actual reason of an error of the package os, without the
-// name of the operation and the path.
+// name of the operation and the path. The most frequent one has the same text on
+// all the systems.
 func reasonOf(err error) error {
 	var pathError *fs.PathError
 	var linkError *os.LinkError // of Rename
 	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return syscall.ENOENT
 	case errors.As(err, &pathError):
 		return pathError.Err
 	case errors.As(err, &linkError):
