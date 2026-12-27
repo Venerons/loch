@@ -1005,6 +1005,14 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 		if f, _ := c.callee(n); len(f.Literal.Static.Results) > 0 {
 			t = f.Literal.Static.Results[0]
 		}
+	case *ast.IfExpr:
+		if n.Init != nil {
+			fail("an if expression that begins with a statement") // it can have side effects
+		}
+		t = n.Static
+		if t == nil || c.typeOf(n.Condition) != types.BoolType || !fits(c.typeOf(n.Then), t) || !fits(c.typeOf(n.Else), t) {
+			fail("an if expression of type %v", t)
+		}
 	}
 	if t == nil || !isSupported(t) {
 		fail("%T of type %v", expr, t)
@@ -1179,9 +1187,28 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 		default:
 			c.compute(n.Arguments[0], t, target, free)
 		}
+	case *ast.IfExpr:
+		c.ifExpression(n, target, free)
 	default:
 		fail("%T", expr)
 	}
+}
+
+func (c *compiler) ifExpression(n *ast.IfExpr, target register, free int) {
+	otherwise, end := newLabel(), newLabel()
+	c.branchIf(n.Condition, false, otherwise, free)
+	before := c.modified
+	c.compute(n.Then, n.Static, target, free)
+	c.jump(end)
+	after := c.modified
+
+	// What the first branch modifies does not matter to the second one, but both
+	// matter to what follows.
+	c.bind(otherwise)
+	c.modified = before
+	c.compute(n.Else, n.Static, target, free)
+	c.modified = c.modified || after
+	c.bind(end)
 }
 
 // lengthOfSlice is the distance from the beginning of a slice, which is the address
