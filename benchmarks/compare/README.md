@@ -28,4 +28,4 @@ Program | What it measures
 `closures` | functions passed to `map_all`, `filter` and `reduce`
 `generators` | an iterator that uses another one
 
-`node-nojit` and `bun-nojit` are the same interpreters without their just-in-time compiler. They show how much of the difference comes from it.
+`loch-nojit`, `node-nojit` and `bun-nojit` are the same interpreters without their just-in-time compiler. They show how much of the difference comes from it. That of Loch is a prototype, which exists only for arm64: on the other processors, `loch` and `loch-nojit` are the same.
