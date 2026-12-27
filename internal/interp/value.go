@@ -43,6 +43,8 @@ type Function struct {
 	module   *namespace // the one that contains the function
 
 	native nativeFunction
+
+	declared bool // with fn, at the top level of a module: see jitFunction
 }
 
 // nativeFunction is a function implemented in Go. The arguments have already

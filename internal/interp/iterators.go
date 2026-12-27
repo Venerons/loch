@@ -41,7 +41,7 @@ type Iterator struct {
 func (in *Interpreter) newIterator(name string, f *frame) Value {
 	c := f.function.code
 	t := f.actual(c.literal.Iterator)
-	f.iterator = &Iterator{name: name, typ: t, body: func(*Iterator) { in.bodyOf(c)(f) }}
+	f.iterator = &Iterator{name: name, typ: t, body: func(*Iterator) { in.bodyOf(f.function)(f) }}
 	return Value{typ: t, ref: f.iterator}
 }
 

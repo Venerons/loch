@@ -40,9 +40,12 @@ func (in *Interpreter) codeOf(literal *ast.FunctionLit) *code {
 }
 
 // bodyOf returns the executor of the body of a function.
-func (in *Interpreter) bodyOf(c *code) executor {
+func (in *Interpreter) bodyOf(function *Function) executor {
+	c := function.code
 	if c.body == nil {
-		c.body = in.translateBlock(c.literal.Body)
+		if c.body = in.compiled(function); c.body == nil {
+			c.body = in.translateBlock(c.literal.Body)
+		}
 	}
 	return c.body
 }
@@ -379,23 +382,32 @@ func (f *Function) description() string {
 	return f.name
 }
 
+// displayName returns the name of a function in stack traces.
+func (function *Function) displayName() string {
+	if function.name == "" {
+		return "fn"
+	}
+	return function.name
+}
+
+func throwTooManyCalls(pos token.Position) {
+	throw(pos, types.StackOverflowError, "too many nested function calls")
+}
+
 // run executes a function written in Loch, whose frame contains the arguments.
 // The results are left in the frame.
 func (in *Interpreter) run(pos token.Position, f *frame) {
 	if len(in.current.calls) == maxCallDepth {
-		throw(pos, types.StackOverflowError, "too many nested function calls")
+		throwTooManyCalls(pos)
 	}
 	function := f.function
-	name := function.name
-	if name == "" {
-		name = "fn"
-	}
+	name := function.displayName()
 	if function.code.literal.Yields > 0 {
 		f.result = in.newIterator(name, f)
 		return
 	}
 	in.current.calls = append(in.current.calls, call{name: name, pos: pos})
-	in.bodyOf(function.code)(f)
+	in.bodyOf(function)(f)
 	// If the body throws an exception this line is not reached: see attempt.
 	in.current.calls = in.current.calls[:len(in.current.calls)-1]
 }

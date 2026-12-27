@@ -36,6 +36,7 @@ PROGRAMS = {
 # print its version, and a program that prints one line.
 LANGUAGES = {
     "loch": (["loch", "run"], {}, "bench.loch", ["loch", "version"], 'println("hello")'),
+    "loch-nojit": (["loch", "run"], {"LOCH_JIT": "off"}, "bench.loch", ["loch", "version"], None),
     "lua": (["lua"], {}, "bench.lua", ["lua", "-v"], 'print("hello")'),
     "node": (["node"], {}, "bench.mjs", ["node", "--version"], 'console.log("hello")'),
     "bun": (["bun"], {}, "bench.mjs", ["bun", "--version"], 'console.log("hello")'),
@@ -88,7 +89,7 @@ def main():
         results = {}
         for turn in range(PROCESSES):
             for language, (command, environment, file, _, _) in LANGUAGES.items():
-                if turn > 0 and language.endswith("-nojit"):
+                if turn > 0 and language in ("node-nojit", "bun-nojit"):
                     continue  # they are only a reference, and one process is enough
                 repeats = REPEATS.get(language, 3)
                 result, *ms = output(command + [file, program, str(size), str(repeats)], environment)[0].split()

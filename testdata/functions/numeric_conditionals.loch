@@ -1,0 +1,95 @@
+// If expressions in functions that can be compiled to machine code: see numeric.loch
+// and numeric_calls.loch.
+
+fn sign(n int) int { return if n < 0 { -1 } else if n == 0 { 0 } else { 1 } }
+
+// The variable that receives the result is also used by the condition and the branches.
+fn collatz(n int) int {
+  var steps = 0
+  for n != 1 {
+    n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }
+    steps++
+  }
+  return steps
+}
+
+// The branches have different types, and the result is a float.
+fn mixed(n int, x float) float {
+  var y float = if n > 0 { n } else { x }
+  return y / 2 + (if x > 1.0 { n } else { 0.25 })
+}
+
+// As operands, conditions, arguments and indexes.
+fn nested(xs []int, n int) int {
+  var small = if n < 3 { n >= 0 } else { false }
+  if (if small { xs[n] > 10 } else { n == 7 }) { return 1000 + n }
+  var sum = n * 2 + (if n > 5 { n * 3 } else { xs[0] }) * (if small { 2 } else { n - 1 })
+  return sign(if n > 4 { -n } else { n }) * sum + xs[if small { n } else { 1 }]
+}
+
+type Counter struct { count int; weight float }
+fn (c Counter) next() int {
+  c.count++
+  return c.count
+}
+
+// Only the chosen branch is executed.
+fn chosen(c Counter, xs []int, first bool) int {
+  c.weight += if first { 0.5 } else { c.next() }
+  xs[if first { 0 } else { 1 }] += 5
+  var n = if first { c.next() } else { xs[c.count] / 2 }
+  return n * 10 + c.count
+}
+
+// A result that is an object of the program.
+fn heavier(a, b Counter) Counter { return if a.weight > b.weight { a } else { b } }
+fn lighten(a, b Counter) int {
+  var steps = 0
+  for a.weight + b.weight > 1.0 {
+    heavier(a, b).weight /= 2
+    (if a.count > b.count { b } else { a }).count++
+    steps++
+  }
+  return steps
+}
+
+// An error in a branch, or after it: the branch that modifies something must not be
+// executed again.
+fn divided(c Counter, n int) int {
+  c.count += 100
+  c.count = if n > 0 { 100 / (n - 1) } else { c.count }
+  return c.count
+}
+fn repeated(c Counter, n int) int { return (if n >= 0 { c.next() } else { 5 }) / n }
+
+fn beginning(n int) int {
+  return if m := n * n; m > 10 { m } else { -m }
+}
+
+// Only the loop is compiled, because the result is a string.
+fn loop(a, b Counter, n int) string {
+  var total, last = 0.0, a
+  for i in 0..<n {
+    total += if i % 3 == 0 { i } else { 0.5 }
+    last = if i % 2 == 0 { a } else { b }
+    last.count += if last.weight > 0.5 { 1 } else { 2 }
+  }
+  return "${total} ${last}"
+}
+
+println(sign(-5), sign(0), sign(7))                                   // expect: -1 0 1
+println(collatz(27), collatz(97))                                     // expect: 111 118
+println(mixed(3, 0.5), mixed(3, 1.5), mixed(-3, 0.5), mixed(-3, 1.5)) // expect: 1.75 4.5 0.5 -2.25
+var xs = [4, 50, 6]
+println(nested(xs, 0), nested(xs, 1), nested(xs, 2), nested(xs, 5), nested(xs, 7), nested(xs, -4)) // expect: 4 1001 18 24 1007 78
+var c = Counter{count: 0, weight: 0}
+println(chosen(c, xs, true), xs, c)  // expect: 11 [9, 50, 6] Counter{count: 1, weight: 0.5}
+println(chosen(c, xs, false), xs, c) // expect: 32 [9, 55, 6] Counter{count: 2, weight: 2.5}
+var a, b = Counter{count: 0, weight: 9}, Counter{count: 2, weight: 5}
+println(lighten(a, b), a, b)                               // expect: 8 Counter{count: 5, weight: 0.5625} Counter{count: 5, weight: 0.3125}
+println(divided(c, 3), divided(c, 0))                      // expect: 50 150
+try { divided(c, 1) } catch e { println(e.message(), c) }  // expect: division by zero Counter{count: 250, weight: 2.5}
+try { repeated(c, 0) } catch e { println(e.message(), c) } // expect: division by zero Counter{count: 251, weight: 2.5}
+println(repeated(c, 1), c)                                 // expect: 252 Counter{count: 252, weight: 2.5}
+println(beginning(3), beginning(4))                        // expect: -9 16
+println(loop(a, b, 5000), a)                               // expect: 4167499.5 Counter{count: 5005, weight: 0.3125} Counter{count: 2505, weight: 0.5625}

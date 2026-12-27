@@ -1,0 +1,119 @@
+// The functions compiled to machine code must know which of their variables and
+// temporary values are objects whenever they are suspended. LOCH_JIT=verify suspends
+// them often, and destroys the addresses that they do not know: see TestReferences.
+
+type Node struct {
+  value int
+  next ?Node
+  items []int
+}
+type Pair struct {
+  Node
+  weight float
+  other Node
+}
+
+// slow is long enough to be suspended.
+fn slow(n int) int {
+  var total = 0
+  for i in 0..<20 { total += i * n }
+  return total % 3
+}
+
+// The object of a chain is in a hidden variable.
+fn chained(p ?Node, xs ?[]int, n int) int {
+  var a = xs?.[slow(n)] ?? -1
+  var b = p?.next?.items[slow(n + 1)] ?? -2
+  return a * 100 + b
+}
+
+// These objects are temporary values, which wait for the result of a call.
+fn temporary(p Pair, nodes []Node, n int) int {
+  var a = nodes[n].items[slow(n)] * 10 + p.other.items[slow(n + 1)]
+  p.other.items[slow(n)] = nodes[n + 1].items[slow(n + 2)] + slow(n)
+  p.other.items[slow(n)] += slow(n + 1)
+  nodes[0].items[0], nodes[1].items[slow(n)] = slow(n), nodes[1].items[slow(n + 1)] * 2
+  return a + combine(nodes[n], slow(n), p.other, p.weight + slow(n), nodes[slow(n)])
+}
+fn combine(a Node, i int, b Node, w float, c Node) int {
+  return a.items[slow(i)] + b.items[slow(i + 1)] * 2 + c.items[slow(i)] * 3 + int(w) + slow(i)
+}
+
+// The arrays of the loops are hidden variables too.
+fn loops(p Pair, rows [][]int) int {
+  var total = 0
+  for row in rows {
+    for i, x in p.other.items {
+      for y in row { total += slow(x + y) * (i + 1) }
+    }
+    total += row[slow(total)]
+  }
+  return total
+}
+
+// Each call saves the registers that it uses, which contain the variables of the
+// others.
+fn nested(p ?Node, q Node, xs []int, depth int) int {
+  if p == nil { return q.items[slow(depth)] + xs.length }
+  var a, b, c = depth, depth * 2, depth * 3
+  var before = q
+  var items = p.items
+  var result = nested(p.next, p, items, depth + 1)
+  xs.push(slow(a) + b + c)
+  var x = 1.5 * a
+  return result + before.items[0] + items[slow(b)] + xs[0] + p.value + int(x) + few(q, c)
+}
+fn few(q Node, n int) int { return q.items[slow(n)] }
+
+// These variables have no value, or no longer exist, while others use their place.
+fn blocks(p ?Node, q Node, n int) int {
+  var total = 0
+  for i in 0..<n {
+    if i % 2 == 0 {
+      var r = q.items
+      total += r[slow(i)]
+    } else {
+      var number = i * 7
+      total += slow(number) + number
+    }
+    var s ?Node = nil
+    total += slow(i)
+    if i % 3 == 0 { s = p } else { s = nil }
+    total += slow(i) + (s?.value ?? 0)
+    var t = if slow(i) == 0 { q } else { s ?? q }
+    total += t.items[slow(total)]
+  }
+  return total
+}
+
+fn list(n int) Node {
+  var first ?Node = nil
+  for i in 0..<n { first = Node{value: i, next: first, items: [i, i + 1, i + 2]} }
+  return first ?? Node{value: 0, items: []}
+}
+
+var a = list(5)
+var pair = Pair{Node: list(1), weight: 2.5, other: list(2)}
+println(chained(a, [7, 8, 9], 1), chained(nil, nil, 1), chained(a, nil, 0)) // expect: 805 -102 -96
+println(temporary(pair, [list(1), list(2), list(3)], 1), pair.other.items)  // expect: 57 [1, 5, 3]
+println(temporary(pair, [list(4), list(5), list(6)], 0), pair.other.items)  // expect: 47 [7, 5, 3]
+println(loops(pair, [[1, 2, 3], [4, 5, 6], [7, 8, 9]]))                     // expect: 67
+var numbers = [1, 2]
+println(nested(a, pair.other, numbers, 0), numbers, a.items) // expect: 89 [1, 2, 0] [4, 5, 6, 6]
+println(blocks(a, list(2), 50), blocks(nil, list(3), 51))    // expect: 4723 4757
+
+// A loop can be compiled by itself: the function creates objects.
+fn alone(n int) int {
+  var p, rows, total = list(3), [[1, 2, 3], [4, 5, 6]], 0
+  var q ?Node = p.next
+  for i in 0..<n {
+    total += p.items[slow(i)] + rows[i % 2][slow(total)] + (q?.items[slow(i)] ?? 0)
+    q = if q == nil { p } else { q?.next }
+    p.items.push(total % 10)
+  }
+  for row in rows {
+    for x in row { total += slow(x) * row[slow(total)] + p.items.length }
+  }
+  return total
+}
+println(alone(3), alone(40)) // expect: 77 595

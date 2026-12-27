@@ -3,7 +3,6 @@ package main
 import (
 	"debug/buildinfo"
 	"errors"
-	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/venerons/loch/internal/bundle"
+	"github.com/venerons/loch/internal/interp"
 	"github.com/venerons/loch/internal/loader"
 )
 
@@ -23,8 +23,7 @@ import (
 // directory, it contains all its files, which are listed: this way it is easy to
 // notice those that should not be there.
 func build(arguments []string) int {
-	flags := flag.NewFlagSet("loch build", flag.ExitOnError)
-	strict := flags.Bool("strict", false, "report every implicit use of the type any")
+	flags, strict := newFlags("build")
 	output := flags.String("o", "", "the `file` to create (default: the name of the file, without .loch, or of the directory)")
 	runtimeFile := flags.String("runtime", "", "the loch executable to put in the output, a `file` for another operating system or processor (default: this one)")
 	flags.Parse(arguments)
@@ -150,5 +149,7 @@ func runEmbedded(arguments []string) (status int, ok bool) {
 	if program == nil {
 		return 2, true
 	}
-	return execute(program, arguments, embedded.Resources), true
+	interpreter := interp.New(os.Stdout)
+	interpreter.Resources = embedded.Resources
+	return execute(interpreter, program, arguments), true
 }

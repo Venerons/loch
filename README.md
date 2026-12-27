@@ -40,6 +40,8 @@ To try the language in a browser, without installing anything, create the playgr
 go run ./playground         # create dist/playground.html
 ```
 
+On ARM64 processors, with macOS or Linux, the interpreter translates the most used parts of a program to machine code while it is running. It makes calculations about ten times as fast, and the results are the same. To only interpret the program, use `loch run --no-jit script.loch`; for an executable created by `loch build`, set the environment variable `LOCH_JIT=off`.
+
 An executable for another system needs the interpreter of that system, built from the same commit:
 
 ```

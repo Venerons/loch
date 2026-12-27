@@ -1,0 +1,142 @@
+// Loops with many iterations, which can be compiled to machine code while they are
+// being executed: see numeric.loch. The functions create arrays, or do something
+// else that is never compiled, so that only their loops are.
+
+fn sums(n int) []float {
+  var ints, floats, unused, last = 0, 0.5, 7, -1
+  for i in 0..<n {
+    ints += i
+    floats += i * 0.5
+    last = i
+  }
+  return [ints, floats, unused, last]
+}
+
+fn conditions(n int) []int {
+  var steps, even = 0, 0
+  for i := 0; i < n; i++ {
+    if i % 2 == 0 { even++; continue }
+    if i > 2500 { break }
+    steps += i
+  }
+  var i = 3
+  for i < n { i *= 2 }
+  for { i--; if i < 10 { break } }
+  return [steps, even, i]
+}
+
+fn elements(xs []int) []int {
+  var sum, last, places = 0, 0, 0
+  for x in xs { sum += x; last = x }
+  for i, x in xs { places += i * x % 10 }
+  for i, _ in xs { places += i }
+  for _ in xs { places++ }
+  return [sum, last, places]
+}
+
+// The outer loop is not compiled, but the inner one is, and is entered many times.
+fn product(a, b [][]float) [][]float {
+  var rows [][]float = []
+  for i in 0..<a.length {
+    var row = a[i]
+    var result []float = []
+    for j in 0..<b.length {
+      var sum = 0.0
+      for k in 0..<b.length { sum += row[k] * b[k][j] }
+      result.push(sum)
+    }
+    rows.push(result)
+  }
+  return rows
+}
+
+// The generated code gives up, after which the loop continues as before.
+fn fails(n int) string {
+  var done, i = 0, 0
+  try {
+    for i < n {
+      done += 100 / (3000 - i)
+      i++
+    }
+  } catch e {
+    return "${e.message()} at ${i}, done ${done}"
+  }
+  return "no error"
+}
+
+fn outside(xs []int) string {
+  var sum, i = 0, 0
+  try {
+    for { sum += xs[i]; i++ }
+  } catch e {
+    return "${e.message()}, sum ${sum}"
+  }
+  return ""
+}
+
+// The variables used by other functions are not compiled.
+fn closures(n int) int {
+  var total = 0
+  var add = fn (x int) { total += x }
+  for i in 0..<n { add(i); total++ }
+  return total
+}
+
+// The same loop receives arrays of different types.
+fn dynamic(values) int {
+  var n = 0
+  for _ in values { n++ }
+  return n
+}
+
+fn twice(n int) int { return n * 2 }
+
+fn calls(n int) string {
+  var total, limited = 0, 0
+  for i in 1..n { total += twice(i) }
+  for i in 9223372036854770000..9223372036854775807 { limited++ }
+  return "${total} ${limited}"
+}
+
+fn labels(n int) string {
+  var found = 0
+  outer: for i in 0..<n {
+    for j in 0..<n {
+      if j > i { continue outer }
+      if i * j == 1600 { found = i; break outer }
+    }
+  }
+  return "${found}"
+}
+
+fn numbers(n int) []int {
+  var xs []int = []
+  for i in 0..<n { xs.push(i) }
+  return xs
+}
+
+println(sums(5000))              // expect: [12497500, 6248750.5, 7, 4999]
+println(conditions(5000))        // expect: [1562500, 1251, 9]
+println(elements(numbers(4000))) // expect: [7998000, 3999, 8020000]
+
+var square [][]float = []
+for i in 0..<60 {
+  var row []float = []
+  for j in 0..<60 { row.push((i * 3 + j) % 7) }
+  square.push(row)
+}
+var result = product(square, square)
+println(result[0][0], result[59][59], result[10][20])                                          // expect: 581 561 603
+println(fails(5000))                                                                           // expect: division by zero at 3000, done 482
+println(outside(numbers(3000)))                                                                // expect: index 3000 out of range, sum 4498500
+println(closures(3000))                                                                        // expect: 4501500
+println(dynamic(numbers(3000)), dynamic([["a", "b"], ["c"]]), dynamic([1.5]), dynamic({a: 1})) // expect: 3000 2 1 1
+println(calls(3000))                                                                           // expect: 9003000 5808
+println(labels(3000))                                                                          // expect: 40
+
+// The variables of the module are not compiled, but those of its blocks are.
+if true {
+  var total = 0
+  for i in 0..<3000 { total += i }
+  println(total) // expect: 4498500
+}

@@ -1,0 +1,138 @@
+// Functions and loops that use the fields of structs, which can be compiled to
+// machine code: see numeric.loch.
+
+type Point struct { x, y float }
+type Base struct {
+  id int
+  active bool
+}
+type Middle struct {
+  Base
+  weight float
+}
+type Item struct {
+  name string // a field that is not compiled
+  Middle
+  position Point
+  history []int
+  next ?Item
+}
+
+fn norm(p Point) float { return p.x * p.x + p.y * p.y }
+
+fn move(p Point, dx float, dy int) bool {
+  p.x += dx
+  p.y -= dy
+  p.x, p.y = p.y, p.x
+  return p.x < p.y
+}
+
+// Promoted fields, nested structs and arrays in fields.
+fn update(item Item) int {
+  item.id++
+  item.Middle.weight *= 2
+  item.active = !item.active
+  item.position.x = item.id
+  item.history[0] = item.history[item.history.length - 1] + item.id
+  return item.history[0]
+}
+
+fn total(items []Item) float {
+  var sum = 0.0
+  for item in items {
+    if !item.active { continue }
+    sum += item.weight
+    for h in item.history { sum += h }
+  }
+  return sum
+}
+
+// Two variables can refer to the same struct.
+fn shared(ps []Point) float {
+  var a, b = ps[0], ps[1]
+  a.x = 10
+  b.x += a.x
+  a = b
+  a.y = 7
+  ps[1].y++
+  return b.y + ps[0].x
+}
+
+fn fails(items []Item, limit int) int {
+  for i, item in items {
+    item.id += 100
+    item.history[limit - i] = item.id / (item.id - 102)
+  }
+  return 0
+}
+
+type Pair[T any] struct {
+  first T
+  count int
+}
+
+fn counts(pairs []Pair[int]) int {
+  var n = 0
+  for p in pairs { p.first++; n += p.first * p.count }
+  return n
+}
+
+// Only the instances of Pair have actual types.
+fn increase[T any](pair Pair[T], n int) Pair[T] {
+  var last = pair
+  for i in 0..<n { last.count += i; last = pair }
+  return last
+}
+
+type Sized struct { width int }
+fn (s Sized) __length() int { return s.width * 2 }
+fn double(s Sized) int { return s.length }
+
+// The loop is compiled in the middle of its execution. The structs assigned to the
+// variables must be there afterwards.
+fn loop(ps []Point, n int) string {
+  var chosen, sum = ps[0], 0.0
+  for i in 0..<n {
+    var p = ps[i % ps.length]
+    p.x += 0.5
+    sum += p.x * p.y
+    if i % 7 == 3 { chosen = p }
+  }
+  chosen.y = -1
+  return "${chosen} ${sum}"
+}
+fn interrupted(ps []Point, n int) string {
+  var chosen, i = ps[0], 0
+  try {
+    for {
+      chosen = ps[i % 2]
+      chosen.x = 1000 / (n - i)
+      i++
+    }
+  } catch e {
+    return "${e.message()} ${chosen} ${i}"
+  }
+  return ""
+}
+
+fn new_item(id int) Item {
+  return Item{name: "n${id}", Middle: Middle{Base: Base{id, active: id % 2 == 0}, weight: id * 1.5},
+    position: Point{x: 0, y: id}, history: [id, id * 2]}
+}
+
+var p = Point{x: 3, y: 4}
+println(norm(p), move(p, 0.5, 2), p) // expect: 25 true Point{x: 2, y: 3.5}
+var items = [new_item(0), new_item(1), new_item(2)]
+println(update(items[1]), items[1]) // expect: 4 Item{name: "n1", Middle: Middle{Base: Base{id: 2, active: true}, weight: 3}, position: Point{x: 2, y: 1}, history: [4, 2], next: nil}
+println(total(items))               // expect: 18
+var ps = [Point{x: 1, y: 2}, Point{x: 3, y: 4}]
+println(shared(ps), ps)                                                                              // expect: 18 [Point{x: 10, y: 2}, Point{x: 13, y: 8}]
+try { fails(items, 1) } catch e { println(e.message()) }                                             // expect: division by zero
+println(items[0].id, items[0].history, items[1].id, items[1].history, items[2].id, items[2].history) // expect: 100 [0, -50] 102 [4, 2] 2 [2, 4]
+var pairs = [Pair[int]{first: 1, count: 2}, Pair[int]{first: 5, count: 3}]
+println(counts(pairs), pairs[1].first)                              // expect: 22 6
+println(increase(pairs[0], 3000))                                   // expect: Pair[int]{first: 2, count: 4498502}
+println(typeof(increase(Pair[string]{first: "a", count: 0}, 3000))) // expect: Pair[string]
+println(double(Sized{width: 4}))                                    // expect: 8
+println(loop(ps, 3000), ps)                                         // expect: Point{x: 763, y: -1} 5814750 [Point{x: 760, y: 2}, Point{x: 763, y: -1}]
+println(interrupted(ps, 2500), ps)                                  // expect: division by zero Point{x: 500, y: 2} 2500 [Point{x: 500, y: 2}, Point{x: 1000, y: -1}]

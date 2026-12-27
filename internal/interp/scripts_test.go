@@ -52,7 +52,16 @@ func readExpectations(source string) expectations {
 // TestScripts runs all the scripts in testdata, except those in directories
 // named lib, which contain the modules imported by the others. Those in the
 // directory strict are checked in strict mode.
-func TestScripts(t *testing.T) {
+func TestScripts(t *testing.T) { testScripts(t, "off") }
+
+// TestCompiledScripts runs them again after compiling to machine code all that is
+// possible, even if it is not worth it.
+func TestCompiledScripts(t *testing.T) { testScripts(t, "all") }
+
+// TestReferences also verifies that the generated code knows its references.
+func TestReferences(t *testing.T) { testScripts(t, "verify") }
+
+func testScripts(t *testing.T, jit string) {
 	root := filepath.Join("..", "..", "testdata")
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.IsDir() && entry.Name() == "lib" {
@@ -62,7 +71,7 @@ func TestScripts(t *testing.T) {
 			return err
 		}
 		name, _ := filepath.Rel(root, path)
-		t.Run(name, func(t *testing.T) { testScript(t, path) })
+		t.Run(name, func(t *testing.T) { testScript(t, path, jit) })
 		return nil
 	})
 	if err != nil {
@@ -70,7 +79,7 @@ func TestScripts(t *testing.T) {
 	}
 }
 
-func testScript(t *testing.T, path string) {
+func testScript(t *testing.T, path, jit string) {
 	source, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +99,7 @@ func testScript(t *testing.T, path string) {
 		}
 	} else {
 		in := New(&output)
+		in.JIT = jit
 		in.Arguments = []string{t.TempDir()} // for the scripts that create files
 		in.Input = NewInput(strings.NewReader(want.input))
 		if err := in.Run(program); err != nil {

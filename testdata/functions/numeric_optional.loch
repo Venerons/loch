@@ -1,0 +1,136 @@
+// Structs and arrays that can be nil, in functions and loops that can be compiled to
+// machine code: see numeric.loch and numeric_structs.loch.
+
+type Node struct { value int; weight float; left, right, next ?Node; items ?[]int }
+
+fn (n Node) size() int {
+  var left, right = n.left, n.right
+  if left == nil || right == nil { return 1 }
+  return 1 + left.size() + right.size()
+}
+fn (n Node) grow(by int) { n.value += by }
+fn (n Node) following() ?Node { return n.next }
+
+// A list: the variable is nil at the end.
+fn sum(list ?Node) int {
+  var total = 0
+  var n = list
+  for n != nil {
+    total += n.value
+    n = n.next
+  }
+  return total
+}
+fn find(list ?Node, value int) ?Node {
+  for n := list; n != nil; n = n.next {
+    if n.value == value { return n }
+  }
+  return nil
+}
+fn last(n Node) Node {
+  var next = n.next
+  return if next == nil { n } else { last(next) }
+}
+
+// Chains and ??, with a scalar or an object at the end.
+fn chains(n ?Node) int {
+  var second = n?.next?.value ?? -1
+  var weight = n?.next?.next?.weight ?? 0.5
+  var count = n?.items?.length ?? 100
+  var first = n?.items?.[0] ?? 7
+  return second * 1000 + int(weight * 2) + count + first
+}
+// The variable that receives the result is also used by the right operand.
+fn deepest(n Node) int {
+  var steps, current = 0, n
+  for steps < 5 {
+    current = current.left ?? current.next ?? current
+    steps++
+  }
+  return current.value
+}
+fn either(a, b ?Node) ?Node { return a?.next ?? b }
+fn choose(n ?Node, yes bool) ?Node { return if yes { n } else { nil } }
+
+// What follows ?. is not executed if the object is nil, also in a statement.
+fn change(a, b ?Node, c Node) int {
+  a?.grow(c.value)
+  b?.grow(c.value)
+  a?.items?.push(c.value)
+  a?.next?.following()?.grow(1000)
+  return a?.following()?.value ?? c.value
+}
+
+fn count(nodes []?Node) int {
+  var present = 0
+  for i, n in nodes {
+    if nil != n { present += n.value * i }
+  }
+  return present
+}
+
+// An error after some changes: the variables can be nil.
+fn fail(a ?Node, n Node, d int) int {
+  var other ?Node = nil
+  for i in 0..10 {
+    n.value++
+    if i == 3 { other = n }
+    n.value += (a?.value ?? 60) / (d - i) + (other?.value ?? 0)
+  }
+  return n.value
+}
+
+fn after(n Node, a ?Node) ?Node { return a?.next }
+
+// The error happens after declaring variables whose values are chains.
+fn declared(a ?Node, xs []int) int {
+  xs[0]++
+  var value = a?.value ?? 40
+  var next = a?.next
+  xs[1] += value
+  return value / xs[2] + (next?.value ?? 0)
+}
+// Only the loop is compiled, and it also replaces a variable declared outside.
+fn walk(list ?Node, times int) string {
+  var n, found ?Node = list, list
+  var steps = 0
+  for i in 0..<times {
+    n = n?.next ?? list
+    if n != nil && n.value == 3 { found = n } else if i % 7 == 0 { found = nil }
+    steps += n?.value ?? 1
+  }
+  return "${steps} ${n?.value} ${found?.value}"
+}
+
+fn list(values []int) ?Node {
+  var first ?Node = nil
+  for i := values.length - 1; i >= 0; i-- { first = Node{value: values[i], weight: i, next: first} }
+  return first
+}
+fn tree(depth int) Node {
+  if depth == 0 { return Node{value: 1, weight: 0} }
+  return Node{value: depth, weight: 0, left: tree(depth - 1), right: tree(depth - 1)}
+}
+
+var a = list([1, 2, 3, 4])
+println(tree(10).size(), sum(a), sum(nil))           // expect: 2047 10 0
+println(find(a, 3)?.value, find(a, 9), find(nil, 1)) // expect: 3 nil nil
+if a != nil {
+  println(last(a).value, deepest(a), deepest(tree(3))) // expect: 4 4 1
+  a.items = [5, 6]
+}
+println(chains(a), chains(nil), chains(tree(1)), chains(list([8, 9])))      // expect: 2011 -892 -892 9108
+println(either(a, nil)?.value, either(nil, a)?.value, either(tree(0), nil)) // expect: 2 1 nil
+println(choose(a, true)?.value, choose(a, false))                           // expect: 1 nil
+var c = Node{value: 10, weight: 0}
+println(change(a, nil, c), change(nil, nil, c), change(nil, a, c), sum(a), a?.items) // expect: 2 10 10 1030 [5, 6, 10]
+println(count([a, nil, c, c, nil]))                                                  // expect: 50
+try { fail(nil, c, 5) } catch e { println(e.message(), c.value) }                    // expect: division by zero 367
+println(fail(c, tree(0), 20))                                                        // expect: 21852
+println(walk(list([1, 2, 3, 4, 5]), 5000), walk(nil, 5000), walk(list([3]), 4001))   // expect: 15000 1 nil 5000 nil nil 12003 3 3
+println(after(c, nil), after(c, a)?.value)                                           // expect: nil 2
+var xs = [0, 0, 0]
+try { declared(nil, xs) } catch e { println(e.message(), xs) } // expect: division by zero [1, 40, 0]
+try { declared(a, xs) } catch e { println(e.message(), xs) }   // expect: division by zero [2, 61, 0]
+xs[2] = 2
+println(declared(a, xs), declared(nil, xs), xs) // expect: 12 20 [4, 122, 2]

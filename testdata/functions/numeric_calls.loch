@@ -1,0 +1,155 @@
+// Functions and methods that modify objects and call others, which can be compiled
+// to machine code: see numeric.loch and numeric_writes.loch.
+import "std/errors"
+
+fn swap(xs []int, i, j int) { xs[i], xs[j] = xs[j], xs[i] }
+
+fn quicksort(xs []int, low, high int) {
+  if low >= high { return }
+  var pivot, i = xs[(low + high) / 2], low
+  var j = high
+  for i <= j {
+    for xs[i] < pivot { i++ }
+    for xs[j] > pivot { j-- }
+    if i <= j {
+      swap(xs, i, j)
+      i++
+      j--
+    }
+  }
+  quicksort(xs, low, j)
+  quicksort(xs, i, high)
+}
+
+type Counter struct { count, step int }
+type Named struct {
+  Counter
+  weight float
+}
+
+fn (c Counter) next() int {
+  c.count += c.step
+  return c.count
+}
+fn (c Counter) reset(step int) {
+  c.count = 0
+  c.step = step
+}
+fn (n Named) total(times int) float {
+  var sum = 0.0
+  for i in 0..<times { sum += n.next() * n.weight }
+  return sum
+}
+
+// The left operand and the current value are read before the call.
+fn order(c Counter, xs []int) int {
+  var before = c.count + c.next()
+  xs[0] += c.next()
+  xs[1], xs[2] = c.next(), xs[1] + c.next()
+  c.step = c.next() - c.step
+  return before
+}
+
+// The object to be modified and its current value must survive the calls.
+fn kept(n Named) int {
+  n.Counter.step = n.next()
+  n.Counter.count += n.next() * 2
+  n.Counter.count, n.weight = n.next() + 1, n.next() * 0.5
+  return n.count
+}
+
+// A result that is an object of the program.
+fn heaviest(items []Named) Named {
+  var best = items[0]
+  for item in items { if item.weight > best.weight { best = item } }
+  return best
+}
+fn lighten(items []Named) float {
+  var best = heaviest(items)
+  best.weight /= 2
+  return heaviest(items).weight
+}
+
+// These operations can fail after a call that has modified something: they must not
+// repeat it.
+fn divided(c Counter, n int) int { return c.next() / n }
+fn chosen(c Counter, xs []int) int { return xs[c.next()] }
+
+// An error in the innermost function, after changes in all of them.
+fn inner(xs []int, i, d int) int {
+  xs[i]++
+  return 100 / d // expect runtime error: DivisionError
+}
+fn middle(xs []int, i, d int) int {
+  xs[0] += 10
+  return i * 2 + inner(xs, i, d - 1)
+}
+fn outer(xs []int, d int) int {
+  var sum = 0
+  for i in 0..<xs.length {
+    sum += middle(xs, i, d - i)
+    xs[i] += 100
+  }
+  return sum
+}
+
+fn dive(xs []int, depth int) int {
+  xs[0]++
+  return dive(xs, depth + 1) + 1
+}
+
+// The loop is compiled, and its variables are visible after the error.
+fn caught(xs []int, c Counter, n int) string {
+  var last, sum, i = c, 0.5, 0
+  try {
+    for {
+      sum += c.next()
+      if i % 2 == 0 { last = Counter{count: i, step: 0} }
+      i++
+      if i > 10 { break }
+    }
+    for {
+      sum += 0.5
+      last = c
+      sum += inner(xs, i % 3, n - i)
+      c.next()
+      i++
+    }
+  } catch e {
+    return "${e.message()}, ${last}, ${sum}, ${i}"
+  }
+  return ""
+}
+
+var xs []int = []
+var x = 1
+for i in 0..<2000 { x = x * 7919 % 1000003; xs.push(x) }
+quicksort(xs, 0, xs.length - 1)
+var sorted = true
+for i in 1..<xs.length { if xs[i - 1] > xs[i] { sorted = false } }
+println(sorted, xs[0], xs[1999]) // expect: true 605 999805
+
+var named = Named{Counter: Counter{count: 0, step: 3}, weight: 0.5}
+println(named.total(4), named) // expect: 15 Named{Counter: Counter{count: 12, step: 3}, weight: 0.5}
+named.reset(2)
+println(named.next(), named.Counter.next()) // expect: 2 4
+xs = [1, 2, 3]
+println(order(named.Counter, xs), xs, named.Counter) // expect: 10 [9, 10, 14] Counter{count: 14, step: 12}
+var items = [named, Named{Counter: Counter{count: 1, step: 1}, weight: 8}]
+println(heaviest(items).count, lighten(items), items[1].weight) // expect: 1 4 4
+
+println(kept(named), named) // expect: 157 Named{Counter: Counter{count: 157, step: 26}, weight: 91}
+
+var c = Counter{count: 0, step: 1}
+println(divided(c, 1), chosen(c, xs))                     // expect: 1 14
+try { divided(c, 0) } catch e { println(e.message(), c) } // expect: division by zero Counter{count: 3, step: 1}
+try { chosen(c, xs) } catch e { println(e.message(), c) } // expect: index 4 out of range Counter{count: 4, step: 1}
+
+xs = [0, 0, 0, 0]
+try { outer(xs, 3) } catch e { println(e.message(), xs) } // expect: division by zero [131, 101, 1, 0]
+xs = [0]
+try { dive(xs, 0) } catch e errors.StackOverflowError { println(e.message(), xs) } // expect: too many nested function calls [10000]
+xs = [0, 0, 0]
+println(caught(xs, c, 3000), xs, c) // expect: division by zero, Counter{count: 3004, step: 1}, 2087.5, 3000 [997, 996, 997] Counter{count: 3004, step: 1}
+xs = [0, 0, 0, 0]
+outer(xs, 3)

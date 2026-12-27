@@ -134,6 +134,7 @@ func (in *Interpreter) declareFunction(n *ast.FunctionDecl, f *frame) {
 	declare(f, nilValue)
 	function := in.newFunction(n.Name, n.Function, f)
 	function.generic = n.Generic
+	function.declared = n.Location != nil && n.Location.Kind == ast.Global
 	if v := in.variable(n.Location, f); v != nil { // nil for the blank identifier
 		*v = functionValue(function)
 	}
