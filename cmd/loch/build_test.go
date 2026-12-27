@@ -173,7 +173,8 @@ println(os.read_resource(os.args()[0]))
 	mainFile := filepath.Join(sources, "app", "main.loch")
 	verify(elsewhere, loch, []string{"run", mainFile, "data/greeting.txt"}, 0, "hello\nhello\n")
 
-	verify(sources, loch, []string{"build", "app"}, 2, "app is a directory: choose another name with the option -o")
+	// This is also the name that the executable would have by default, except on Windows.
+	verify(sources, loch, []string{"build", "-o", "app", "app"}, 2, "app is a directory: choose another name with the option -o")
 	verify(sources, loch, []string{"build", "-o", "x", "empty"}, 2, filepath.Join("empty", "main.loch"))
 	list := filepath.Join("app", "data", "greeting.txt") + "\n" + filepath.Join("app", "main.loch") + "\n"
 	app := filepath.Join(elsewhere, "app.exe")

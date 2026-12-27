@@ -2,6 +2,7 @@ package interp
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -102,7 +103,7 @@ func TestStackTraceOfImportedModule(t *testing.T) {
   at ../../testdata/modules/lib/fails.loch:4:6
   at ../../testdata/modules/lib/uses_fails.loch:2:8
 `
-	if got := runProgram(t, program).StackTrace(); got != want {
+	if got := filepath.ToSlash(runProgram(t, program).StackTrace()); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
