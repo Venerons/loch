@@ -1,0 +1,25 @@
+// The program reads what you type under the output.
+import "std/io"
+import "std/random"
+
+var secret, attempts = random.between(1, 100), 0
+println("I am thinking of a number between 1 and 100.")
+
+for {
+  print("Your guess: ")
+  var line = io.read_line()
+  if line == nil { break }
+  var guess = 0
+  try {
+    guess = int(line)
+  } catch e {
+    println("That is not a number.")
+    continue
+  }
+  attempts++
+  if guess == secret {
+    println("Yes! It took you ${attempts} attempt${if attempts == 1 { "" } else { "s" }}.")
+    break
+  }
+  println(if guess < secret { "Too low." } else { "Too high." })
+}

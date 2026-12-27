@@ -1,0 +1,31 @@
+// Loch has a syntax like that of Go, and gradual typing: the annotations are
+// optional, and where there are types the program is checked before it runs.
+// Try to give a wrong type to a field: the mistake appears while you type.
+import . "std/arrays"
+
+type Loch struct {
+  name string
+  depth float // in meters
+  monster ?string
+}
+
+fn (l Loch) describe() string {
+  var guest = if l.monster == nil { "" } else { ", home of ${l.monster}" }
+  return "${l.name} is ${l.depth} m deep${guest}"
+}
+
+var lochs = [
+  Loch{name: "Loch Ness", depth: 230, monster: "Nessie"},
+  Loch{name: "Loch Morar", depth: 310, monster: "Morag"},
+  Loch{name: "Loch Lomond", depth: 190},
+]
+
+for l in lochs.sorted_by(fn (l) float { return -l.depth }) {
+  println(l.describe())
+}
+
+// Functions can be called like methods, which makes chains easy to read.
+var total = lochs
+  .map_all(fn (l) float { return l.depth })
+  .reduce(0.0, fn (sum, depth) float { return sum + depth })
+println("average depth: ${total / lochs.length} m")

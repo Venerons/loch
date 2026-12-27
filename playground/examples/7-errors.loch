@@ -1,0 +1,25 @@
+// A thrown value is any type with a method message() string. An error that
+// nobody catches ends the program, and shows the calls that led to it.
+type Drought struct { missing int }
+fn (d Drought) message() string { return "the loch is ${d.missing} liters short" }
+
+var level = 100
+
+fn drain(liters int) {
+  if liters > level { throw Drought{missing: liters - level} }
+  level -= liters
+}
+
+fn water_the_garden(times int) {
+  defer println("the hose is back in its place") // however the function ends
+  for i in 1..times { drain(i * 20) }
+}
+
+try {
+  water_the_garden(5)
+} catch e Drought {
+  println("not enough water: ${e.message()}")
+}
+
+println("${level} liters left")
+drain(level * 2)

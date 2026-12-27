@@ -1,0 +1,84 @@
+// A different maze each time, dug by walking at random and going back when
+// there is no way out. The shortest path is found by spreading like water.
+import . "std/arrays"
+import . "std/strings"
+
+type Cell struct { x, y int }
+
+var width, height = 25, 15 // odd numbers
+var open [][]bool = []
+for y in 0..<height { open.push(filled(width, false)) }
+
+fn is_wall(c Cell) bool {
+  var inside = c.x > 0 && c.y > 0 && c.x < width - 1 && c.y < height - 1
+  return inside && !open[c.y][c.x]
+}
+
+fn dig() {
+  var path = [Cell{x: 1, y: 1}]
+  open[1][1] = true
+  for path.length > 0 {
+    var here = path[path.length - 1]
+    var next = [
+      Cell{x: here.x + 2, y: here.y},
+      Cell{x: here.x - 2, y: here.y},
+      Cell{x: here.x, y: here.y + 2},
+      Cell{x: here.x, y: here.y - 2},
+    ].filter(is_wall)
+    if next.length == 0 {
+      path.pop()
+      continue
+    }
+    var chosen = next.random_item()
+    open[chosen.y][chosen.x] = true
+    open[(here.y + chosen.y) / 2][(here.x + chosen.x) / 2] = true
+    path.push(chosen)
+  }
+}
+
+// The steps from the entrance to each cell, or -1.
+fn flood() [][]int {
+  var steps [][]int = []
+  for y in 0..<height { steps.push(filled(width, -1)) }
+  steps[1][1] = 0
+  var queue = [Cell{x: 1, y: 1}]
+  for c in queue { // the loop also visits the cells added by its body
+    for move in [Cell{x: 1, y: 0}, Cell{x: -1, y: 0}, Cell{x: 0, y: 1}, Cell{x: 0, y: -1}] {
+      var x, y = c.x + move.x, c.y + move.y
+      if open[y][x] && steps[y][x] < 0 {
+        steps[y][x] = steps[c.y][c.x] + 1
+        queue.push(Cell{x, y})
+      }
+    }
+  }
+  return steps
+}
+
+dig()
+var steps = flood()
+var path map[string]bool = {}
+var x, y = width - 2, height - 2
+for steps[y][x] > 0 {
+  path["${x},${y}"] = true
+  // One of the four cells around is a step closer to the entrance.
+  var closer = steps[y][x] - 1
+  if steps[y][x - 1] == closer {
+    x--
+  } else if steps[y][x + 1] == closer {
+    x++
+  } else if steps[y - 1][x] == closer {
+    y--
+  } else {
+    y++
+  }
+}
+path["1,1"] = true
+
+for y in 0..<height {
+  var line = ""
+  for x in 0..<width {
+    line += if !open[y][x] { "██" } else if path.has("${x},${y}") { "• " } else { "  " }
+  }
+  println(line.trim_end())
+}
+println("${steps[height - 2][width - 2]} steps")

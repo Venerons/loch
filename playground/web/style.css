@@ -1,0 +1,161 @@
+/* The page is a chart of a lake: the program is on the land, and its output in the
+   water. The shore between them, and the lines of equal depth, are drawn by app.js. */
+:root {
+  --land: #e8eee6;
+  --land-raised: #f5f8f3;
+  --ink: #17302f;
+  --ink-soft: #546b66;
+  --line: #c5d1c8;
+  --keyword: #7d3a7c;
+  --string: #7a5a00;
+  --number: #a4432a;
+  --type: #14686b;
+  --comment: #667c74;
+  --function: #234c8f;
+  --mistake: #b3261e;
+  --water-1: #9fcac2;
+  --water-2: #5fa5a1;
+  --water-3: #2f7d82;
+  --water-4: #175766;
+  --water-5: #0c3443;
+  --foam: #dcebe6;
+  --foam-soft: #8fb6b5;
+  --contour: #ffffff17;
+  --alarm: #ffb199;
+  --buoy: #f2b632;
+  --buoy-ink: #2b1d00;
+  --stop: #e8654a;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --sans: "Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", Helvetica, sans-serif;
+  /* On maps, the names of waters are in italics. */
+  --chart: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --row: 22px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --land: #15211f;
+    --land-raised: #1d2c29;
+    --ink: #d9e5de;
+    --ink-soft: #92a9a1;
+    --line: #2f423d;
+    --keyword: #d7a0d5;
+    --string: #e2c15d;
+    --number: #f0977c;
+    --type: #74c7c3;
+    --comment: #7f978e;
+    --function: #9dbcf0;
+    --mistake: #ff8f80;
+    --water-1: #3f7f7d;
+    --water-2: #2b686d;
+    --water-3: #1c4f5a;
+    --water-4: #123b49;
+    --water-5: #092633;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body { background: var(--land); color: var(--ink); font: 15px/1.5 var(--sans); overflow: hidden; }
+button, select, input { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--type); outline-offset: 2px; }
+
+#app { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0, 56fr) minmax(0, 44fr); height: 100dvh; }
+section { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+header { display: flex; align-items: center; gap: 10px; flex: none; height: 72px; }
+
+/* The land. */
+.land { isolation: isolate; }
+.land header { padding: 0 64px 0 28px; }
+h1 { font: italic 600 38px/1 var(--chart); letter-spacing: -0.01em; margin-right: auto; padding-bottom: 4px; }
+.land button, select { height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--land-raised); white-space: nowrap; cursor: pointer; }
+.land button:hover, select:hover { border-color: var(--ink-soft); }
+.land button:disabled { opacity: 0.5; cursor: default; }
+.examples span, #keys { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+select { max-width: 200px; }
+
+.scroll { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: auto minmax(max-content, 1fr); font: 14px/var(--row) var(--mono); tab-size: 2; }
+.gutter { position: sticky; left: 0; z-index: 1; min-width: 60px; padding: 4px 16px 24px 12px; background: var(--land); color: var(--ink-soft); opacity: 0.75; text-align: right; white-space: pre; user-select: none; font-variant-numeric: tabular-nums; }
+.gutter .wrong { color: var(--mistake); font-weight: 700; }
+.code { position: relative; min-height: 100%; }
+.code pre, .code textarea { font: inherit; tab-size: inherit; letter-spacing: inherit; white-space: pre; padding: 4px 72px 24px 0; border: 0; }
+.code pre { min-height: 100%; pointer-events: none; }
+.code textarea { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: hidden; outline: none; background: none; color: transparent; caret-color: var(--ink); }
+.code textarea::selection { background: #5fa5a155; }
+.marks i { position: absolute; height: var(--row); border-bottom: 2px solid var(--mistake); opacity: 0.85; }
+.k { color: var(--keyword); }
+.s { color: var(--string); }
+.n { color: var(--number); }
+.t { color: var(--type); }
+.c { color: var(--comment); font-style: italic; }
+.f { color: var(--function); }
+
+.problems { flex: none; max-height: 30%; overflow: auto; padding: 0 64px 0 28px; }
+.problems:not(:empty) { padding-block: 10px 16px; border-top: 1px solid var(--line); }
+.problems button { display: grid; grid-template-columns: auto 1fr; gap: 12px; width: 100%; height: auto; padding: 4px 0; border: 0; background: none; text-align: left; white-space: normal; font-size: 14px; }
+.problems button:hover span { text-decoration: underline; }
+.problems b { color: var(--mistake); font: 600 13px/21px var(--mono); }
+
+/* The water. */
+.water { z-index: 1; color: var(--foam); }
+.bed { position: absolute; top: 0; left: -48px; width: calc(100% + 48px); height: 100%; pointer-events: none; }
+.bed path:nth-of-type(1) { fill: var(--water-1); }
+.bed path:nth-of-type(2) { fill: var(--water-2); }
+.bed path:nth-of-type(3) { fill: var(--water-3); }
+.bed path:nth-of-type(4) { fill: var(--water-4); }
+.bed path:nth-of-type(5) { fill: var(--water-5); }
+.bed path:nth-of-type(n + 6) { fill: none; stroke: var(--contour); stroke-width: 1.2; }
+.water header, .console, .water footer { position: relative; padding-left: 116px; padding-right: 28px; }
+.water header { justify-content: space-between; }
+#status { font: italic 19px/1.3 var(--chart); }
+#status.alarm { color: var(--alarm); }
+#clear { border: 0; background: none; color: var(--foam-soft); cursor: pointer; padding: 6px 0; }
+#clear:hover { color: var(--foam); }
+.console { flex: 1; min-height: 0; overflow: auto; font: 14px/1.35 var(--mono); outline-offset: -3px; }
+/* The lines of a program can be a drawing; only the errors are always text. */
+.console pre { font: inherit; }
+.console .error { color: var(--alarm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.console .typed { color: var(--buoy); }
+.console a { color: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+#answer { padding: 6px 0 16px; }
+#answer input { width: 100%; max-width: 420px; padding: 6px 10px; border: 1px solid var(--buoy); border-radius: 6px; background: #00000033; color: var(--buoy); font-family: var(--mono); outline: none; }
+#answer input:focus { box-shadow: 0 0 0 3px #f2b63240; }
+#answer p { margin-top: 6px; color: var(--foam-soft); font: 13px/1.4 var(--sans); }
+.water footer { display: flex; justify-content: space-between; gap: 20px; flex: none; padding-block: 12px 16px; color: var(--foam-soft); font-size: 12.5px; }
+#version { white-space: nowrap; }
+.water :focus-visible { outline-color: var(--buoy); }
+
+/* The buoy floats on the shore. */
+.buoy { position: absolute; z-index: 2; left: 56%; top: 112px; width: 76px; height: 76px; margin-left: -38px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
+.buoy .face { position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #ffe3a0, var(--buoy) 46%, #d5921a); color: var(--buoy-ink); font: 700 16px/1 var(--sans); box-shadow: 0 0 0 5px #ffffff2e, 0 10px 22px #04202b66; transition: transform 0.15s; }
+.buoy:hover .face { transform: translateY(-2px); }
+.buoy:active .face { transform: translateY(2px); }
+.buoy:disabled { cursor: default; }
+.buoy:disabled .face { filter: grayscale(0.7); opacity: 0.8; }
+.buoy:focus-visible { outline: 3px solid var(--ink); outline-offset: 7px; }
+.buoy .ring { position: absolute; inset: 0; border: 2px solid var(--foam); border-radius: 50%; opacity: 0; }
+.running .face { background: radial-gradient(circle at 34% 28%, #ffc3b2, var(--stop) 48%, #bd3f28); color: #fff; }
+@media (prefers-reduced-motion: no-preference) {
+  .running .face { animation: bob 1.6s ease-in-out infinite; }
+  .running .ring { animation: ripple 2.4s ease-out infinite; }
+  .running .ring + .ring { animation-delay: 1.2s; }
+}
+@keyframes bob { 50% { transform: translateY(-5px) rotate(4deg); } }
+@keyframes ripple { from { opacity: 0.7; } to { transform: scale(2.3); opacity: 0; } }
+
+/* On narrow screens the water is below. */
+@media (max-width: 860px) {
+  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 54fr) minmax(0, 46fr); }
+  .land header { padding: 0 14px 0 18px; gap: 8px; height: 60px; }
+  h1 { font-size: 30px; }
+  select { max-width: 130px; }
+  .gutter { min-width: 44px; padding-inline: 8px 12px; }
+  .problems { padding-inline: 18px 100px; }
+  .bed { top: -40px; left: 0; width: 100%; height: calc(100% + 40px); }
+  .water header, .console, .water footer { padding-inline: 18px; }
+  .water header { height: auto; padding-top: 58px; padding-bottom: 8px; }
+  .buoy { left: auto; right: 22px; top: 54%; margin: -30px 0 0; width: 66px; height: 66px; }
+  .shortcut { display: none; }
+  #answer input { font-size: 16px; }
+}

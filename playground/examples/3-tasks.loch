@@ -1,0 +1,30 @@
+// Tasks are cheap, and exchange values through channels. Only one of them runs
+// at a time, and it leaves its place to the others when it waits: here, for
+// the time or for a channel.
+import "std/random"
+import "std/time"
+
+type Catch struct { boat, fish string }
+
+fn sail(boat string, pier channel[Catch]) int {
+  var fishes = ["trout", "salmon", "pike", "char", "an old boot"]
+  var count = random.between(2, 4)
+  for i in 0..<count {
+    time.sleep(random.fraction() * time.second)
+    pier.send(Catch{boat, fish: fishes[random.between(0, 4)]})
+  }
+  return count
+}
+
+var pier = channel[Catch](0)
+var boats = [spawn sail("Heather", pier), spawn sail("Thistle", pier), spawn sail("Bracken", pier)]
+
+// Another task closes the channel when all the boats are back.
+var total = 0
+spawn fn () {
+  for boat in boats { total += boat.wait() }
+  pier.close()
+}()
+
+for c in pier { println("${c.boat} brings ${c.fish}") }
+println("${total} catches")

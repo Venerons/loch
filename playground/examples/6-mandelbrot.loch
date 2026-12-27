@@ -1,0 +1,25 @@
+// Arithmetic only: a good way to see how fast the interpreter is in your browser.
+import "std/time"
+
+var width, height, limit = 54, 28, 1000
+var shades = [".", ":", "-", "=", "+", "*", "#", "%", "@"]
+
+fn escape(a, b float) int {
+  var x, y = 0.0, 0.0
+  for step in 0..<limit {
+    if x * x + y * y > 4 { return step }
+    x, y = x * x - y * y + a, 2 * x * y + b
+  }
+  return limit
+}
+
+var start = time.clock()
+for row in 0..<height {
+  var line = ""
+  for column in 0..<width {
+    var steps = escape(3.0 * column / width - 2.2, 2.4 * row / height - 1.2)
+    line += if steps == limit { " " } else { shades[steps % 9] }
+  }
+  println(line)
+}
+println("${int((time.clock() - start) * 1000)} ms")
