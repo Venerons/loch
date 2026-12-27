@@ -2629,7 +2629,7 @@ Loch programs are run with the `loch` command.
 
 Command | Description
 --- | ---
-`loch run file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
+`loch run [--no-jit] file.loch [args…]` | Checks and runs a program, starting from the given module. The arguments are available through `os.args()`.
 `loch check file.loch` | Checks a program without running it.
 `loch build [-o output] [--runtime loch] path` | Creates an [executable](#executables) that contains a program and the interpreter. The path is that of a file or a directory.
 `loch fmt [--check] path…` | Rewrites source files in the [canonical format](#formatting). For a directory, it considers all the `.loch` files that it contains.
@@ -2637,6 +2637,8 @@ Command | Description
 `loch` | Starts an interactive session (REPL).
 
 `loch run`, `loch check` and `loch build` accept the option `--strict`, which enables [strict mode](#strict-mode).
+
+On some computers, the interpreter translates the parts of a program that take the most time to machine code while it is running. This only affects the speed, and not the results. `loch run` accepts the option `--no-jit`, which prevents it.
 
 ## Program execution
 
@@ -2826,3 +2828,4 @@ Stage | Content
 5. Concurrency | Tasks with cooperative scheduling, `wait`, channels, `select`, `std/sync`, `std/time`.
 6. Advanced features | Union types, iterator functions, metamethods, generics, `loch fmt`.
 7. Speed | A faster interpreter, which translates the syntax tree of a program into functions of the implementation language (closures) before executing it.
+8. Machine code | A JIT compiler for the functions and loops that only use numbers, arrays and structs, whose types are known to the checker.

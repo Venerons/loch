@@ -1,13 +1,13 @@
 // Package jit translates some functions and loops to machine code.
 //
-// This is a prototype. It only compiles the functions whose variables, parameters
-// and result are of type int, float or bool, or structs and arrays, whose fields and
-// elements can in turn be structs and arrays. All the structs and arrays can be nil.
-// The functions can use arithmetic, conditions, loops and calls to other functions and
-// methods of the same kind, create structs, assign the fields and elements of the three
-// basic types, and add such elements to an array with push. They cannot create arrays, or
-// replace a struct or an array in another one. For the other functions, Compile returns
-// an error that tells why, and the interpreter executes them as usual.
+// It only compiles the functions whose variables, parameters and result are of type int,
+// float or bool, or structs and arrays, whose fields and elements can in turn be structs
+// and arrays. All the structs and arrays can be nil. The functions can use arithmetic,
+// conditions, loops and calls to other functions and methods of the same kind, create
+// structs, assign the fields and elements of the three basic types, and add such
+// elements to an array with push. They cannot create arrays, or replace a struct or an
+// array in another one. For the other functions, Compile returns an error that tells
+// why, and the interpreter executes them as usual.
 //
 // The loops of those functions can still be compiled by themselves. The generated
 // code executes the iterations that remain, so the interpreter can begin a loop and
