@@ -1,0 +1,24 @@
+/*
+# Choosing what to catch
+
+Every error has a type. Those of Loch, such as the `ConversionError` that you have already met, are in the module `std/errors`.
+
+After `catch e`, you can write the type of the errors to catch. The clauses are tried in order, and only the first suitable one is executed. An error that none of them catches continues towards the calling functions, as if the `try` were not there.
+
+It is better to catch only what you expect: a `catch` without a type also hides the mistakes of your program. Remove the first clause, and the last call stops the program.
+*/
+import "std/errors"
+
+fn share(fish string, people int) {
+  try {
+    println(int(fish) / people, "fish each")
+  } catch e errors.DivisionError {
+    println("there is nobody")
+  } catch e errors.ConversionError {
+    println("how many fish?", e.message())
+  }
+}
+
+share("12", 4)
+share("some", 4)
+share("12", 0)

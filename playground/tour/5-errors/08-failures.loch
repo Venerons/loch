@@ -1,0 +1,29 @@
+/*
+# Failures and mistakes
+
+Some errors can also happen in a correct program: a text that is not a number, a file that does not exist. The others, such as an index out of range, mean that the program is wrong.
+
+`errors.Failure` is a union of the types of the first group. Catch it in the main part of the program, to show only the message to whoever uses it. The mistakes, instead, should stop the program: the stack trace is for you, who must correct them.
+
+`assert` is useful for this: it stops the program if something that must always be true is false. Remove the `//` from the last line: the `catch` does not hide the mistake.
+*/
+import "std/errors"
+
+fn average(texts []string) float {
+  assert(texts.length > 0, "there must be a number")
+  var sum = 0.0
+  for text in texts { sum += float(text) }
+  return sum / texts.length
+}
+
+fn show(texts []string) {
+  try {
+    println("average:", average(texts))
+  } catch e errors.Failure {
+    println("invalid data:", e.message())
+  }
+}
+
+show(["230", "190", "300"])
+show(["230", "deep"])
+// show([])

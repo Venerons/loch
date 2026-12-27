@@ -1,0 +1,31 @@
+/*
+# Your own errors
+
+`error` is an interface with only one method, `message() string`. As always with interfaces, every type that has the method can be thrown: a struct is enough to create a new kind of error.
+
+Your own type has two advantages. The program can catch exactly that error, and its fields contain more than a text: here, `catch` uses `e.missing` to find a solution.
+*/
+type FuelError struct {
+  needed, available, missing int
+}
+
+fn (e FuelError) message() string {
+  return "${e.needed} litres needed, ${e.available} available"
+}
+
+fn sail(km, fuel int) {
+  var needed = km * 2
+  if needed > fuel {
+    throw FuelError{needed, available: fuel, missing: needed - fuel}
+  }
+  println("sailed for ${km} km")
+}
+
+try {
+  sail(10, 50)
+  sail(37, 50)
+} catch e FuelError {
+  println(e.message())
+  println("adding ${e.missing} litres")
+  sail(37, 50 + e.missing)
+}

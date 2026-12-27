@@ -1,0 +1,29 @@
+/*
+# Cleaning up with defer
+
+Some work must be finished in any case: a file must be closed, a boat must return to the pier. But a `return` or an exception can leave a block at any point.
+
+`defer` prepares a call that is executed when the block ends, however it ends. Write it next to what it undoes, and you cannot forget it. If there are several, the last is executed first.
+
+The block is the nearest one, not the whole function: in a loop, the deferred calls are executed at each iteration.
+*/
+import "std/errors"
+
+fn fish(place string, storm bool) {
+  println("leaving for", place)
+  defer println("back at the pier")
+
+  println("casting the net")
+  defer println("pulling up the net")
+
+  if storm { throw errors.new("a storm is coming") }
+  println("fishing")
+}
+
+try {
+  fish("the bay", false)
+  println()
+  fish("the island", true)
+} catch e {
+  println("stopped:", e.message())
+}

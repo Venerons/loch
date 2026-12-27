@@ -1,0 +1,32 @@
+/*
+# Throwing an error
+
+A function that cannot do its work should say it with `throw`. The execution leaves the function at once, so the lines after the check can rely on it. `errors.new` creates an error with a message.
+
+Do not throw an error for everything: if a missing result is normal, as in a search, `nil` is simpler, and the type `?T` reminds the caller. An exception is for when the caller could not continue anyway.
+*/
+import "std/errors"
+
+type Boat struct {
+  seats int
+  passengers int
+}
+
+fn (b Boat) board(people int) {
+  var free = b.seats - b.passengers
+  if people > free {
+    throw errors.new("${people} people, but only ${free} seats")
+  }
+  b.passengers += people
+}
+
+var boat = Boat{seats: 10, passengers: 0}
+try {
+  boat.board(7)
+  println("on board:", boat.passengers)
+  boat.board(4)
+  println("everybody is on board")
+} catch e {
+  println("cannot leave:", e.message())
+}
+println("on board:", boat.passengers)

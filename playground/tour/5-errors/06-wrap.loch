@@ -1,0 +1,30 @@
+/*
+# Adding context
+
+"cannot convert" is not a useful message, if you do not know which of a hundred values is wrong. A function in the middle can catch the error, and throw another one that says what it was doing.
+
+`errors.wrap` does this: it adds a text before the message, and keeps the original error, which `errors.cause` returns.
+
+To let an error continue after having looked at it, write `throw e`: its position and its stack trace remain those of the first time.
+*/
+import "std/errors"
+
+fn total(depths map[string]string) int {
+  var sum = 0
+  for lake, text in depths {
+    try {
+      sum += int(text)
+    } catch e errors.ConversionError {
+      throw errors.wrap(e, "the depth of ${lake}")
+    }
+  }
+  return sum
+}
+
+try {
+  println(total({"Ness": "230", "Morar": "310"}))
+  println(total({"Ness": "230", "Awe": "94 m"}))
+} catch e {
+  println(e.message())
+  println("cause:", typeof(errors.cause(e)))
+}

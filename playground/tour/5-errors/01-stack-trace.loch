@@ -1,0 +1,22 @@
+/*
+# When something goes wrong
+
+This program asks for an element that does not exist. Loch cannot continue, so it throws an **exception**, an error that interrupts the program.
+
+The first line says where it happened, the type of the error and its message. The others are the **stack trace**: the calls that were being executed, from the last to the first. The index is wrong in `depth_of`, but it comes from `compare`, and the wrong number is in the call at the bottom.
+
+Click on a position to go to that line, and correct the program.
+*/
+var depths = [230, 190, 310]
+
+fn depth_of(lake int) int {
+  return depths[lake]
+}
+
+fn compare(first, second int) {
+  println("difference:", depth_of(first) - depth_of(second))
+}
+
+compare(2, 0)
+compare(1, 3)
+println("this line is not executed")

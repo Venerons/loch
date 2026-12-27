@@ -1,0 +1,25 @@
+/*
+# Exercise: invalid data
+
+These lines were written by hand, and some are wrong. The program stops at the first of them: make it skip each one with a message, and compute the total of the others.
+
+- declare a `LineError`, with the number of the line and the reason; its message is like `line 2: not a number`
+- `parse` throws it if there are not two parts, if the depth is not a number, or if it is not greater than 0
+- the loop catches only `LineError`, and prints its message
+
+`parse` also needs the number of the line, to put it in the error. The total should be 540.
+*/
+import "std/strings"
+
+var lines = ["Ness: 230", "Lomond: deep", "Morar: 310", "Awe", "Oich: -5"]
+
+fn parse(line string) int {
+  var parts = strings.split(line, ": ")
+  return int(parts[1])
+}
+
+var total = 0
+for line in lines {
+  total += parse(line)
+}
+println("total:", total)

@@ -1,0 +1,20 @@
+/*
+# Catching an error
+
+An error does not have to end the program. If something in the block of `try` throws an exception, the rest of the block is skipped and the execution continues from `catch`, where `e` is the error. `e.message()` is its text.
+
+It does not matter how deep the error happened: `read_depth` does not mention it, and it passes through. If there are no errors, the block of `catch` is not executed.
+*/
+fn read_depth(text string) int {
+  return int(text)
+}
+
+for text in ["230", "very deep", "310"] {
+  try {
+    var depth = read_depth(text)
+    println("${depth} m")
+  } catch e {
+    println("not a depth:", e.message())
+  }
+}
+println("the end")

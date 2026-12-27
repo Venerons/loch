@@ -32,9 +32,10 @@ func TestLessons(t *testing.T) {
 	if err != nil || len(lessons) == 0 {
 		t.Fatalf("%d lessons: %v", len(lessons), err)
 	}
-	// These lessons are about programs without types, and the last one has an error to
-	// correct.
+	// These lessons are about programs without types.
 	dynamic := map[string]bool{"dynamic": true, "declared": true, "strict": true, "add-types": true}
+	// These end with an error, which the reader must correct.
+	failing := map[string]bool{"add-types": true, "stack-trace": true, "invalid-data": true}
 	identifiers := map[string]bool{}
 	for _, l := range lessons {
 		if identifiers[l.ID] {
@@ -46,7 +47,7 @@ func TestLessons(t *testing.T) {
 		}
 		t.Run(l.ID, func(t *testing.T) {
 			t.Parallel()
-			testProgram(t, l.Code, !dynamic[l.ID], l.ID == "add-types")
+			testProgram(t, l.Code, !dynamic[l.ID], failing[l.ID])
 			if l.Solution != "" {
 				testProgram(t, l.Solution, true, false)
 			}
@@ -80,7 +81,7 @@ func testProgram(t *testing.T, code string, strict, wantError bool) {
 	if err := in.Run(program); (err != nil) != wantError {
 		t.Errorf("error: %v", err)
 	}
-	if output.Len() == 0 {
+	if output.Len() == 0 && !wantError {
 		t.Error("no output")
 	}
 }

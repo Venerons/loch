@@ -1,0 +1,40 @@
+import "std/errors"
+import "std/strings"
+
+var lines = ["Ness: 230", "Lomond: deep", "Morar: 310", "Awe", "Oich: -5"]
+
+type LineError struct {
+  number int
+  reason string
+}
+
+fn (e LineError) message() string {
+  return "line ${e.number}: ${e.reason}"
+}
+
+fn parse(line string, number int) int {
+  var parts = strings.split(line, ": ")
+  if parts.length != 2 {
+    throw LineError{number, reason: "a name and a depth are needed"}
+  }
+  var depth int
+  try {
+    depth = int(parts[1])
+  } catch e errors.ConversionError {
+    throw LineError{number, reason: "not a number"}
+  }
+  if depth <= 0 {
+    throw LineError{number, reason: "the depth must be greater than 0"}
+  }
+  return depth
+}
+
+var total = 0
+for i, line in lines {
+  try {
+    total += parse(line, i + 1)
+  } catch e LineError {
+    println(e.message())
+  }
+}
+println("total:", total)
