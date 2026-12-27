@@ -139,7 +139,7 @@ var x int = "a"  // expect check error: cannot use
 - The machine code must give the same results as the interpreter. All the scripts are also executed after compiling everything possible, and with `LOCH_JIT=verify`, which often stops the code and destroys the addresses that the compiler has not declared as references. `TestGeneratedPrograms` compares the two on random programs. After a change to the package `jit`, add what is new to the generator (`internal/interp/generator_test.go`), and execute thousands of programs: `go test ./internal/interp -run Generated -programs 5000 -seed 1000`. Then verify that the tests are useful: they must fail if a mistake is introduced on purpose.
 - The programs in `examples` show how Loch is meant to be written, and put it to the test. `cmd/loch/examples_test.go` runs them in strict mode. When something in the language makes them awkward, do not hide it with a workaround: tell the owner.
 - `cmd/loch/examples_test.go` also verifies that the benchmarks work, but not their times.
-- `.github/workflows/main.yml` executes the tests on GitHub, on Linux (AMD64 and ARM64) and macOS, at each push to `main` and for each pull request. If they pass on `main`, it publishes the playground on GitHub Pages. It does nothing while the repository is private.
+- `.github/workflows/main.yml` executes the tests on GitHub, on Linux (AMD64 and ARM64), macOS and Windows, at each push to `main` and for each pull request. If they pass on `main`, it publishes the playground on GitHub Pages. Windows is not a main target: its failures do not stop anything, and need not be fixed. It does nothing while the repository is private.
 - New syntax must also be formatted correctly: add it to the tests of `internal/format`.
 
 ## Error messages
@@ -151,6 +151,7 @@ Errors reported by the interpreter have the form `file.loch:line:column: message
 - The language and the interpreter share one version number: SPEC.md and the implementation change together.
 - Versions follow semantic versioning and are git tags with a `v` prefix. The tag is the only source of the version: `go build` records it in the executable, and `loch version` prints it. Never write a version number in the code.
 - A release with new features or performance improvements increases the minor version (`v0.8.0`, `v0.9.0`, ...). The patch version increases only for a release that contains nothing but bug fixes (`v0.8.1`). Up to `v0.7.5` the rule was different: the minor version was the number of the last completed stage, and everything else increased the patch version. While the version is `0.x`, incompatible changes are allowed. `v1.0.0` is released when the owner declares the language stable.
+- When a tag is pushed, and the tests pass, the same workflow creates a release on GitHub with the executables for all the systems (`.github/release.sh`). Its description is that of the tag.
 - There is no changelog: each tag is annotated with a short description. Create or push tags only when the owner asks.
 
 ## Git

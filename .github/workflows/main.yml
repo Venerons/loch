@@ -1,5 +1,5 @@
-# Tests every change, and publishes the playground on GitHub Pages when the tests of
-# the branch main pass.
+# Tests every change. If the tests pass, it publishes the playground on GitHub Pages for
+# the branch main, and a release with the executables for a tag such as v0.14.0.
 #
 # Nothing is executed while the repository is private: the computers of GitHub are free
 # only for public repositories, and so is GitHub Pages. To publish the playground,
@@ -9,11 +9,16 @@ name: Main
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash # also on Windows
 
 jobs:
   test:
@@ -21,10 +26,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The machine code only exists on ARM64, with both systems. On AMD64 everything
-        # is interpreted.
-        system: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        # The machine code only exists on ARM64, with Linux and macOS. Elsewhere
+        # everything is interpreted.
+        system: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.system }}
+    # Windows is not one of the main systems: its failures are shown, but stop nothing.
+    continue-on-error: ${{ matrix.system == 'windows-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -37,10 +44,8 @@ jobs:
           test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test ./...
-      - name: Build for the other systems
-        run: |
-          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/loch
-          GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/loch
+      - name: Build for the browser
+        run: GOOS=js GOARCH=wasm go build -o dist/loch.wasm ./cmd/loch
 
   publish:
     needs: test
@@ -68,3 +73,30 @@ jobs:
           path: dist/site
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  release:
+    needs: test
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # to create the release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: .github/release.sh
+      - name: Verify the version
+        run: test "$(dist/release/loch-linux-amd64/loch version)" = "loch $GITHUB_REF_NAME"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The description is that of the tag, which checkout does not always download.
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Loch $GITHUB_REF_NAME" \
+            --notes "$(git tag --list --format='%(contents)' "$GITHUB_REF_NAME")" \
+            dist/release/*.tar.gz dist/release/*.zip

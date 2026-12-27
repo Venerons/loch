@@ -1,0 +1,3 @@
+# The files have the same content on all the systems. Git for Windows would otherwise
+# replace the ends of the lines, which some tests compare.
+* text=auto eol=lf

@@ -56,7 +56,22 @@ This is an **educational project**: a language built from scratch, in Go and wit
 
 ## Getting started
 
-You need [Go](https://go.dev/dl/) 1.27 or later.
+Download the archive for your system from the [latest release](https://github.com/Venerons/loch/releases/latest). It contains a single executable, which needs no installation.
+
+System | ARM64 | AMD64
+--- | --- | ---
+macOS | [loch-macos-arm64.tar.gz](https://github.com/Venerons/loch/releases/latest/download/loch-macos-arm64.tar.gz) | [loch-macos-amd64.tar.gz](https://github.com/Venerons/loch/releases/latest/download/loch-macos-amd64.tar.gz)
+Linux | [loch-linux-arm64.tar.gz](https://github.com/Venerons/loch/releases/latest/download/loch-linux-arm64.tar.gz) | [loch-linux-amd64.tar.gz](https://github.com/Venerons/loch/releases/latest/download/loch-linux-amd64.tar.gz)
+Windows | [loch-windows-arm64.zip](https://github.com/Venerons/loch/releases/latest/download/loch-windows-arm64.zip) | [loch-windows-amd64.zip](https://github.com/Venerons/loch/releases/latest/download/loch-windows-amd64.zip)
+
+The executables are not signed, so macOS refuses to open one that was downloaded with a browser. Download it from the terminal instead, for example on a Mac with an Apple processor:
+
+```
+curl -L https://github.com/Venerons/loch/releases/latest/download/loch-macos-arm64.tar.gz | tar xz
+./loch-macos-arm64/loch version
+```
+
+To build Loch from the source code, you need [Go](https://go.dev/dl/) 1.27 or later:
 
 ```
 git clone https://github.com/Venerons/loch.git
@@ -84,7 +99,7 @@ go run ./playground         # create dist/playground.html
 
 ### Executables for other systems
 
-An executable for another system needs the interpreter of that system. The two interpreters must have the same version, so build them together:
+An executable for another system needs the interpreter of that system. The two interpreters must have the same version, so download them from the same release, or build them together:
 
 ```
 go build ./cmd/loch
