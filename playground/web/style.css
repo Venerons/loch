@@ -69,8 +69,8 @@ header { display: flex; align-items: center; gap: 10px; flex: none; height: 72px
 .land { isolation: isolate; }
 .land header { padding: 0 64px 0 28px; }
 h1 { font: italic 600 38px/1 var(--chart); letter-spacing: -0.01em; margin-right: auto; padding-bottom: 4px; }
-.land button, select { height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--land-raised); white-space: nowrap; cursor: pointer; }
-.land button:hover, select:hover { border-color: var(--ink-soft); }
+.land button, .land header a, .land nav a, select { height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--land-raised); white-space: nowrap; cursor: pointer; }
+.land button:hover, .land a:hover, select:hover { border-color: var(--ink-soft); }
 .land button:disabled { opacity: 0.5; cursor: default; }
 .examples span, #keys { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 select { max-width: 200px; }
@@ -96,6 +96,20 @@ select { max-width: 200px; }
 .problems button { display: grid; grid-template-columns: auto 1fr; gap: 12px; width: 100%; height: auto; padding: 4px 0; border: 0; background: none; text-align: left; white-space: normal; font-size: 14px; }
 .problems button:hover span { text-decoration: underline; }
 .problems b { color: var(--mistake); font: 600 13px/21px var(--mono); }
+
+/* The lesson, only in the tour. */
+.land header a, .land nav a { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+.land header a { border-color: transparent; background: none; }
+.lesson { flex: none; max-height: 46%; overflow: auto; padding: 0 72px 16px 28px; font-size: 16px; line-height: 1.55; }
+.lesson > * { max-width: 68ch; }
+.lesson h2 { font: italic 600 28px/1.2 var(--chart); margin-bottom: 8px; }
+.lesson p + p, .lesson p + pre, .lesson pre + p, .lesson p + ul, .lesson ul + p { margin-top: 10px; }
+.lesson code { padding: 1px 4px; border-radius: 4px; background: var(--land-raised); font: 14px var(--mono); }
+.lesson a { color: var(--type); }
+.tools { display: flex; gap: 8px; flex: none; padding: 10px 64px 10px 28px; border-top: 1px solid var(--line); }
+.tools button { height: 28px; padding: 0 10px; font-size: 13.5px; }
+.land nav { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 10px 72px 14px 28px; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 14px; }
+.land nav a { color: var(--ink); }
 
 /* The water. */
 .water { z-index: 1; color: var(--foam); }
@@ -153,10 +167,23 @@ select { max-width: 200px; }
   select { max-width: 130px; }
   .gutter { min-width: 44px; padding-inline: 8px 12px; }
   .problems { padding-inline: 18px 100px; }
+  .lesson, .tools { padding-inline: 18px; }
+  .land nav { padding-inline: 18px 100px; }
   .bed { top: -40px; left: 0; width: 100%; height: calc(100% + 40px); }
   .water header, .console, .water footer { padding-inline: 18px; }
   .water header { height: auto; padding-top: 58px; padding-bottom: 8px; }
   .buoy { left: auto; right: 22px; top: 54%; margin: -30px 0 0; width: 66px; height: 66px; }
   .shortcut { display: none; }
   #answer input { font-size: 16px; }
+
+  /* The lesson, the program and the output do not fit together: the page scrolls. */
+  body:has(.tour) { overflow: auto; }
+  #app.tour { height: auto; min-height: 100dvh; grid-template-rows: auto minmax(60dvh, 1fr); }
+  .tour .lesson { max-height: none; }
+  .tour .scroll { flex: none; }
+  .tour .problems { max-height: none; }
+  .tour .land, .tour .water, .tour .buoy { grid-column: 1; grid-row: 1; }
+  .tour .water, .tour .buoy { grid-row: 2; }
+  .tour .buoy { position: relative; top: 0; right: 0; justify-self: end; margin: -30px 22px 0 0; }
+  .tour .buoy .face { height: 66px; }
 }

@@ -41,8 +41,9 @@ testdata/          Loch test scripts with expected output
 licenses.go        includes in the interpreter the licenses that must accompany it: LICENSE, and that
                    of Go in licenses/
 examples/          real programs written in Loch, one for each directory
-playground/        a web page that executes Loch programs in the browser: a command that
-                   assembles it, with its files (web/) and examples
+playground/        two web pages that execute Loch programs in the browser, the playground and a
+                   tour of the language: a command that assembles them, with their files (web/),
+                   the examples and the lessons (tour/), which are Loch programs too
 benchmarks/        a Loch program that measures the speed of the interpreter
                    (compare/ compares it with other languages, with Docker)
 ```

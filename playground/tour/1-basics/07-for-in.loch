@@ -1,0 +1,19 @@
+/*
+# For and lists
+
+`in` also visits the elements of an array, which is a list of values between brackets, and the characters of a string. With two variables, the first is the position, which starts from 0.
+
+The variables of the loop only exist inside its block. You will see arrays again in the next chapter.
+*/
+for lake in ["Ness", "Lomond", "Morar"] {
+  println("Loch", lake)
+}
+
+for i, lake in ["Ness", "Lomond", "Morar"] {
+  println("${i + 1}. ${lake}")
+}
+
+for c in "Nessie" {
+  print(c, "")
+}
+println()

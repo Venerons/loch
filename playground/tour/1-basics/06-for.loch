@@ -1,0 +1,26 @@
+/*
+# For
+
+`for` is the only loop. With `in`, it visits a series of values: `1..5` are the numbers from 1 to 5, and `1..<5` stops before the 5.
+
+With a condition, it repeats the block while the condition is true. With nothing, it repeats forever, until `break`. `continue` goes to the next iteration.
+
+If you write a loop that never ends, press **Stop**.
+*/
+for i in 1..5 {
+  println(i, i * i)
+}
+
+var depth = 1000
+for depth > 0 {
+  println("depth:", depth)
+  depth /= 3
+}
+
+var n = 0
+for {
+  n++
+  if n % 2 == 1 { continue }
+  if n > 6 { break }
+  println(n, "is even")
+}

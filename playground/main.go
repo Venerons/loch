@@ -1,11 +1,12 @@
-// Command playground creates a web page where Loch programs can be written and
-// executed, without installing anything.
+// Command playground creates two web pages: the playground, where Loch programs can be
+// written and executed without installing anything, and a tour of the language.
 //
-//	go run ./playground [-o dist/playground.html]
+//	go run ./playground [-o dist/site]
 //
-// The page is a single file, which contains the command loch compiled to WebAssembly.
+// Each page is a single file, which contains the command loch compiled to WebAssembly.
 // It needs no server: it can be opened from the disk, or published as it is. The files
-// it is made of are in the directory web, and the examples in the directory examples.
+// the pages are made of are in the directory web, the examples of the playground in the
+// directory examples, and the lessons in the directory tour.
 package main
 
 import (
@@ -27,7 +28,7 @@ import (
 	"github.com/venerons/loch/internal/token"
 )
 
-//go:embed web examples
+//go:embed web examples tour
 var files embed.FS
 
 type example struct {
@@ -36,7 +37,7 @@ type example struct {
 }
 
 func main() {
-	output := flag.String("o", "dist/playground.html", "the file to create")
+	output := flag.String("o", "dist/site", "the directory where the pages are created")
 	flag.Parse()
 	if err := create(*output); err != nil {
 		fmt.Fprintln(os.Stderr, "playground:", err)
@@ -59,17 +60,20 @@ func create(output string) error {
 	if err != nil {
 		return err
 	}
-	page, err := assemble(interpreter, string(support))
+	pages, err := assemble(interpreter, string(support))
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
-		return err
+	for name, page := range pages {
+		file := filepath.Join(output, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(file, []byte(page), 0o644); err != nil {
+			return err
+		}
+		fmt.Printf("%s: %.1f MB\n", file, float64(len(page))/1e6)
 	}
-	if err := os.WriteFile(output, []byte(page), 0o644); err != nil {
-		return err
-	}
-	fmt.Printf("%s: %.1f MB\n", output, float64(len(page))/1e6)
 	return nil
 }
 
@@ -91,24 +95,21 @@ func compile() ([]byte, error) {
 	return os.ReadFile(file)
 }
 
-// assemble returns the page, given the interpreter and the support code of Go.
-func assemble(interpreter []byte, support string) (string, error) {
+// assemble returns the pages by path, given the interpreter and the support code of Go.
+func assemble(interpreter []byte, support string) (map[string]string, error) {
 	var packed bytes.Buffer
 	w, _ := gzip.NewWriterLevel(&packed, gzip.BestCompression)
 	w.Write(interpreter)
 	if err := w.Close(); err != nil {
-		return "", err
+		return nil, err
 	}
 	examples, err := readExamples()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	data, err := json.Marshal(map[string]any{
-		"keywords": slices.Sorted(maps.Keys(token.Keywords)),
-		"examples": examples,
-	})
+	lessons, err := readLessons()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	read := func(name string) string {
@@ -118,14 +119,28 @@ func assemble(interpreter []byte, support string) (string, error) {
 		}
 		return string(content)
 	}
-	page := strings.NewReplacer(
-		"{{style.css}}", read("style.css"),
-		"{{worker}}", script(read("worker.js")+support),
-		"{{interpreter}}", base64.StdEncoding.EncodeToString(packed.Bytes()),
-		"{{data}}", string(data), // Marshal writes < as \u003c
-		"{{app.js}}", script(read("app.js")),
-	).Replace(read("index.html"))
-	return page, err
+	// The page called name is made of the files name.html and name.js, and of what
+	// the pages have in common.
+	page := func(name string, data map[string]any) string {
+		data["keywords"] = slices.Sorted(maps.Keys(token.Keywords))
+		encoded, encodingError := json.Marshal(data) // it writes < as \u003c
+		if encodingError != nil {
+			err = encodingError
+		}
+		return strings.NewReplacer(
+			"{{style.css}}", read("style.css"),
+			"{{worker}}", script(read("worker.js")+support),
+			"{{interpreter}}", base64.StdEncoding.EncodeToString(packed.Bytes()),
+			"{{data}}", string(encoded),
+			"{{app.js}}", script(read("app.js")),
+			"{{page.js}}", script(read(name+".js")),
+		).Replace(read(name + ".html"))
+	}
+	pages := map[string]string{
+		"index.html":      page("playground", map[string]any{"examples": examples}),
+		"tour/index.html": page("tour", map[string]any{"lessons": lessons}),
+	}
+	return pages, err
 }
 
 // script prepares some code for an element script, which would end at the first

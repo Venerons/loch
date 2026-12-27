@@ -1,0 +1,22 @@
+/*
+# If
+
+`if` executes a block when a condition is true, and `else` when it is not. The braces are always necessary, and the parentheses are not.
+
+The condition must be a `bool`, such as a comparison: `if depth { }` is a mistake, and not a test for zero. Combine conditions with `&&` (and), `||` (or) and `!` (not).
+
+Where a value is needed, `if` chooses between two values, as in the last lines.
+*/
+var depth = 230
+var monsters = 1
+
+if depth > 200 && monsters > 0 {
+  println("Perhaps it is better not to swim.")
+} else if depth > 200 {
+  println("Deep, but quiet.")
+} else {
+  println("You can swim here.")
+}
+
+var plural = if monsters == 1 { "" } else { "s" }
+println("${monsters} monster${plural}")

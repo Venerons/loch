@@ -1,0 +1,10 @@
+/*
+# Exercise: FizzBuzz
+
+Write the numbers from 1 to 20, one for each line. Instead of the multiples of 3 write `Fizz`, instead of those of 5 write `Buzz`, and instead of the multiples of both write `FizzBuzz`.
+
+A number `n` is a multiple of 3 if `n % 3 == 0`. The program already writes the numbers: the rest is up to you. Then compare it with the **solution**, which is only one of many.
+*/
+for n in 1..20 {
+  println(n)
+}

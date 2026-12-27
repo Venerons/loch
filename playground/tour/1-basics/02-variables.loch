@@ -1,0 +1,19 @@
+/*
+# Variables
+
+`var` declares a variable, and `=` gives it another value. You can write its type after the name, as in `var depth float`. If you leave it out, the type is that of the first value: `name` is a `string`, and it will always be.
+
+Mistakes are found **before** the program starts. Remove the `//` from the last line: the editor marks the mistake while you type, and the program does not run.
+*/
+var name = "Loch Ness"
+var depth float = 230
+var visited = false
+
+println(name, depth, visited)
+
+name = "Loch Morar"
+depth = 310
+visited = true
+println(name, depth, visited)
+
+// name = 42

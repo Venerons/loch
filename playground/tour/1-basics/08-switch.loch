@@ -1,0 +1,22 @@
+/*
+# Switch
+
+`switch` compares a value with many cases, and executes the first that matches. A case can have several values, or a range. After it, the program continues after the `switch`: there is no `break` to remember.
+
+Without a value, each case is a condition. This is clearer than a long series of `else if`.
+*/
+for month in [1, 4, 7, 12] {
+  switch month {
+    case 12, 1, 2: println(month, "winter")
+    case 3..5: println(month, "spring")
+    case 6..8: println(month, "summer")
+    default: println(month, "autumn")
+  }
+}
+
+var temperature = 6
+switch {
+  case temperature < 0: println("The lake is frozen.")
+  case temperature < 15: println("The lake is cold.")
+  default: println("The lake is almost pleasant.")
+}

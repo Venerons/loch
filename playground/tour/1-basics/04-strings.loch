@@ -1,0 +1,19 @@
+/*
+# Strings
+
+A string is a text between quotes. Inside it, `${...}` is replaced by the value of an expression, which can be any: a variable, a calculation, or a call.
+
+`+` joins two strings, but never a string and a number: write `"${n}"`, or `tostring(n)`. `\n` begins a new line.
+
+The module `std/strings` has many other operations. The period in `import .` makes its functions available as if they belonged to the strings: `name.upper()`.
+*/
+import . "std/strings"
+
+var name = "Nessie"
+var age = 1500
+
+println("${name} is about ${age} years old.")
+println("In ten years: ${age + 10}.\nHappy birthday, " + name + "!")
+
+println(name.length, name.upper(), name.contains("ess"))
+println("~".repeat(20))

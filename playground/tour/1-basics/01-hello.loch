@@ -1,0 +1,13 @@
+/*
+# Hello, world
+
+Welcome to this tour of Loch, a small scripting language. Each page explains one thing, with a program that you can change and run.
+
+`println` writes a line. There is no `main` function: a program is executed from the first line to the last. What follows `//` is a comment.
+
+Press **Run**, or Ctrl+Enter (⌘+Enter on a Mac). Then replace the name of the lake with your own name, and run the program again.
+*/
+println("Hello, Loch Ness!")
+
+// The values are separated by spaces.
+println("Loch is", 1, "language")

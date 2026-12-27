@@ -1,0 +1,23 @@
+/*
+# Numbers
+
+An `int` is a whole number, and a `float` can have decimals. If an operation has one of each, the result is a `float`.
+
+The division of two `int` is an `int` too, without the decimals: `7 / 2` is `3`, and `7 % 2` is the remainder. Convert one of them with `float(x)` to keep the decimals. In the other direction, `int(x)` cuts them.
+
+`count += 1` is short for `count = count + 1`, and so is `count++`.
+*/
+var people = 7
+var boats = 2
+
+println(people / boats, "in each boat, and", people % boats, "left on the shore")
+println(float(people) / boats)
+println(int(3.99))
+
+var price = 12.5 * people
+price += 10
+println("total:", price)
+
+people++
+println(people, "people")
+println(2 + 3 * 4, (2 + 3) * 4)
