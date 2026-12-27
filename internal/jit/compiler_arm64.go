@@ -28,11 +28,13 @@ const maxFrameSize = 16 + 96 + 128 + 16*(lastTemporary+1)
 type compiler struct {
 	assembler
 	layout Layout
+	poolOf func(t *types.Type) int     // see Machine.pools
 	labels map[*ast.FunctionLit]*label // the beginning of each function
 	queue  []*Function                 // those still to be compiled
 
 	pause    *label // the common code that suspends the execution
 	grow     *label // the same, but Go must also enlarge an array
+	create   *label // or create other structs
 	giveUp   *label
 	overflow *label // returns from a function that has just been called
 	leave    *label // returns to Go: the status is in scratch
@@ -104,7 +106,8 @@ type loop struct {
 // the execution, and preserves some registers in the meantime.
 type slowPath struct {
 	start, resume *label
-	reason        *label // compiler.pause, or compiler.grow for the array in kept[0]
+	reason        *label // compiler.pause, compiler.grow for the array in kept[0], or compiler.create
+	pool          int    // for compiler.create
 	kept          []temporaryValue
 	point         callPoint
 }
@@ -197,9 +200,9 @@ func (m *Machine) translate(build func(c *compiler) *Code) (code *Code, instruct
 
 func (m *Machine) newCompiler() *compiler {
 	return &compiler{
-		layout: m.layout, labels: make(map[*ast.FunctionLit]*label), facts: make(map[*ast.FunctionLit]*facts),
+		layout: m.layout, poolOf: m.poolOf, labels: make(map[*ast.FunctionLit]*label), facts: make(map[*ast.FunctionLit]*facts),
 		points: make(map[int]callPoint),
-		pause:  newLabel(), grow: newLabel(), giveUp: newLabel(), overflow: newLabel(), leave: newLabel(),
+		pause:  newLabel(), grow: newLabel(), create: newLabel(), giveUp: newLabel(), overflow: newLabel(), leave: newLabel(),
 	}
 }
 
@@ -291,6 +294,7 @@ func (c *compiler) end() {
 
 	c.suspend(c.pause, paused)
 	c.suspend(c.grow, growing)
+	c.suspend(c.create, creating)
 }
 
 // suspend emits code that is called like a function, and returns to its caller when
@@ -301,6 +305,7 @@ func (c *compiler) suspend(start *label, status uint64) {
 	c.push(framePointer, linkRegister)
 	c.save(len(intRegisters), len(floatRegisters))
 	c.write(depthLeft, contextPointer, contextDepth)
+	c.write(fuel, contextPointer, contextFuel)
 	c.constant(opAddConstant, scratch, stackPointer, 0)
 	c.write(scratch, contextPointer, contextNativeStack)
 	c.address(scratch, 4) // the instruction after the jump
@@ -347,12 +352,12 @@ func (c *compiler) check(f *Function) {
 		fail("its parameters")
 	}
 	for _, t := range parameters {
-		if !isSupported(t) {
+		if !Supports(t) {
 			fail("a parameter of type %v", t)
 		}
 	}
 	for _, t := range l.Static.Results {
-		if !isSupported(t) {
+		if !Supports(t) {
 			fail("a result of type %v", t)
 		}
 	}
@@ -456,8 +461,12 @@ func (c *compiler) slowPaths() {
 		for _, v := range s.kept {
 			c.push(v.register, v.register)
 		}
-		if s.reason == c.grow {
+		switch s.reason {
+		case c.grow:
 			c.result(0, s.kept[0].register)
+		case c.create:
+			c.load(scratch, uint64(s.pool))
+			c.result(0, scratch)
 		}
 		c.callAt(s.reason, s.point)
 		c.recover(s.kept)
@@ -1111,6 +1120,15 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 			fail("an optional value of type %v", t)
 		}
 		t = types.OptionalOf(t)
+	case *ast.StructLit:
+		if t = n.Static; t == nil || !isStruct(t) || len(t.Fields) > maxFields {
+			fail("a struct of type %v", t)
+		}
+		for _, f := range n.Fields {
+			if field := t.Field(f.Name); !Supports(field.Type) || !fits(c.typeOf(f.Value), field.Type) {
+				fail("a field of type %v", field.Type)
+			}
+		}
 	case *ast.IfExpr:
 		if n.Init != nil {
 			fail("an if expression that begins with a statement") // it can have side effects
@@ -1120,7 +1138,7 @@ func (c *compiler) typeOf(expr ast.Expr) *types.Type {
 			fail("an if expression of type %v", t)
 		}
 	}
-	if t == nil || !isSupported(t) {
+	if t == nil || !Supports(t) {
 		fail("%T of type %v", expr, t)
 	}
 	return t
@@ -1360,6 +1378,8 @@ func (c *compiler) compute(expr ast.Expr, t *types.Type, target register, free i
 		}
 	case *ast.IfExpr:
 		c.ifExpression(n, target, free)
+	case *ast.StructLit:
+		c.createStruct(n, target, free)
 	default:
 		fail("%T", expr)
 	}
@@ -1429,6 +1449,66 @@ func (c *compiler) ifExpression(n *ast.IfExpr, target register, free int) {
 	c.compute(n.Else, n.Static, target, free)
 	c.modified = c.modified || after
 	c.bind(end)
+}
+
+// createStruct translates T{...}. Usually Go has already created the struct, and only the
+// data of its fields are missing. Their values are computed before, because they can
+// create other structs, or suspend the execution.
+func (c *compiler) createStruct(n *ast.StructLit, target register, free int) {
+	t, live := n.Static, len(c.live)
+	values := make([]register, len(t.Fields))
+	given := make([]bool, len(t.Fields))
+	for _, f := range n.Fields {
+		if isNil(f.Value) {
+			continue
+		}
+		i := slices.IndexFunc(t.Fields, func(field types.Field) bool { return field.Name == f.Name })
+		given[i], values[i] = true, c.operand(f.Value, t.Fields[i].Type, free)
+		if values[i] == temporary(free, t.Fields[i].Type) {
+			c.keep(values[i], t.Fields[i].Type)
+			free++
+		}
+	}
+
+	pool := c.poolOf(t)
+	s := slowPath{start: newLabel(), resume: newLabel(), reason: c.create, pool: pool, kept: slices.Clone(c.live)}
+	s.point = c.callPoint(s.kept)
+	c.slow = append(c.slow, s)
+	c.live = c.live[:live]
+	next := contextPools + 16*uint32(pool)
+	c.bind(s.resume)
+	c.read(scratch, contextPointer, next)
+	c.read(scratch2, contextPointer, next+8)
+	c.compare(scratch, scratch2)
+	c.jumpIf(equal, s.start)
+	c.constant(opAddConstant, scratch2, scratch, 8)
+	c.write(scratch2, contextPointer, next)
+	c.read(scratch, scratch, 0)
+
+	c.read(scratch2, scratch, c.layout.Fields)
+	for i, f := range t.Fields {
+		field := uint32(i) * c.layout.ValueSize
+		if given[i] && isScalar(f.Type) {
+			c.write(values[i], scratch2, field+c.layout.Bits)
+			continue
+		}
+		if !isReference(f.Type) {
+			continue // it is already nil
+		}
+		end := newLabel()
+		if given[i] {
+			c.write(values[i], scratch2, field+c.layout.Reference)
+			if withoutNil(f.Type) == f.Type {
+				continue
+			}
+			c.jumpIfNot0(values[i], end)
+		}
+		// The value nil does not have the type that Go has written.
+		c.write(zero, scratch2, field+c.layout.Type)
+		c.write(zero, scratch2, field+c.layout.Kind)
+		c.bind(end)
+	}
+	c.move(target, scratch)
 }
 
 // lengthOfSlice is the distance from the beginning of a slice, which is the address

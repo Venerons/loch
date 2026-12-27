@@ -38,9 +38,41 @@ var layout = jit.Layout{
 	Numbers:   uint32(unsafe.Offsetof(Array{}.numbers)),
 	Values:    uint32(unsafe.Offsetof(Array{}.values)),
 	Fields:    uint32(unsafe.Offsetof(Struct{}.fields)),
-	Bits:      uint32(unsafe.Offsetof(Value{}.bits)),
 	ValueSize: uint32(unsafe.Sizeof(Value{})),
+	Type:      uint32(unsafe.Offsetof(Value{}.typ)),
+	Bits:      uint32(unsafe.Offsetof(Value{}.bits)),
+	Kind:      uint32(unsafe.Offsetof(Value{}.ref)),
 	Reference: uint32(unsafe.Offsetof(Value{}.ref) + unsafe.Sizeof(uintptr(0))),
+}
+
+// allocator creates objects for the generated code: see jit.Allocator.
+type allocator struct{ verifier *verifier }
+
+func (allocator) Grow(array uint64) { (*(**Array)(unsafe.Pointer(&array))).grow() }
+
+func (a allocator) Create(t *types.Type, list []unsafe.Pointer) {
+	model := make([]Value, len(t.Fields))
+	for i, field := range t.Fields {
+		if !jit.Supports(field.Type) {
+			continue
+		}
+		switch actual := withoutNil(field.Type); actual.Kind {
+		case types.Array:
+			model[i] = Value{typ: actual, ref: (*Array)(nil)}
+		case types.Struct:
+			model[i] = Value{typ: actual, ref: (*Struct)(nil)}
+		default:
+			model[i] = Value{typ: actual}
+		}
+	}
+	for i := range list {
+		fields := make([]Value, len(model))
+		copy(fields, model)
+		list[i] = unsafe.Pointer(&Struct{fields: fields})
+	}
+	if a.verifier != nil {
+		a.verifier.created(list)
+	}
 }
 
 // jitMachine returns nil if nothing can be compiled.
@@ -49,16 +81,16 @@ func (in *Interpreter) jitMachine() *jit.Machine {
 		return nil
 	}
 	if in.machine == nil {
-		machine, err := jit.NewMachine(maxCallDepth, layout, func(array uint64) {
-			(*(**Array)(unsafe.Pointer(&array))).grow()
-		})
+		if jitMode == "verify" {
+			in.verifier = &verifier{}
+		}
+		machine, err := jit.NewMachine(maxCallDepth, layout, allocator{in.verifier})
 		if err != nil {
 			jitMode = "off"
 			return nil
 		}
 		in.machine = machine
-		if jitMode == "verify" {
-			in.verifier = &verifier{}
+		if in.verifier != nil {
 			machine.Verify(in.verifier.inspect)
 		}
 	}
@@ -128,6 +160,7 @@ func (in *Interpreter) throwNative(f *frame, code *jit.Code) {
 	// The garbage collector may know an object only from the previous values of the
 	// variables: they must not change until all the addresses are pointers again.
 	inner, outer := valuesOf(failure.Variables), valuesOf(failure.Outer)
+	in.machine.Release()
 	for i, v := range failure.Outer {
 		f.locals[v.Index] = outer[i]
 	}
@@ -184,6 +217,9 @@ func (in *Interpreter) compiled(function *Function) executor {
 		result := machine.Call(code, maxCallDepth-len(in.current.calls)+1)
 		if result == jit.Finished && code.Result != nil {
 			f.result = fromNative(machine.Result(0), code.Result)
+		}
+		if result != jit.Failed { // see throwNative
+			machine.Release()
 		}
 		runtime.KeepAlive(f) // and the objects in it
 		switch result {
@@ -262,6 +298,9 @@ func (l *hotLoop) complete(f *frame, state ...Value) bool {
 		for i, v := range l.code.Outputs {
 			f.locals[v.Index] = values[i]
 		}
+		machine.Release()
+	case jit.GaveUp:
+		machine.Release()
 	case jit.Failed:
 		l.in.throwNative(f, l.code)
 	}

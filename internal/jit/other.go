@@ -2,12 +2,14 @@
 
 package jit
 
-import "errors"
+import (
+	"errors"
+)
 
 // Machine does nothing on the systems that are not supported.
 type Machine struct{}
 
-func NewMachine(int, Layout, func(uint64)) (*Machine, error) {
+func NewMachine(int, Layout, Allocator) (*Machine, error) {
 	return nil, errors.New("this system is not supported")
 }
 
@@ -17,6 +19,7 @@ func (*Machine) Compile(*Function, int) (*Code, []uint32, error) {
 func (*Machine) CompileLoop(*Loop) (*Code, []uint32, error) {
 	return nil, nil, unsupported("this system")
 }
+func (*Machine) Release()                {}
 func (*Machine) Result(int) uint64       { return 0 }
 func (*Machine) SetArgument(int, uint64) {}
 func (*Machine) Call(*Code, int) Outcome { return GaveUp }

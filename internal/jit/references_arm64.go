@@ -16,6 +16,23 @@ import (
 // those of the functions being executed, which wait for a result. For each call, the
 // compiler describes where its function has references at that moment. The return
 // addresses, which are on the stack, tell which calls are being executed.
+//
+// Go needs them to keep alive the structs that the code creates. It does so with three
+// lists: the objects that the code was using the last time that Go has looked for them
+// (Machine.roots), the structs created since then (recent) and the last ones, some of
+// which remain to be used (groups). All that the code can have in a register is in the
+// lists, or can be reached from them or from its arguments, because the code never
+// removes the reference from an object to another one. So it is enough to find the
+// references every now and then.
+//
+// The collector works while the program is executed. It could have already examined an
+// object when the program writes in it the only reference to another one, which would
+// then be lost. For this reason, Go code informs the collector of each reference that
+// it replaces. The generated code does not, when it writes the fields of a new struct.
+// It does not need to: the object to which the field refers is in the lists, or can be
+// reached from them as above, and when it is removed from the lists it is Go that does
+// it, and informs the collector. The collector never finishes its work in the meantime,
+// because it must first stop the program, and it can only do so when Go is executed.
 
 // callPoint describes a call.
 type callPoint struct {
@@ -74,20 +91,27 @@ var (
 // put on the stack, before the given address. They are in pairs.
 func pairOf(address, i int) int { return address - 2*(i/2+1) + i%2 }
 
-// references finds the references while the code is suspended. The results are the
-// words of the stack that contain them, which can also be 0, and all the others.
-func (m *Machine) references() (found, others []*uint64) {
-	stack := unsafe.Slice((*uint64)(unsafe.Pointer(&m.stack[0])), len(m.stack)/8)
-	indexOf := func(address uintptr) int { return int(address-uintptr(unsafe.Pointer(&m.stack[0]))) / 8 }
-	top := indexOf(m.context.nativeStack)
-	isFound := make(map[int]bool)
+// words returns the stack, and the index of its top.
+func (m *Machine) words() (stack []uint64, top int) {
+	return unsafe.Slice((*uint64)(unsafe.Pointer(&m.stack[0])), len(m.stack)/8), m.indexOf(m.context.nativeStack)
+}
+
+// indexOf returns the index of the word of the stack with the given address.
+func (m *Machine) indexOf(address uintptr) int {
+	return int(address-uintptr(unsafe.Pointer(&m.stack[0]))) / 8
+}
+
+// references finds the references while the code is suspended: visit receives the words
+// of the stack that contain them, which can also be 0.
+func (m *Machine) references(visit func(word *uint64)) {
+	stack, top := m.words()
 
 	// Each function saves the registers that it uses, with the values of its callers.
 	// We begin from the last one, which has them all, and go back to the first: at
 	// each step, registers tells where those of a function are.
 	frame := top + suspendedFrame
-	registers := make([]int, len(intRegisters))
-	for i := range registers {
+	var registers [maxValues]int
+	for i := range intRegisters {
 		registers[i] = pairOf(frame, i)
 	}
 	for {
@@ -99,24 +123,31 @@ func (m *Machine) references() (found, others []*uint64) {
 			panic("the generated code contains an unknown call")
 		}
 		for _, i := range point.registers {
-			isFound[registers[i]] = true
+			visit(&stack[registers[i]])
 		}
 		for _, i := range point.temporaries {
-			isFound[frame+2+2*i] = true // each one takes two words
+			visit(&stack[frame+2+2*i]) // each one takes two words
 		}
 		if point.outermost {
-			break
+			return
 		}
-		frame = indexOf(caller)
+		frame = m.indexOf(caller)
 		for i := range (point.saved + 1) / 2 * 2 {
 			registers[i] = pairOf(frame, i)
 		}
 	}
+}
+
+// allWords returns the words that contain references, and all the others, for Verify.
+func (m *Machine) allWords() (found, others []*uint64) {
+	isFound := make(map[*uint64]bool)
+	m.references(func(word *uint64) { isFound[word] = true })
+	stack, top := m.words()
 	for i := top; i < len(stack); i++ {
-		if isFound[i] {
-			found = append(found, &stack[i])
+		if word := &stack[i]; isFound[word] {
+			found = append(found, word)
 		} else {
-			others = append(others, &stack[i])
+			others = append(others, word)
 		}
 	}
 	return found, others

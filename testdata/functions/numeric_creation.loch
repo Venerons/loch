@@ -1,0 +1,131 @@
+// The functions compiled to machine code can create structs.
+
+type Point struct { x, y float }
+type Names []string
+type Node struct {
+  value int
+  left, right ?Node
+}
+type Entry struct {
+  Point
+  active bool
+  count int
+  center Point
+  other ?Point
+  next ?Entry
+  numbers []int
+  more ?[]float
+  // The generated code cannot use these.
+  label ?string
+  names ?Names
+  words ?[]string
+  limit ?int
+  anything any
+}
+type Empty struct { }
+
+fn tree(depth, value int) Node {
+  if depth == 0 { return Node{value} }
+  return Node{value, left: tree(depth - 1, value * 2), right: tree(depth - 1, value * 2 + 1)}
+}
+fn sum(n ?Node) int {
+  if n == nil { return 0 }
+  return n.value + sum(n.left) + sum(n.right)
+}
+
+// The structs that are no longer used are released, and the others are not.
+fn (p Point) plus(q Point) Point { return Point{x: p.x + q.x, y: p.y + q.y} }
+fn (p Point) times(k float) Point { return Point{x: p.x * k, y: p.y * k} }
+fn walk(n int) Point {
+  var p, step = Point{x: 0, y: 0}, Point{x: 1, y: 0.5}
+  for i in 0..<n {
+    p = p.plus(step.times(i % 3)).plus(Point{x: -1, y: i % 2})
+    if i % 1000 == 0 { step = Point{x: step.y, y: step.x} }
+  }
+  return p
+}
+
+// Some fields are omitted or nil, an int becomes a float, and an embedded struct can
+// be created too.
+fn entry(i int, xs []int, next ?Entry) Entry {
+  var p = Point{y: i, x: i + 0.5}
+  if i % 2 == 0 {
+    return Entry{Point: p, active: i > 2, count: i, center: Point{x: 1, y: 2}, numbers: xs, other: nil, next}
+  }
+  return Entry{Point: Point{x: 3, y: 4}, active: true, count: -i, center: p, numbers: xs, other: p, next: entry(i - 1, xs, next)}
+}
+fn total(e ?Entry) float {
+  var result = 0.0
+  var current = e
+  for current != nil {
+    result = result * 3 + current.x + current.y * 2 + current.center.x + (current.other?.y ?? 100) + current.numbers.length
+    if current.active { result += current.count }
+    current = current.next
+  }
+  return result
+}
+
+// The values of the fields wait for each other, and for the creation of the others.
+fn deep(n int) Node {
+  return Node{
+    value: (Node{value: n, left: Node{value: n + 1}}.left?.value ?? 0) * Node{value: 3}.value,
+    left: if n > 0 { Node{value: n * 2, right: deep(n - 1)} } else { nil },
+    right: Node{value: n * 3, left: Node{value: 1}, right: Node{value: 2, left: Node{value: 4}}},
+  }
+}
+
+// An error happens after creating some structs: the interpreter needs them.
+fn failing(n int, xs []int) int {
+  var first ?Node = nil
+  for i in 0..<n {
+    first = Node{value: i, left: first}
+    xs[0] = first.value + (first.left?.value ?? 0)
+    var q = Node{value: xs[i % 7], right: first} // expect runtime error: IndexError: index 3 out of range
+    xs[1] += q.value + (q.right?.value ?? 0)
+  }
+  return sum(first)
+}
+fn outer(n int, xs []int) int {
+  var kept = Node{value: 5}
+  var result = failing(n, xs)
+  return result + kept.value
+}
+
+// All the calls have some structs, and the stack is deep.
+fn chain(depth int, previous ?Node) int {
+  var mine = Node{value: depth, left: previous}
+  if depth == 0 { return length(previous) }
+  var result = chain(depth - 1, mine)
+  return result + mine.value + (mine.left?.value ?? 0)
+}
+fn length(n ?Node) int {
+  var current, count = n, 0
+  for current != nil {
+    current = current.left
+    count++
+  }
+  return count
+}
+
+fn empty(n int) int {
+  var last = Empty{}
+  for i in 0..<n { last = Empty{} }
+  return n
+}
+
+println(tree(2, 1), sum(tree(12, 1))) // expect: Node{value: 1, left: Node{value: 2, left: Node{value: 4, left: nil, right: nil}, right: Node{value: 5, left: nil, right: nil}}, right: Node{value: 3, left: Node{value: 6, left: nil, right: nil}, right: Node{value: 7, left: nil, right: nil}}} 33550336
+println(walk(10), walk(100000))       // expect: Point{x: -5.5, y: 14} Point{x: -25000.5, y: 124999}
+var e = entry(3, [1, 2], entry(0, [], nil))
+println(e)                                                                                  // expect: Entry{Point: Point{x: 3, y: 4}, active: true, count: -3, center: Point{x: 3.5, y: 3}, other: Point{x: 3.5, y: 3}, next: Entry{Point: Point{x: 2.5, y: 2}, active: false, count: 2, center: Point{x: 1, y: 2}, other: nil, next: Entry{Point: Point{x: 0.5, y: 0}, active: false, count: 0, center: Point{x: 1, y: 2}, other: nil, next: nil, numbers: [], more: nil, label: nil, names: nil, words: nil, limit: nil, anything: nil}, numbers: [1, 2], more: nil, label: nil, names: nil, words: nil, limit: nil, anything: nil}, numbers: [1, 2], more: nil, label: nil, names: nil, words: nil, limit: nil, anything: nil}
+println(e.next)                                                                             // expect: Entry{Point: Point{x: 2.5, y: 2}, active: false, count: 2, center: Point{x: 1, y: 2}, other: nil, next: Entry{Point: Point{x: 0.5, y: 0}, active: false, count: 0, center: Point{x: 1, y: 2}, other: nil, next: nil, numbers: [], more: nil, label: nil, names: nil, words: nil, limit: nil, anything: nil}, numbers: [1, 2], more: nil, label: nil, names: nil, words: nil, limit: nil, anything: nil}
+println(e.next?.label == nil, e.names, e.words, e.limit ?? 7, e.anything, e.more, total(e)) // expect: true nil nil 7 nil nil 578.5
+e.words = ["a"]
+e.limit = 3
+println(e.words, e.limit, entry(4, [], nil).words) // expect: ["a"] 3 nil
+println(deep(0), deep(2))                          // expect: Node{value: 3, left: nil, right: Node{value: 0, left: Node{value: 1, left: nil, right: nil}, right: Node{value: 2, left: Node{value: 4, left: nil, right: nil}, right: nil}}} Node{value: 9, left: Node{value: 4, left: nil, right: Node{value: 6, left: Node{value: 2, left: nil, right: Node{value: 3, left: nil, right: Node{value: 0, left: Node{value: 1, left: nil, right: nil}, right: Node{value: 2, left: Node{value: 4, left: nil, right: nil}, right: nil}}}}, right: Node{value: 3, left: Node{value: 1, left: nil, right: nil}, right: Node{value: 2, left: Node{value: 4, left: nil, right: nil}, right: nil}}}}, right: Node{value: 6, left: Node{value: 1, left: nil, right: nil}, right: Node{value: 2, left: Node{value: 4, left: nil, right: nil}, right: nil}}}
+var xs = [1, 2, 3, 4, 5, 6, 7]
+println(outer(7, xs), xs)                // expect: 26 [11, 50, 3, 4, 5, 6, 7]
+println(chain(3, nil), chain(5000, nil)) // expect: 14 25009999
+println(empty(1000))                     // expect: 1000
+var short = [1, 2, 3]
+println(outer(9, short))

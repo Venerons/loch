@@ -15,6 +15,9 @@ type verifier struct {
 	// is necessary.
 	objects map[uint64]bool
 	count   uint64 // of the calls to inspect
+
+	// structs contains the addresses of those created for the code, by all the calls.
+	structs map[uint64]bool
 }
 
 // forgotten replaces the references that the compiler has not declared. It is not a
@@ -34,18 +37,30 @@ func (v *verifier) inspect(references, others []*uint64) (turn uint64) {
 		v.visit(v.state)
 	}
 	for _, word := range references {
-		if *word != 0 && !v.objects[*word] {
+		if *word != 0 && !v.isKnown(*word) {
 			panic(fmt.Sprintf("the generated code takes %#x for a reference", *word))
 		}
 	}
 	// The addresses that remain should be those of variables that no longer exist.
 	for _, word := range others {
-		if v.objects[*word] {
+		if v.isKnown(*word) {
 			*word = forgotten
 		}
 	}
 	v.count++
 	return 3 + v.count/1000 + uint64(len(others)/100)
+}
+
+func (v *verifier) isKnown(address uint64) bool { return v.objects[address] || v.structs[address] }
+
+// created must be called when Go creates some structs for the generated code.
+func (v *verifier) created(structs []unsafe.Pointer) {
+	if v.structs == nil {
+		v.structs = make(map[uint64]bool)
+	}
+	for _, address := range structs {
+		v.structs[uint64(uintptr(address))] = true
+	}
 }
 
 func (v *verifier) visit(values []Value) {

@@ -2,6 +2,7 @@ package interp_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -101,4 +102,26 @@ println(product(matrix(300), matrix(300), 300))
 		t.Errorf("got %q and error %v", text.String(), err)
 	}
 	t.Logf("%v, %d collections, the longest took %v", elapsed, collections, longest)
+}
+
+// TestCreationAndCollector verifies that the collector does not release the structs that
+// only the generated code uses. It executes the scripts that create them again, in
+// another process, because the runtime of Go reads these variables when it starts:
+// clobberfree destroys the memory that is released, and gccheckmark stops the program if
+// the collector, which works while the program is executed, has missed an object.
+func TestCreationAndCollector(t *testing.T) {
+	for _, variables := range [][]string{
+		{"GOGC=1", "GODEBUG=clobberfree=1"},
+		{"GOGC=5", "GODEBUG=gccheckmark=1"},
+	} {
+		t.Run(variables[1], func(t *testing.T) {
+			t.Parallel()
+			scripts := "Test(CompiledScripts|References)/functions/numeric_(collector|creation)"
+			command := exec.Command(os.Args[0], "-test.run", scripts)
+			command.Env = append(os.Environ(), variables...)
+			if output, err := command.CombinedOutput(); err != nil || strings.Contains(string(output), "no tests to run") {
+				t.Errorf("%v\n%s", err, output)
+			}
+		})
+	}
 }

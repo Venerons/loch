@@ -8,6 +8,8 @@ import (
 	"slices"
 	"syscall"
 	"unsafe"
+
+	"github.com/venerons/loch/internal/types"
 )
 
 const (
@@ -16,6 +18,22 @@ const (
 	// fuelPerTurn is the number of iterations and calls after which the generated
 	// code returns to Go for a moment.
 	fuelPerTurn = 1 << 16
+
+	maxPools = 64 // the number of types of the structs that the code can create
+
+	// The code asks Go for many structs at a time. At the beginning they are few, because
+	// the program may not need others of that type.
+	//
+	// Each struct is allocated by itself. Allocating them together, as an array, would
+	// take half the time, but for the collector they would be a single object: a struct in
+	// use would keep alive the others, with all that they refer to. If these are in
+	// another array, and so on, a program could never release anything.
+	minGroup, maxGroup = 4, 64
+
+	// maxRecent is the number of groups that Go creates before finding out
+	// which are still in use: see Machine.recent. It takes little compared to creating
+	// them, but the memory of the others can be used again only afterwards.
+	maxRecent = 256
 )
 
 // context is what the generated code and Go exchange. The assembly code and the
@@ -32,7 +50,13 @@ type context struct {
 	values       [maxValues]uint64 // the arguments, then the results
 	outer        [maxValues]uint64 // see Failure.Outer
 	trace        uintptr           // where to write the next element of Machine.trace
+	pools        [maxPools]pool    // see Machine.pools
 }
+
+// pool tells where the generated code finds the structs that Go has created for it. They
+// are elements of an array that contains their addresses: next is the address of the
+// first element to be used, and end is that of the end of the array.
+type pool struct{ next, end uintptr }
 
 const (
 	contextPC          = 0
@@ -45,6 +69,7 @@ const (
 	contextValues      = 64
 	contextOuter       = contextValues + 8*maxValues
 	contextTrace       = contextOuter + 8*maxValues
+	contextPools       = contextTrace + 8
 )
 
 // The values of context.status.
@@ -53,6 +78,7 @@ const (
 	gaveUp   // see the description of the package
 	paused   // it must be resumed
 	growing  // like paused, after enlarging the array in the first of context.values
+	creating // the same, after creating other structs for the pool with that index
 	overflow // too many nested calls
 	failed   // plus the index of an element of Code.failures
 )
@@ -70,20 +96,27 @@ type Machine struct {
 	stack   []byte
 	context *context
 	layout  Layout
-	grow    func(array uint64)
+	objects Allocator
 	// trace contains the calls abandoned because of an error, from the innermost one:
 	// they are indexes of Code.failures.
 	trace  []uint64
 	points map[uintptr]callPoint // by return address
 
+	// The structs created by the generated code: see references_arm64.go.
+	pools  []*types.Type              // the type of each of context.pools
+	groups [maxPools][]unsafe.Pointer // the last structs created by Go for each pool
+	recent [][]unsafe.Pointer         // the others created since the last roots
+	roots  []unsafe.Pointer           // those found by keepReferences
+	spare  []unsafe.Pointer           // memory for the next roots
+
+	limit   int                                              // see maxRecent
 	turn    uint64                                           // see fuelPerTurn
 	inspect func(references, others []*uint64) (turn uint64) // see Verify
 }
 
 // NewMachine reserves the memory. The operating system only provides the part
-// that is used. The function grow receives the address of an array, and makes room
-// for at least another element.
-func NewMachine(maxDepth int, layout Layout, grow func(array uint64)) (*Machine, error) {
+// that is used.
+func NewMachine(maxDepth int, layout Layout, objects Allocator) (*Machine, error) {
 	code, err := syscall.Mmap(-1, 0, codeSize, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_ANON|syscall.MAP_PRIVATE)
 	if err != nil {
 		return nil, err
@@ -92,8 +125,8 @@ func NewMachine(maxDepth int, layout Layout, grow func(array uint64)) (*Machine,
 	if err != nil {
 		return nil, err
 	}
-	return &Machine{code: code, stack: stack, context: new(context), layout: layout, grow: grow, trace: make([]uint64, maxDepth+16),
-		points: make(map[uintptr]callPoint), turn: fuelPerTurn}, nil
+	return &Machine{code: code, stack: stack, context: new(context), layout: layout, objects: objects, trace: make([]uint64, maxDepth+16),
+		points: make(map[uintptr]callPoint), limit: maxRecent, turn: fuelPerTurn}, nil
 }
 
 // install copies some instructions to the executable memory, and returns their
@@ -123,7 +156,7 @@ func (m *Machine) install(instructions []uint32) (uintptr, error) {
 // to find those that have been forgotten. It returns after how many iterations and
 // calls the code must return to Go again, which is 1 at the beginning.
 func (m *Machine) Verify(inspect func(references, others []*uint64) (turn uint64)) {
-	m.turn, m.inspect = 1, inspect
+	m.limit, m.turn, m.inspect = 1, 1, inspect
 }
 
 // SetArgument sets an argument of the next call. For an array it is its address, and
@@ -166,11 +199,11 @@ func (m *Machine) Call(code *Code, depth int) Outcome {
 	c.nativeStack = uintptr(unsafe.Pointer(&m.stack[0])) + uintptr(len(m.stack))
 	c.depth = uint64(depth)
 	c.trace = uintptr(unsafe.Pointer(&m.trace[0]))
+	c.fuel = m.turn
 	for {
-		c.fuel = m.turn
 		enter(c)
-		if m.inspect != nil && (c.status == paused || c.status == growing) {
-			m.turn = m.inspect(m.references())
+		if m.inspect != nil && (c.status == paused || c.status == growing || c.status == creating) {
+			m.turn = m.inspect(m.allWords())
 		}
 		switch c.status {
 		case finished:
@@ -180,11 +213,69 @@ func (m *Machine) Call(code *Code, depth int) Outcome {
 		case paused:
 			// Go cannot interrupt the generated code, and until it returns the
 			// garbage collector and the other goroutines may be waiting for it.
+			c.fuel = m.turn
 			runtime.Gosched()
 		case growing:
-			m.grow(c.values[0])
+			m.objects.Grow(c.values[0])
+		case creating:
+			m.create(int(c.values[0]))
 		default:
 			return Failed
 		}
+	}
+}
+
+// poolOf returns the index of the pool for the structs of a type.
+func (m *Machine) poolOf(t *types.Type) int {
+	i := slices.Index(m.pools, t)
+	if i < 0 {
+		if i = len(m.pools); i == maxPools {
+			fail("too many types of structs")
+		}
+		m.pools = append(m.pools, t)
+	}
+	return i
+}
+
+// create fills a pool, which has no more structs.
+func (m *Machine) create(i int) {
+	group := m.groups[i]
+	if group != nil {
+		if m.recent = append(m.recent, group); len(m.recent) > m.limit {
+			m.keepReferences()
+		}
+	}
+	group = make([]unsafe.Pointer, min(max(2*len(group), minGroup), maxGroup))
+	m.objects.Create(m.pools[i], group)
+	m.groups[i] = group
+	first := uintptr(unsafe.Pointer(&group[0]))
+	m.context.pools[i] = pool{first, first + 8*uintptr(len(group))}
+}
+
+// keepReferences finds the objects that the generated code is using, and releases the
+// others. The code must be suspended.
+func (m *Machine) keepReferences() {
+	found := m.spare[:0]
+	m.references(func(word *uint64) {
+		if *word != 0 {
+			found = append(found, *(*unsafe.Pointer)(unsafe.Pointer(word)))
+		}
+	})
+	// The previous objects must be released after storing the new ones, and by Go
+	// code, which informs the collector: see references_arm64.go.
+	m.roots, m.spare = found, m.roots
+	clear(m.spare[:cap(m.spare)])
+	clear(m.recent)
+	m.recent = m.recent[:0]
+}
+
+// Release must be called after Call, when the results or the variables that it has
+// returned have become Go pointers. The objects that only the generated code was using
+// can be released.
+func (m *Machine) Release() {
+	if len(m.recent) > 0 || len(m.roots) > 0 {
+		clear(m.recent)
+		clear(m.roots)
+		m.recent, m.roots = m.recent[:0], m.roots[:0]
 	}
 }

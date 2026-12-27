@@ -1,13 +1,13 @@
 // Package jit translates some functions and loops to machine code.
 //
 // This is a prototype. It only compiles the functions whose variables, parameters
-// and result are of type int, float or bool, and which only use arithmetic,
-// conditions, loops and calls to other functions and methods of the same kind. They
-// can also use structs and arrays, whose fields and elements can in turn be structs
-// and arrays, assign the fields and elements of the three basic types, and add such
-// elements to an array with push. An array or a struct can be nil. They cannot create structs and arrays, or replace
-// a struct or an array in another one. For the other functions, Compile returns an
-// error that tells why, and the interpreter executes them as usual.
+// and result are of type int, float or bool, or structs and arrays, whose fields and
+// elements can in turn be structs and arrays. All the structs and arrays can be nil.
+// The functions can use arithmetic, conditions, loops and calls to other functions and
+// methods of the same kind, create structs, assign the fields and elements of the three
+// basic types, and add such elements to an array with push. They cannot create arrays, or
+// replace a struct or an array in another one. For the other functions, Compile returns
+// an error that tells why, and the interpreter executes them as usual.
 //
 // The loops of those functions can still be compiled by themselves. The generated
 // code executes the iterations that remain, so the interpreter can begin a loop and
@@ -34,21 +34,18 @@
 // the call.
 //
 // The generated code refers to objects by their address, in registers and on a stack
-// that the garbage collector does not know. This is safe because it only reaches
-// them from the values it receives, which the caller must keep alive, and nothing
+// that the garbage collector does not know. This is safe for the objects that it
+// reaches from the values it receives, which the caller must keep alive, because nothing
 // can replace a reference in the meantime: the code itself does not, and the other
-// tasks wait for it. Go never moves the objects that are not on the stack of a
+// tasks wait for it. The structs that it creates need more care: see
+// references_arm64.go. Go never moves the objects that are not on the stack of a
 // goroutine. Only the elements of an array can move, when it becomes longer: their
 // address is read again whenever they are used.
-//
-// The compiler also records where the references are whenever the code returns to Go
-// before its end: see references_arm64.go. Code that creates objects, or replaces a
-// reference with another one, would need them to keep its objects alive. For now they
-// are only verified, by the tests.
 package jit
 
 import (
 	"slices"
+	"unsafe"
 
 	"github.com/venerons/loch/internal/ast"
 	"github.com/venerons/loch/internal/types"
@@ -100,8 +97,20 @@ type Layout struct {
 	// The last two slices contain values of this size, each of which contains the
 	// data of a scalar or the address of an object.
 	ValueSize uint32
-	Bits      uint32 // from a value to its data
-	Reference uint32 // from a value to the address
+	Type      uint32 // from a value to the address of its type
+	Bits      uint32 // to its data
+	Kind      uint32 // to the word that tells what the address refers to
+	Reference uint32 // to the address
+}
+
+// Allocator is what the generated code needs from Go to create objects.
+type Allocator interface {
+	// Grow makes room for at least another element in the array with this address.
+	Grow(array uint64)
+	// Create fills the list with new structs of the same type. The fields already have their types, and only the data or the
+	// addresses are missing, except those with a type that Supports refuses: they are
+	// nil.
+	Create(t *types.Type, list []unsafe.Pointer)
 }
 
 // Code is a compiled function or loop.
@@ -185,7 +194,7 @@ func isScalar(t *types.Type) bool {
 // isArray reports whether a type is an array that the generated code can use. The
 // declared types are excluded, because they can have metamethods.
 func isArray(t *types.Type) bool {
-	return t.Kind == types.Array && t.Name == "" && isSupported(t.Element)
+	return t.Kind == types.Array && t.Name == "" && Supports(t.Element)
 }
 
 // isStruct is like isArray. Some of the fields may have a type that is not
@@ -209,4 +218,5 @@ func withoutNil(t *types.Type) *types.Type {
 	return t
 }
 
-func isSupported(t *types.Type) bool { return isScalar(t) || isReference(t) }
+// Supports reports whether the generated code can use the values of a type.
+func Supports(t *types.Type) bool { return isScalar(t) || isReference(t) }
