@@ -34,9 +34,10 @@ type compiler struct {
 	pause  *label // the common code that suspends the execution
 	giveUp *label
 
-	// For the function being compiled:
+	// For the function or the loop being compiled. A loop has no Literal.
 	function  *Function
-	variables map[variable]register
+	variables map[variable]*place
+	outside   []*place      // the variables declared outside the loop being compiled
 	free      [2][]register // the registers still available, for int and float
 	saved     [2]int        // how many of them the function saves
 	fixed     []register    // the variables of the enclosing loops on a range
@@ -52,6 +53,13 @@ type variable struct {
 	isFloat bool
 }
 
+// place is where a variable is.
+type place struct {
+	Variable
+	register register
+	assigned bool
+}
+
 type loop struct {
 	label                 string
 	breakTo, continueWith *label
@@ -64,18 +72,94 @@ func fail(format string, arguments ...any) { panic(unsupported(fmt.Sprintf(forma
 
 // Compile translates a function to machine code.
 func (m *Machine) Compile(f *Function) (code *Code, instructions []uint32, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			reason, ok := r.(unsupported)
-			if !ok {
-				panic(r)
-			}
-			code, err = nil, reason
-		}
-	}()
-	c := &compiler{layout: m.layout, labels: make(map[*ast.FunctionLit]*label), pause: newLabel(), giveUp: newLabel()}
+	defer recoverUnsupported(&err)
+	c := m.newCompiler()
 	c.check(f.Literal)
-	c.entry(c.labelOf(f), f.Literal.Static)
+	c.begin()
+	signature := f.Literal.Static
+	for i, t := range signature.Parameters {
+		c.read(register(i), contextPointer, contextValues+8*uint32(i))
+		c.move(temporary(i, t), register(i))
+	}
+	c.call(c.labelOf(f))
+	c.move(0, temporary(0, signature.Results[0]))
+	c.write(0, contextPointer, contextValues)
+	c.end()
+	return c.install(m, &Code{Parameters: len(signature.Parameters), Result: signature.Results[0]})
+}
+
+// CompileLoop translates a loop to machine code. Its variables stay in registers,
+// also those declared outside, which are read before the loop and written after it.
+func (m *Machine) CompileLoop(l *Loop) (code *Code, instructions []uint32, err error) {
+	defer recoverUnsupported(&err)
+	c := m.newCompiler()
+	c.function = &Function{Callee: l.Callee}
+
+	// The variables declared outside are only known at the end: as in compile, the
+	// first translation is discarded.
+	first := c.copy()
+	first.reset()
+	first.remaining(l, first.state(l))
+
+	c.reset()
+	c.begin()
+	state := c.state(l)
+	for i, r := range state {
+		c.read(r, contextPointer, contextValues+8*uint32(i))
+	}
+	code = &Code{}
+	for _, v := range first.outside {
+		r := c.registerOf(v.Index, v.Type)
+		offset := contextValues + 8*uint32(len(state)+len(code.Inputs))
+		if r.isFloat() {
+			c.read(scratch, contextPointer, offset)
+			c.move(r, scratch)
+		} else {
+			c.read(r, contextPointer, offset)
+		}
+		code.Inputs = append(code.Inputs, v.Variable)
+	}
+	c.remaining(l, state)
+	for _, v := range c.outside {
+		if !v.assigned {
+			continue
+		}
+		if isArray(v.Type) {
+			fail("an assignment to an array declared outside")
+		}
+		c.move(scratch, v.register)
+		c.write(scratch, contextPointer, contextValues+8*uint32(len(code.Outputs)))
+		code.Outputs = append(code.Outputs, v.Variable)
+	}
+	c.end()
+	c.slowPaths()
+	return c.install(m, code)
+}
+
+func (m *Machine) newCompiler() *compiler {
+	return &compiler{layout: m.layout, labels: make(map[*ast.FunctionLit]*label), pause: newLabel(), giveUp: newLabel()}
+}
+
+// copy returns a compiler for a translation to be discarded.
+func (c *compiler) copy() *compiler {
+	discarded := *c
+	discarded.code, discarded.queue = slices.Clone(c.code), nil
+	discarded.labels, discarded.pause, discarded.giveUp = map[*ast.FunctionLit]*label{}, newLabel(), newLabel()
+	return &discarded
+}
+
+func recoverUnsupported(err *error) {
+	if r := recover(); r != nil {
+		reason, ok := r.(unsupported)
+		if !ok {
+			panic(r)
+		}
+		*err = reason
+	}
+}
+
+// install compiles the functions in the queue, and makes the code executable.
+func (c *compiler) install(m *Machine, code *Code) (*Code, []uint32, error) {
 	for len(c.queue) > 0 {
 		next := c.queue[0]
 		c.queue = c.queue[1:]
@@ -85,7 +169,8 @@ func (m *Machine) Compile(f *Function) (code *Code, instructions []uint32, err e
 	if err != nil {
 		return nil, nil, err
 	}
-	return &Code{address, len(f.Literal.Parameters), f.Literal.Static.Results[0], len(c.code) * 4}, c.code, nil
+	code.entry, code.Size = address, len(c.code)*4
+	return code, c.code, nil
 }
 
 // labelOf returns the label of a function, which will be compiled if it has not
@@ -100,18 +185,16 @@ func (c *compiler) labelOf(f *Function) *label {
 	return l
 }
 
-// entry emits the code called by the function enter, and that which returns to it.
-func (c *compiler) entry(function *label, signature *types.Type) {
+// begin emits the first instructions, which the function enter calls.
+func (c *compiler) begin() {
 	c.write(linkRegister, contextPointer, contextReturnTo)
 	c.read(depthLeft, contextPointer, contextDepth)
 	c.read(fuel, contextPointer, contextFuel)
-	for i, t := range signature.Parameters {
-		c.read(register(i), contextPointer, contextValues+8*uint32(i))
-		c.move(temporary(i, t), register(i))
-	}
-	c.call(function)
-	c.move(0, temporary(0, signature.Results[0]))
-	c.write(0, contextPointer, contextValues)
+}
+
+// end emits the code that returns to the function enter, with the results already
+// in the context.
+func (c *compiler) end() {
 	c.load(scratch, finished)
 
 	leave := newLabel()
@@ -187,10 +270,7 @@ func (c *compiler) compile(f *Function) {
 	// The number of registers to be saved is only known at the end: the function is
 	// translated twice, and the first translation is discarded.
 	c.function, c.saved = f, [2]int{}
-	discarded := *c
-	discarded.code = slices.Clone(c.code)
-	discarded.labels, discarded.pause, discarded.giveUp = map[*ast.FunctionLit]*label{}, newLabel(), newLabel()
-	discarded.queue = nil
+	discarded := c.copy()
 	discarded.body(f.Literal)
 	c.saved = discarded.saved
 	c.bind(c.labels[f.Literal])
@@ -198,27 +278,35 @@ func (c *compiler) compile(f *Function) {
 }
 
 func (c *compiler) body(l *ast.FunctionLit) {
-	c.variables = make(map[variable]register)
-	c.free = [2][]register{intRegisters, floatRegisters}
-	c.loops, c.live, c.slow, c.fixed = nil, nil, nil, nil
-
+	c.reset()
 	c.jumpIfZero(depthLeft, c.giveUp)
 	c.push(framePointer, linkRegister)
 	c.constant(opAddConstant, framePointer, stackPointer, 0)
 	c.save(c.saved[0], c.saved[1])
 	c.constant(opSubConstant, depthLeft, depthLeft, 1)
 	for i, t := range l.Static.Parameters {
-		c.move(c.registerOf(i, t), temporary(i, t))
+		c.move(c.declare(i, t), temporary(i, t))
 	}
 	c.useFuel()
 	c.block(l.Body)
 	c.jump(c.giveUp) // the end of a function without a return statement
+	c.slowPaths()
+}
 
+// reset prepares the compiler for a function or a loop.
+func (c *compiler) reset() {
+	c.variables, c.outside = make(map[variable]*place), nil
+	c.free = [2][]register{intRegisters, floatRegisters}
+	c.loops, c.live, c.slow, c.fixed = nil, nil, nil, nil
+}
+
+func (c *compiler) slowPaths() {
 	for _, s := range c.slow {
 		c.bind(s.start)
 		c.call(c.pause)
 		c.jump(s.resume)
 	}
+	c.slow = nil
 }
 
 // temporary returns the register for a temporary value of the given type. The first
@@ -230,15 +318,33 @@ func temporary(i int, t *types.Type) register {
 	return register(i)
 }
 
-// registerOf returns the register of a variable, given its index and type.
+// registerOf returns the register of a variable, given its index and type. If the
+// variable has not been declared, it is outside the loop being compiled.
 func (c *compiler) registerOf(index int, t *types.Type) register {
 	v := variable{index, t == types.FloatType}
-	r, ok := c.variables[v]
-	if !ok {
-		r = c.reserve(v.isFloat)
-		c.variables[v] = r
+	if c.variables[v] == nil {
+		c.declare(index, t)
+		c.outside = append(c.outside, c.variables[v])
 	}
-	return r
+	return c.variables[v].register
+}
+
+// declare is like registerOf, for the declaration of a variable. A variable of
+// another block may have had the same index.
+func (c *compiler) declare(index int, t *types.Type) register {
+	v := variable{index, t == types.FloatType}
+	if c.variables[v] == nil {
+		c.variables[v] = &place{Variable: Variable{index, t}, register: c.reserve(v.isFloat)}
+	}
+	return c.variables[v].register
+}
+
+// declareName declares a variable of a loop. It must only be used by the function.
+func (c *compiler) declareName(location *ast.Location, t *types.Type) register {
+	if location.Kind != ast.Local {
+		fail("a variable of a loop used by another function")
+	}
+	return c.declare(location.Index, t)
 }
 
 // reserve returns a register that is not in use.
@@ -286,6 +392,11 @@ func (c *compiler) statement(statement ast.Stmt) {
 		for i, name := range n.Names {
 			targets[i] = name
 		}
+		for _, name := range n.Names {
+			if t := c.typeOf(name); name.Location.Kind == ast.Local {
+				c.declare(name.Location.Index, t)
+			}
+		}
 		if n.Values != nil {
 			c.assign(targets, n.Values)
 		}
@@ -318,7 +429,7 @@ func (c *compiler) statement(statement ast.Stmt) {
 	case *ast.Continue:
 		c.jump(c.enclosing(n.Label).continueWith)
 	case *ast.Return:
-		if len(n.Values) != 1 {
+		if len(n.Values) != 1 || c.function.Literal == nil {
 			fail("a return statement")
 		}
 		result := c.function.Literal.Static.Results[0]
@@ -357,6 +468,7 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 		if slices.Contains(c.fixed, registers[i]) {
 			fail("an assignment to the variable of a loop")
 		}
+		c.variables[variable{name.Location.Index, registers[i].isFloat()}].assigned = true
 	}
 	if len(values) == 1 {
 		c.compute(values[0], list[0], registers[0], 0)
@@ -373,10 +485,57 @@ func (c *compiler) assign(targets, values []ast.Expr) {
 	}
 }
 
-// loop translates a for statement. The condition is at the end, so that each
-// iteration executes only one jump.
+// state reserves the registers for the state of a loop: see Code.
+func (c *compiler) state(l *Loop) []register {
+	if _, ok := l.Statement.(*ast.For); ok {
+		return nil
+	}
+	n := l.Statement.(*ast.ForIn)
+	first := n.Names[0].Location
+	if l.Array != nil {
+		if !isArray(l.Array) {
+			fail("a loop on a value of type %v", l.Array)
+		}
+		array := c.reserve(false)
+		if len(n.Names) == 2 && first != nil {
+			return []register{array, c.declareName(first, types.IntType)}
+		}
+		return []register{array, c.reserve(false)}
+	}
+	if len(n.Names) != 1 {
+		fail("a range with two variables")
+	}
+	if first == nil {
+		return []register{c.reserve(false), c.reserve(false)}
+	}
+	return []register{c.declareName(first, types.IntType), c.reserve(false)}
+}
+
+// remaining translates the iterations of a loop that follow the given state.
+func (c *compiler) remaining(l *Loop, state []register) {
+	switch n := l.Statement.(type) {
+	case *ast.For:
+		c.iterate(n)
+	case *ast.ForIn:
+		if l.Array != nil {
+			c.iterateOnArray(n, l.Array, state[0], state[1])
+		} else {
+			c.iterateOnRange(n, false, state[0], state[1])
+		}
+	}
+}
+
 func (c *compiler) loop(n *ast.For) {
 	c.statement(n.Init)
+	c.iterate(n)
+}
+
+// iterate translates a for statement, without its first part. The condition is at
+// the end, so that each iteration executes only one jump.
+func (c *compiler) iterate(n *ast.For) {
+	if len(n.Renewed) > 0 {
+		fail("a variable of a loop used by another function")
+	}
 	l := loop{n.Label, newLabel(), newLabel()}
 	top, test := newLabel(), newLabel()
 	c.jump(test)
@@ -402,20 +561,26 @@ func (c *compiler) loopOnRange(n *ast.ForIn, limits *ast.Range) {
 	}
 	var variable register
 	if location := n.Names[0].Location; location != nil {
-		variable = c.registerOf(location.Index, types.IntType)
+		variable = c.declareName(location, types.IntType)
 	} else {
 		variable = c.reserve(false)
 	}
-	// If the body could assign the variable, the loop would need a separate counter.
-	c.fixed = append(c.fixed, variable)
 	high := c.reserve(false)
 	c.compute(limits.Low, types.IntType, variable, 0)
 	c.compute(limits.High, types.IntType, high, 0)
+	c.iterateOnRange(n, limits.HalfOpen, variable, high)
+	c.free[0] = append([]register{high}, c.free[0]...)
+}
 
+// iterateOnRange translates the iterations from the current value of a variable to
+// the one of high, which is excluded if halfOpen is true.
+func (c *compiler) iterateOnRange(n *ast.ForIn, halfOpen bool, variable, high register) {
+	// If the body could assign the variable, the loop would need a separate counter.
+	c.fixed = append(c.fixed, variable)
 	l := loop{n.Label, newLabel(), newLabel()}
 	c.loops = append(c.loops, l)
 	top, test := newLabel(), newLabel()
-	if limits.HalfOpen {
+	if halfOpen {
 		c.jump(test)
 		c.bind(top)
 		c.block(n.Body)
@@ -442,7 +607,6 @@ func (c *compiler) loopOnRange(n *ast.ForIn, limits *ast.Range) {
 	c.bind(l.breakTo)
 	c.loops = c.loops[:len(c.loops)-1]
 	c.fixed = c.fixed[:len(c.fixed)-1]
-	c.free[0] = append([]register{high}, c.free[0]...)
 }
 
 // loopOnArray translates a loop on the elements of an array, whose length cannot
@@ -458,14 +622,20 @@ func (c *compiler) loopOnArray(n *ast.ForIn) {
 	// With two variables, the first one is the index.
 	var index register
 	if first := n.Names[0].Location; len(n.Names) == 2 && first != nil {
-		index = c.registerOf(first.Index, types.IntType)
+		index = c.declareName(first, types.IntType)
 	} else {
 		index = c.reserve(false)
 		hidden = append(hidden, index)
 	}
-	c.fixed = append(c.fixed, index)
 	c.load(index, 0)
+	c.iterateOnArray(n, t, array, index)
+	c.free[0] = append(hidden, c.free[0]...)
+}
 
+// iterateOnArray translates the iterations from the current value of index to the
+// end of an array of type t.
+func (c *compiler) iterateOnArray(n *ast.ForIn, t *types.Type, array, index register) {
+	c.fixed = append(c.fixed, index)
 	l := loop{n.Label, newLabel(), newLabel()}
 	c.loops = append(c.loops, l)
 	top, test := newLabel(), newLabel()
@@ -473,7 +643,7 @@ func (c *compiler) loopOnArray(n *ast.ForIn) {
 	c.bind(top)
 	if element := n.Names[len(n.Names)-1].Location; element != nil {
 		c.read(scratch, array, c.elements(t))
-		c.element(c.registerOf(element.Index, t.Element), scratch, index, t.Element)
+		c.element(c.declareName(element, t.Element), scratch, index, t.Element)
 	}
 	c.block(n.Body)
 	c.bind(l.continueWith)
@@ -486,7 +656,6 @@ func (c *compiler) loopOnArray(n *ast.ForIn) {
 	c.bind(l.breakTo)
 	c.loops = c.loops[:len(c.loops)-1]
 	c.fixed = c.fixed[:len(c.fixed)-1]
-	c.free[0] = append(hidden, c.free[0]...)
 }
 
 // Expressions.

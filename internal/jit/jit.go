@@ -1,4 +1,4 @@
-// Package jit translates some functions to machine code.
+// Package jit translates some functions and loops to machine code.
 //
 // This is a prototype. It only compiles the functions whose variables, parameters
 // and result are of type int, float or bool, and which only use arithmetic,
@@ -7,16 +7,21 @@
 // them. For the other functions, Compile returns an error that tells why, and the
 // interpreter executes them as usual.
 //
+// The loops of those functions can still be compiled by themselves. The generated
+// code executes the iterations that remain, so the interpreter can begin a loop and
+// switch to it later: it receives the variables declared outside the loop, and
+// returns those that the loop has assigned.
+//
 // The types are those found by the checker, so the generated code never needs to
 // verify them, as the compilers for dynamic languages do. Moreover, since these
 // functions have no side effects, the generated code does not handle errors. If
 // something goes wrong, such as a division by zero, it gives up: the interpreter
 // executes the call again from its beginning, and finds the same error, which it
-// can describe with a stack trace.
+// can describe with a stack trace. For a loop, it executes the same iterations.
 //
 // The generated code refers to arrays by their address, in registers and on a stack
 // that the garbage collector does not know. This is safe because it only reaches
-// them from its arguments, which the caller must keep alive, and nothing can modify
+// them from the values it receives, which the caller must keep alive, and nothing can modify
 // the arrays in the meantime: the code itself does not, and the other tasks wait
 // for it. Go never moves the objects that are not on the stack of a goroutine.
 package jit
@@ -34,6 +39,20 @@ type Function struct {
 	Callee func(location *ast.Location) *Function
 }
 
+// Loop is a loop to be compiled, without what is executed before its first
+// iteration.
+type Loop struct {
+	Statement ast.Stmt    // an *ast.For or an *ast.ForIn
+	Array     *types.Type // the type of the array on which an *ast.ForIn iterates, or nil
+	Callee    func(location *ast.Location) *Function
+}
+
+// Variable is a variable of the function that contains a loop.
+type Variable struct {
+	Index int // see ast.Location
+	Type  *types.Type
+}
+
 // Layout tells where the interpreter keeps the elements of an array. All the numbers
 // are distances in bytes.
 type Layout struct {
@@ -43,16 +62,28 @@ type Layout struct {
 	Reference uint32 // from one of them to the address of the array that it contains
 }
 
-// Code is a compiled function.
+// Code is a compiled function or loop.
 type Code struct {
-	entry      uintptr
+	entry uintptr
+	Size  int // in bytes, including the functions compiled with it
+
+	// For a function:
 	Parameters int
 	Result     *types.Type
-	Size       int // in bytes, including the functions compiled with it
+
+	// For a loop, the arguments are the state of the iteration, followed by the
+	// variables in Inputs. The state consists of two values: the first and the last
+	// number that remain for a range, the array and the next index for an array. An
+	// *ast.For has none. The results are the variables in Outputs.
+	Inputs, Outputs []Variable
 }
 
 // maxParameters is the number of arguments passed in registers.
 const maxParameters = 8
+
+// maxValues is the number of values that the generated code and Go can exchange,
+// which is at least that of the registers for variables.
+const maxValues = 32
 
 // unsupported is the error for a function that cannot be compiled.
 type unsupported string

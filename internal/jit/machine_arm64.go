@@ -28,7 +28,7 @@ type context struct {
 	status       uint64
 	depth        uint64 // how many nested calls are still possible
 	fuel         uint64
-	values       [maxParameters]uint64 // the arguments, then the result in the first
+	values       [maxValues]uint64 // the arguments, then the results
 }
 
 const (
@@ -103,8 +103,12 @@ func (m *Machine) install(instructions []uint32) (uintptr, error) {
 // the caller must keep the array alive until the call returns.
 func (m *Machine) SetArgument(i int, bits uint64) { m.context.values[i] = bits }
 
-// Call executes a function, which can make the given number of nested calls,
-// including its own. The result is false if it gave up.
+// Result returns a result of the last call.
+func (m *Machine) Result(i int) uint64 { return m.context.values[i] }
+
+// Call executes a function or a loop, which can make the given number of nested
+// calls, including that of the function itself. It returns the first result, and
+// false if the code gave up.
 func (m *Machine) Call(code *Code, depth int) (result uint64, ok bool) {
 	c := m.context
 	c.pc = code.entry

@@ -15,9 +15,19 @@ func (in *Interpreter) translateFor(n *ast.For) executor {
 	for _, location := range n.Renewed {
 		renewed = append(renewed, location.Index)
 	}
+	loop := in.hotLoop(n)
 	return func(f *frame) outcome {
 		init(f)
-		for condition(f) {
+		for compilable := loop.begin(); ; {
+			if compilable && loop.isHot() {
+				if loop.complete(f) {
+					return outcome{}
+				}
+				compilable = false
+			}
+			if !condition(f) {
+				return outcome{}
+			}
 			if o := body(f); o.kind != completed {
 				if result, stop := o.afterIteration(label); stop {
 					return result
@@ -34,7 +44,6 @@ func (in *Interpreter) translateFor(n *ast.For) executor {
 			}
 			post(f)
 		}
-		return outcome{}
 	}
 }
 
@@ -45,12 +54,20 @@ func (in *Interpreter) translateForIn(n *ast.ForIn) executor {
 	if hasTwo {
 		second = declaration(n.Names[1].Location)
 	}
+	loop := in.hotLoop(n)
 
 	if r, isRange := n.Value.(*ast.Range); isRange {
 		limits := in.translateRange(r)
 		return func(f *frame) outcome {
 			low, high := limits(f)
+			compilable := loop.begin()
 			for i := low; i <= high; i++ {
+				if compilable && loop.isHot() {
+					if loop.complete(f, intValue(i), intValue(high)) {
+						break
+					}
+					compilable = false
+				}
 				first(f, intValue(i))
 				if o := body(f); o.kind != completed {
 					if result, stop := o.afterIteration(label); stop {
@@ -70,7 +87,15 @@ func (in *Interpreter) translateForIn(n *ast.ForIn) executor {
 	collection := in.translate(n.Value)
 	return func(f *frame) outcome {
 		var result outcome
-		in.eachValue(n, collection(f), func(single, a, b Value) bool {
+		values := collection(f)
+		compilable := values.kind() == types.Array && loop.begin()
+		in.eachValue(n, values, func(single, a, b Value) bool {
+			if compilable && loop.isHot() {
+				if loop.complete(f, values, a) {
+					return false
+				}
+				compilable = false
+			}
 			if hasTwo {
 				first(f, a)
 				second(f, b)
