@@ -1,9 +1,12 @@
-# Tests every change. If the tests pass, it publishes the playground on GitHub Pages for
-# the branch main, and a release with the executables for a tag such as v0.14.0.
+# Tests every change. For a tag such as v0.14.0, if the tests pass, it also publishes a
+# release with the executables, and the playground with the tour on GitHub Pages: this way
+# the site has the same version that can be downloaded. To publish the site at another
+# moment, start this workflow by hand on the branch main.
 #
 # Nothing is executed while the repository is private: the computers of GitHub are free
 # only for public repositories, and so is GitHub Pages. To publish the playground,
-# "GitHub Actions" must also be selected as the source in Settings > Pages.
+# "GitHub Actions" must also be selected as the source in Settings > Pages, and the tags v*
+# must be allowed in Settings > Environments > github-pages.
 name: Main
 
 on:
@@ -15,6 +18,11 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a branch makes the tests of the previous one useless.
+concurrency:
+  group: ${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 defaults:
   run:
@@ -49,7 +57,7 @@ jobs:
 
   publish:
     needs: test
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
