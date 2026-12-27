@@ -340,6 +340,8 @@ function colored(text) {
     }
     return html + wrap("s", text.slice(start, position));
   };
+  // The name of a generic function is followed by its type parameters, and not by "(".
+  const isDeclared = (name) => /\bfn +$/.test(text.slice(0, position - name.length).slice(-20));
   const expression = (inString) => {
     let html = "";
     let depth = 0;
@@ -353,7 +355,7 @@ function colored(text) {
       else if (keywords.has(value)) html += wrap("k", value);
       else if (constants.has(value)) html += wrap("n", value);
       else if (typeNames.has(value) || /^\p{Lu}/u.test(value)) html += wrap("t", value);
-      else if (/^[\p{L}_]/u.test(value) && text[position] === "(") html += wrap("f", value);
+      else if (/^[\p{L}_]/u.test(value) && (text[position] === "(" || isDeclared(value))) html += wrap("f", value);
       else html += escaped(value);
     }
     return html;
