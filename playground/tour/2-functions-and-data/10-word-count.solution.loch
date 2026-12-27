@@ -1,0 +1,14 @@
+import . "std/arrays"
+import . "std/strings"
+
+var text = "The boat left the shore and the lake was calm but then the boat began to rock and the lake was not calm"
+
+var counts map[string]int = {}
+for word in text.lower().words() {
+  counts[word] = (counts[word] ?? 0) + 1
+}
+
+for word in counts.keys().sorted_by(fn (w) int { return -(counts[w] ?? 0) }) {
+  var count = counts[word] ?? 0
+  if count > 1 { println("${word}: ${count}") }
+}

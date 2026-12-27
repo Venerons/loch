@@ -1,0 +1,22 @@
+/*
+# Arrays
+
+An array is a list of values of the same type, and it can grow. The type of `lakes` is `[]string`. The positions start from 0, and `lakes[1:3]` is a new array with the elements from position 1 to the one before 3.
+
+An empty array needs a type, because there are no elements to find it from.
+
+A position that does not exist stops the program with an error: try `lakes[10]`. The method `get` returns `nil` instead, which means "nothing", and `??` replaces it with another value.
+*/
+var lakes = ["Ness", "Lomond", "Morar"]
+lakes.push("Awe")
+lakes[0] = "Loch Ness"
+
+println(lakes, lakes.length)
+println(lakes[0], lakes[lakes.length - 1])
+println(lakes[1:3])
+println(lakes.get(10) ?? "no such lake")
+
+var squares []int = []
+for i in 1..5 { squares.push(i * i) }
+println(squares)
+println(squares.pop(), "was the last:", squares)

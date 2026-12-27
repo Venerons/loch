@@ -1,0 +1,21 @@
+/*
+# Functions as values
+
+A function is a value like the others: it can be in a variable, and it can be the argument of another function. `fn(int) int` is the type of the functions that receive an `int` and return an `int`.
+
+A function without a name can be written where it is needed. If the types of its parameters are clear from the context, as in the last call, you can leave them out.
+*/
+fn apply(times int, change fn(int) int, start int) int {
+  var result = start
+  for _ in 1..times { result = change(result) }
+  return result
+}
+
+fn double(x int) int { return x * 2 }
+
+println(apply(3, double, 1))
+
+var add_ten = fn (x int) int { return x + 10 }
+println(apply(3, add_ten, 1))
+
+println(apply(3, fn (x) { return x * x }, 2))

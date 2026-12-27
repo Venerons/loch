@@ -1,0 +1,24 @@
+/*
+# Functions
+
+`fn` declares a function. After its name come the parameters, each with its type, and then the type of the result, if there is one. `return` ends the function and gives the result.
+
+The order of the declarations does not matter: a program can call a function that is declared further on.
+
+The first argument can also be written before the name, with a period: `side.double()` is the same as `double(side)`. This is what `name.upper()` was, in the page on strings.
+*/
+fn area(width float, height float) float {
+  return width * height
+}
+
+fn double(x float) float { return x * 2 }
+
+fn greet(name string) {
+  println("Hello, ${name}!")
+}
+
+greet("Nessie")
+println(area(2, 3.5))
+
+var side = 4.0
+println(double(side), side.double(), side.double().double())

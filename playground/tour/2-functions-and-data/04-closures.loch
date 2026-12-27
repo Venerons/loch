@@ -1,0 +1,22 @@
+/*
+# Closures
+
+A function can use the variables that are around it, and not only read them. They continue to exist as long as the function does, even after the block that declared them has ended.
+
+Each call of `counter` creates a new `n`, so `boats` and `swans` count separately. Nothing else in the program can change their `n`.
+*/
+fn counter(name string) fn() {
+  var n = 0
+  return fn () {
+    n++
+    println(name, n)
+  }
+}
+
+var boats = counter("boat")
+var swans = counter("swan")
+
+boats()
+boats()
+swans()
+boats()

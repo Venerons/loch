@@ -24,7 +24,8 @@ type lesson struct {
 
 // chapters contains the titles of the chapters, by directory.
 var chapters = map[string]string{
-	"1-basics": "First steps",
+	"1-basics":             "First steps",
+	"2-functions-and-data": "Functions and data",
 }
 
 const solutionEnd = ".solution.loch"

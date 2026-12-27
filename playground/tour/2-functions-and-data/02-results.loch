@@ -1,0 +1,25 @@
+/*
+# More than one result
+
+A function can return several values. Their types are between parentheses, and the call gives a value to as many variables. If you do not need one of them, use `_` in its place.
+
+The last parameter can accept any number of arguments, if its type begins with `...`: inside the function, it is an array. `a, b int` is short for `a int, b int`.
+*/
+fn divide(a, b int) (int, int) {
+  return a / b, a % b
+}
+
+var boats, people_left = divide(17, 5)
+println(boats, "full boats, and", people_left, "people left")
+
+var _, rest = divide(100, 7)
+println("rest:", rest)
+
+fn longest(words ...string) string {
+  var best = ""
+  for word in words {
+    if word.length > best.length { best = word }
+  }
+  return best
+}
+println(longest("Ness", "Lomond", "Awe"))

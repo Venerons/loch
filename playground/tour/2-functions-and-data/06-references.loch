@@ -1,0 +1,21 @@
+/*
+# Shared arrays
+
+A variable does not contain an array, but a reference to it. After `var b = a` there are two names for **the same** array, and a change made with one is visible with the other. The same happens when an array is the argument of a function.
+
+`clone` creates a copy. Numbers, strings and `bool` do not have this problem, because they cannot be modified: a variable can only receive another one.
+
+This is also true for maps and objects, which are in the next pages.
+*/
+fn add_monster(names []string) {
+  names.push("Nessie")
+}
+
+var a = ["Morag"]
+var b = a
+var c = clone(a)
+add_monster(b)
+
+println("a:", a)
+println("b:", b)
+println("c:", c)

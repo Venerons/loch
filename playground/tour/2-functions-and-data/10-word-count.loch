@@ -1,0 +1,14 @@
+/*
+# Exercise: counting words
+
+Count how many times each word is in the text, without distinguishing upper and lower case letters. Then write the words that appear more than once, from the most frequent to the least, as in `the: 5`.
+
+`text.lower().words()` is the array of the words, and a map can keep the counts. To sort, `sorted_by` of `std/arrays` receives a function that returns a number for each element, and the smallest is first: return a negative number to put the largest first.
+*/
+import . "std/strings"
+
+var text = "The boat left the shore and the lake was calm but then the boat began to rock and the lake was not calm"
+
+for word in text.lower().words() {
+  println(word)
+}

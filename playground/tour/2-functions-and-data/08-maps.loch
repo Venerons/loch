@@ -1,0 +1,22 @@
+/*
+# Maps
+
+A map associates values with keys. `map[string]int` has strings as keys and integers as values. A `for` with two variables visits both, in the order in which the keys were added.
+
+A key may be missing, so the result of `depths["Awe"]` can be `nil`. As with arrays, `??` gives the value to use in that case. This is how to count things: `counts[x] = (counts[x] ?? 0) + 1`.
+*/
+var depths map[string]int = {"Ness": 230, "Morar": 310}
+depths["Lomond"] = 190
+depths["Ness"] = 227
+
+for name, depth in depths {
+  println("${name}: ${depth} m")
+}
+
+println(depths["Awe"], depths["Awe"] ?? 0, depths.has("Morar"))
+depths.delete("Morar")
+println(depths.keys(), depths.length)
+
+var counts map[string]int = {}
+for c in "nessie" { counts[c] = (counts[c] ?? 0) + 1 }
+println(counts)

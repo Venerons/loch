@@ -1,0 +1,22 @@
+/*
+# Objects
+
+An object is a map with names as keys and values of any type. Its entries can be read and written with a period, and added at any moment. It is convenient for data whose form is not known in advance, such as JSON.
+
+The price is that the types of its entries are not known before the program runs: a wrong name is not a mistake, but `nil`. For data that always has the same form there are structs, which are checked. You will meet them in chapter 4.
+*/
+import "std/json"
+
+var lake = {name: "Loch Ness", depth: 230, monsters: ["Nessie"]}
+lake.visited = true
+
+println(lake.name, lake.monsters.length)
+println(lake.dept) // a wrong name
+
+for key, value in lake {
+  println(key, "=", value)
+}
+
+println(json.encode(lake))
+var data = json.decode("{\"name\": \"Loch Awe\", \"length\": 41}")
+println(data.name)

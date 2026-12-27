@@ -1,0 +1,27 @@
+/*
+# Working with arrays
+
+The module `std/arrays` has functions to sort arrays, to search in them and to transform them. Many receive another function, which says what to do with each element.
+
+- `filter` keeps the elements for which the function returns `true`
+- `map_all` replaces each element with the result of the function
+- `reduce` combines all the elements in a single value
+
+The result of the functions given to `map_all` and `reduce` can have any type, so it must be declared.
+
+The calls can follow each other, because each one returns a new value. A line that begins with a period continues the previous one.
+*/
+import . "std/arrays"
+
+var depths = [230, 190, 310, 96, 64]
+
+println(depths.sorted())
+println(depths.has(310), depths.position(310))
+
+var deep = depths
+  .filter(fn (d) { return d > 100 })
+  .map_all(fn (d) string { return "${d} m" })
+println(deep)
+
+var total = depths.reduce(0, fn (sum, d) int { return sum + d })
+println("average:", total / depths.length)
